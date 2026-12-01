@@ -191,15 +191,15 @@ test('a preset without a vault entry creates it inline and adopts curated model 
   ]);
   // Curated candidates are offered without a live catalog, and choosing one adopts its facts.
   fireEvent.click(await screen.findByRole('combobox', { name: /^模型(?:（可多选）)?$/ }));
-  fireEvent.click(await screen.findByRole('option', { name: 'deepseek-reasoner' }));
+  fireEvent.click(await screen.findByRole('option', { name: 'deepseek-v4-pro' }));
   fireEvent.click(screen.getByRole('button', { name: '高级设置' }));
   fireEvent.click(screen.getByRole('tab', { name: '模型能力' }));
   const overrides = within(screen.getByRole('region', { name: '按连接单独设置' }));
   fireEvent.change(overrides.getByRole('textbox', { name: '搜索连接或模型' }), {
-    target: { value: 'deepseek-reasoner' },
+    target: { value: 'deepseek-v4-pro' },
   });
   expect(overrides.getByRole('combobox', { name: '支持推理' })).toHaveTextContent('是');
-  expect(overrides.getByRole('spinbutton', { name: '上下文窗口' })).toHaveValue(128000);
+  expect(overrides.getByRole('spinbutton', { name: '上下文窗口' })).toHaveValue(1000000);
 });
 
 test('cloning a template copies every channel under a "copy" name as a fresh draft', async () => {
