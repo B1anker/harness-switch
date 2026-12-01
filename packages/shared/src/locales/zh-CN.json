@@ -183,7 +183,7 @@
         }
       },
       "dsh": {
-        "envNote": "API key 安全写入 DSH 的 .credentials.yaml，并由 settings.yaml 引用。",
+        "envNote": "API key 安全写入 DSH 的 .credentials.yaml，并由 DSH 的配置文件引用。",
         "providerType": {
           "label": "提供方类型",
           "option": {
@@ -287,7 +287,7 @@
     "apiKeyKeep": "留空表示保持不变",
     "apiKeyRequiredPlaceholder": "必填",
     "apiKeySharedHint": "已引用共享 Provider，密钥在「凭据库」中统一轮换。",
-    "dshOfficialApiKeyHint": "填写 DeepSeek 开放平台 API Key；它会安全写入 DSH 的 .credentials.yaml，并以 DEEPSEEK_API_KEY 被 settings.yaml 引用。",
+    "dshOfficialApiKeyHint": "填写 DeepSeek 开放平台 API Key；它会安全写入 DSH 的 .credentials.yaml，并以 DEEPSEEK_API_KEY 被 DSH 的配置文件引用。",
     "fallbackModel": "回退模型（ANTHROPIC_MODEL）",
     "model": "模型",
     "fallbackModelPlaceholder": "可选；各档未匹配时使用，例如 glm-5",
@@ -523,7 +523,8 @@
       "completionOk": "模型 {{model}} 补全成功（{{latencyMs}}ms）",
       "completionFailed": "模型 {{model}} 补全失败：端点可达，但这个模型无法作答",
       "completionOkCached": "模型 {{model}} 补全成功（{{latencyMs}}ms，缓存结果）",
-      "completionFailedCached": "模型 {{model}} 补全失败：端点可达，但这个模型无法作答（缓存结果）"
+      "completionFailedCached": "模型 {{model}} 补全失败：端点可达，但这个模型无法作答（缓存结果）",
+      "homePatchOverride": "{{path}} 覆盖了 {{entries}}；它优先于所有 profile，harness-switch 写入的 profile 配置对这些条目不会生效"
     }
   },
   "notice": {

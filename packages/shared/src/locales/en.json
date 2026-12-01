@@ -183,7 +183,7 @@
         }
       },
       "dsh": {
-        "envNote": "The API key is written securely to DSH's .credentials.yaml and referenced from settings.yaml.",
+        "envNote": "The API key is written securely to DSH's .credentials.yaml and referenced from DSH's config file.",
         "providerType": {
           "label": "Provider type",
           "option": {
@@ -287,7 +287,7 @@
     "apiKeyKeep": "Leave empty to keep the current key",
     "apiKeyRequiredPlaceholder": "Required",
     "apiKeySharedHint": "This profile references a shared provider; rotate the key in the vault instead.",
-    "dshOfficialApiKeyHint": "Enter a DeepSeek Platform API key. It is securely written to DSH's .credentials.yaml and referenced as DEEPSEEK_API_KEY from settings.yaml.",
+    "dshOfficialApiKeyHint": "Enter a DeepSeek Platform API key. It is securely written to DSH's .credentials.yaml and referenced as DEEPSEEK_API_KEY from DSH's config file.",
     "fallbackModel": "Fallback model (ANTHROPIC_MODEL)",
     "model": "Model",
     "fallbackModelPlaceholder": "Optional; used when no tier matches, e.g. glm-5",
@@ -523,7 +523,8 @@
       "completionOk": "Model {{model}} completed a request ({{latencyMs}}ms)",
       "completionFailed": "Model {{model}} failed to complete: the endpoint is reachable, but this model cannot answer",
       "completionOkCached": "Model {{model}} completed a request ({{latencyMs}}ms, cached)",
-      "completionFailedCached": "Model {{model}} failed to complete: the endpoint is reachable, but this model cannot answer (cached)"
+      "completionFailedCached": "Model {{model}} failed to complete: the endpoint is reachable, but this model cannot answer (cached)",
+      "homePatchOverride": "{{path}} overrides {{entries}} and outranks every profile, so the profile file harness-switch writes does not take effect for them"
     }
   },
   "notice": {

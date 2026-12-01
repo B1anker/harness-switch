@@ -81,6 +81,13 @@ export interface HarnessAdapter {
   /** Rejects profiles this harness cannot express, before anything is stored or written. */
   validate?(profile: AdapterProfile): void;
 
+  /**
+   * Stored values this harness no longer uses as saved, returned as the fields to replace.
+   * Applied to every decrypted and published profile, so a probe, a preview and the edit
+   * form all read a profile saved before the change the same way.
+   */
+  canonicalize?(profile: AdapterProfile): Partial<AdapterProfile>;
+
   /** Produce the full content of every target for this profile. */
   render(profile: AdapterProfile, current: CurrentFiles): RenderedFiles;
 

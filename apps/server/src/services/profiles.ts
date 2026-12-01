@@ -309,17 +309,22 @@ export class ProfileService implements IProfileService {
         });
       }
     }
-    return {
-      name,
-      favoriteManaged: stored.model_favorite !== undefined,
+    const { baseUrl, model, extras } = this.canonicalValues(harness, name, {
       baseUrl: this.resolveBaseUrl(
         stored.base_url || '',
         stored.provider_id,
         stored.provider_endpoint,
       ),
-      apiKey: this.resolveKey(stored),
       model: stored.model || '',
       extras: stored.extras ?? {},
+    });
+    return {
+      name,
+      favoriteManaged: stored.model_favorite !== undefined,
+      baseUrl,
+      apiKey: this.resolveKey(stored),
+      model,
+      extras,
       overrides: stored.overrides ?? {},
     };
   }
@@ -419,15 +424,31 @@ export class ProfileService implements IProfileService {
       harness,
       name,
       modelFavorite: modelFavoriteLinkSchema.safeParse(profile.model_favorite).data,
-      baseUrl: profile.base_url || '',
-      model: profile.model || '',
+      ...this.canonicalValues(harness, name, {
+        baseUrl: profile.base_url || '',
+        model: profile.model || '',
+        extras: profile.extras ?? {},
+      }),
       notes: profile.notes || '',
-      extras: profile.extras ?? {},
       overriddenTargets: Object.keys(profile.overrides ?? {}),
       providerId: profile.provider_id,
       providerEndpoint: profile.provider_endpoint,
       updatedAt: profile.updated_at || '',
     };
+  }
+
+  /**
+   * The stored values an adapter renders from, with every value that adapter has retired
+   * rewritten. Both the decrypted and the published profile go through here, so a probe,
+   * a preview and the edit form all read a profile saved before the change the same way.
+   */
+  private canonicalValues(
+    harness: HarnessId,
+    name: string,
+    values: Pick<AdapterProfile, 'baseUrl' | 'model' | 'extras'>,
+  ): Pick<AdapterProfile, 'baseUrl' | 'model' | 'extras'> {
+    const canonical = this.adapters.get(harness).canonicalize?.({ name, apiKey: '', ...values });
+    return { ...values, ...canonical };
   }
 
   /**
