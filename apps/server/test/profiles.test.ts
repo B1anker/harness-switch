@@ -225,6 +225,28 @@ describe('backfill', () => {
     expect(stored.apiKey).toBe('sk-edited');
   });
 
+  test('reads a profile saved on a value its adapter has retired at the current one', () => {
+    const profiles = services.get(IProfileService);
+    profiles.upsert(
+      'dsh',
+      {
+        name: 'deepseek-official',
+        baseUrl: 'https://api.deepseek.com',
+        apiKey: 'sk-official',
+        model: 'deepseek-flash',
+        extras: { providerType: 'official' },
+      },
+      true,
+    );
+
+    // The probe and the activation read the decrypted profile; the edit form reads the
+    // published one. A retired root surviving in either would keep the failing endpoint.
+    expect(profiles.decrypt('dsh', 'deepseek-official').baseUrl).toBe(
+      'https://api.deepseek.com/anthropic',
+    );
+    expect(profiles.list('dsh')[0].baseUrl).toBe('https://api.deepseek.com/anthropic');
+  });
+
   test('leaves fields alone that a live file cannot express', () => {
     const profiles = services.get(IProfileService);
     create('main', { extras: { authVar: 'ANTHROPIC_API_KEY' }, overrides: { settings: '{}' } });

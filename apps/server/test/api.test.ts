@@ -615,6 +615,8 @@ describe('rest api', () => {
     const settings = await readFile(settingsPath, 'utf8');
     expect(settings).toContain('provider: deepseek-official');
     expect(settings).toContain('model: relay-model');
+    // The native block keeps its own model, but not the root this manager used to write.
+    expect(settings).toContain('baseURL: https://api.deepseek.com/anthropic');
     expect(await readFile(credentialsPath, 'utf8')).toBe(
       'version: 1\nrefs:\n  DEEPSEEK_API_KEY: sk-native\n',
     );

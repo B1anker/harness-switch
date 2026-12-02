@@ -273,6 +273,8 @@ export const DOCTOR_CODES = {
    */
   completionOkCached: 'doctor.check.completionOkCached',
   completionFailedCached: 'doctor.check.completionFailedCached',
+  /** A layer above every profile carries entries the manager writes, so its writes do not reach the tool. */
+  homePatchOverride: 'doctor.check.homePatchOverride',
 } as const;
 
 export type DoctorCode = (typeof DOCTOR_CODES)[keyof typeof DOCTOR_CODES];

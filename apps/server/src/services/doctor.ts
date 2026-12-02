@@ -14,6 +14,7 @@ import {
 import { createDecorator, inject } from '../di';
 import { IActivationService } from './activation';
 import { IAdapterRegistry } from './adapters';
+import { homePatchOverrides } from './adapters/dsh-patch';
 import { assertParsable } from './adapters/serialize';
 import { IDriftService } from './drift';
 import { IEnvironmentService } from './environment';
@@ -201,6 +202,21 @@ export class DoctorService implements IDoctorService {
           error(`${harness}.parse.${target.key}`, DOCTOR_CODES.parseFailed, {
             target: target.label,
             reason: (err as Error).message,
+          }),
+        );
+      }
+    }
+
+    // DSH's home patch ranks above every profile, so a managed entry there means the
+    // profile file this manager writes is not what DSH runs.
+    if (harness === 'dsh') {
+      const path = join(this.environment.harnessHomes.dsh, 'cordis.patch.yml');
+      const entries = homePatchOverrides(this.files.readOptional(path));
+      if (entries.length > 0) {
+        checks.push(
+          warn('dsh.homePatch', DOCTOR_CODES.homePatchOverride, {
+            path,
+            entries: entries.join(', '),
           }),
         );
       }

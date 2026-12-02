@@ -62,6 +62,11 @@ export interface IEnvironmentService {
     piAgent: string;
     dsh: string;
   };
+  /**
+   * The DSH profile harness-switch manages. DSH 0.2 has no default profile — every launch
+   * names one — so the desktop app's `desktop` is assumed unless `DSH_PROFILE` says otherwise.
+   */
+  readonly dshProfile: string;
   ensureDataDir(): void;
   runAsUser<T>(user: LocalUser, callback: () => T): T;
 }
@@ -141,6 +146,17 @@ export class EnvironmentService implements IEnvironmentService {
       piAgent: this.overriddenHome('PI_CODING_AGENT_DIR', join(this.homeDir, '.pi', 'agent')),
       dsh: this.overriddenHome('DSH_HOME', join(this.homeDir, '.dsh')),
     };
+  }
+
+  get dshProfile(): string {
+    // The name becomes a directory under `profiles/`, so anything that could climb out of
+    // it is not a profile name; an unusable override falls back rather than failing every
+    // DSH request. It follows the same ownership rule as a home override.
+    const override = process.env.DSH_PROFILE?.trim() ?? '';
+    const owned = this.currentUser.username === this.defaultUser.username;
+    return owned && /^[A-Za-z0-9][A-Za-z0-9._-]*$/.test(override) && override !== 'node_modules'
+      ? override
+      : 'desktop';
   }
 
   get writeRoots(): string[] {

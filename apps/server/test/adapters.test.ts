@@ -1,4 +1,5 @@
-import { describe, expect, test } from 'bun:test';
+import { afterEach, beforeEach, describe, expect, test } from 'bun:test';
+import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { CATALOGS, ERROR_CODES, LANGUAGES } from '@seaveyon/harness-switch-shared';
 import { parse as parseToml } from 'smol-toml';
@@ -10,6 +11,7 @@ import { KimiAdapter } from '../src/services/adapters/kimi';
 import { PiAdapter } from '../src/services/adapters/pi';
 import type { AdapterProfile, HarnessAdapter } from '../src/services/adapters/types';
 import type { IEnvironmentService } from '../src/services/environment';
+import { createSandbox, type Sandbox } from './support';
 import { expectHttpError } from './support/http-error';
 
 const environment = {
@@ -20,6 +22,7 @@ const environment = {
     piAgent: '/home/tester/.pi/agent',
     dsh: '/home/tester/.dsh',
   },
+  dshProfile: 'desktop',
 } as IEnvironmentService;
 
 type ProviderTable = Record<string, Record<string, unknown>>;
@@ -50,6 +53,22 @@ function profile(overrides: Partial<AdapterProfile> = {}): AdapterProfile {
     extras: {},
     ...overrides,
   };
+}
+
+/** A row of a DSH profile patch, which is a top-level YAML array rather than a map. */
+type PatchRow = { id: string; name?: string; config?: Record<string, unknown> };
+
+function patchRows(text: string): PatchRow[] {
+  return parseYaml(text) as PatchRow[];
+}
+
+function patchRow(text: string, id: string): PatchRow | undefined {
+  return patchRows(text).find((entry) => entry.id === id);
+}
+
+/** The native DeepSeek route of a DSH settings document. */
+function officialRoute(text: string): Record<string, unknown> {
+  return parseYaml(text)['llm-deepseek'];
 }
 
 describe('claude adapter', () => {
@@ -796,20 +815,53 @@ describe('dsh adapter', () => {
     expect(parsed['agent-default-model']).toEqual({ provider: 'existing', model: 'old-model' });
   });
 
-  test('writes the native DeepSeek route and official credential', () => {
+  test('writes only the endpoint and the credential of the native DeepSeek route', () => {
     const adapter = new DshAdapter(environment);
     const rendered = adapter.render(
       profile({
         model: 'deepseek-v4-flash',
         baseUrl: 'https://api.deepseek.com',
-        extras: { providerType: 'official', models: 'deepseek-v4-flash\ndeepseek-v4-pro' },
+        extras: {
+          providerType: 'official',
+          models: 'deepseek-v4-flash\ndeepseek-v4-pro',
+          maxTokens: '32768',
+        },
       }),
       {},
     );
-    const written = parseYaml(rendered.settings);
-    expect(written['llm-deepseek'].apiKeyEnv).toBe('DEEPSEEK_API_KEY');
-    expect(written['llm-deepseek'].models).toHaveLength(2);
+    // DSH's own catalog carries capabilities this manager cannot know, and it refreshes
+    // the list from the API; the profile's model list and limits never replace that.
+    expect(parseYaml(rendered.settings)['llm-deepseek']).toEqual({
+      apiKeyEnv: 'DEEPSEEK_API_KEY',
+      baseURL: 'https://api.deepseek.com/anthropic',
+    });
     expect(parseYaml(rendered.credentials).refs.DEEPSEEK_API_KEY).toBe('sk-new');
+  });
+
+  test('moves an official profile off the OpenAI-format root it was saved on', () => {
+    const adapter = new DshAdapter(environment);
+    // Saved before DSH posted to the Messages API, and the dialog never shows this field.
+    const legacy = profile({
+      baseUrl: 'https://api.deepseek.com',
+      extras: { providerType: 'official' },
+    });
+
+    expect(parseYaml(adapter.render(legacy, {}).settings)['llm-deepseek'].baseURL).toBe(
+      'https://api.deepseek.com/anthropic',
+    );
+    // The probe must test the endpoint the activation writes, over the same protocol.
+    expect(adapter.canonicalize!(legacy)).toEqual({
+      baseUrl: 'https://api.deepseek.com/anthropic',
+    });
+    expect(adapter.completionProtocol!(legacy)).toBe('anthropic-messages');
+    // A relay the official route was pointed at by hand is the user's to keep, and a
+    // custom provider may sit on the OpenAI-format root quite legitimately.
+    expect(
+      adapter.canonicalize!(
+        profile({ baseUrl: 'https://relay.example.com', extras: { providerType: 'official' } }),
+      ),
+    ).toEqual({ baseUrl: 'https://relay.example.com' });
+    expect(adapter.canonicalize!(profile({ baseUrl: 'https://api.deepseek.com' }))).toEqual({});
   });
 
   test('re-selects a detected DeepSeek official API key without copying it into a profile', () => {
@@ -843,6 +895,418 @@ describe('dsh adapter', () => {
     expect(
       adapter.official!({ settings: rendered.settings, credentials: 'version: 1\n' }),
     ).toBeUndefined();
+  });
+
+  test('moves a native route off the OpenAI-format root when re-selecting it', () => {
+    const adapter = new DshAdapter(environment);
+    const rendered = adapter.renderOfficial!(undefined, {
+      settings: [
+        'llm-deepseek:',
+        '  apiKeyEnv: DEEPSEEK_API_KEY',
+        '  baseURL: https://api.deepseek.com',
+        '  models:',
+        '    - id: deepseek-v4-flash',
+        'agent-default-model:',
+        '  provider: relay',
+        '  model: old-model',
+        '',
+      ].join('\n'),
+      credentials: 'version: 1\nrefs:\n  DEEPSEEK_API_KEY: sk-native\n',
+    });
+
+    const written = parseYaml(rendered.settings);
+    expect(written['llm-deepseek'].baseURL).toBe('https://api.deepseek.com/anthropic');
+    // Everything else in the block is still DSH's own.
+    expect(written['llm-deepseek'].models).toEqual([{ id: 'deepseek-v4-flash' }]);
+    expect(written['agent-default-model']).toEqual({
+      provider: 'deepseek-official',
+      model: 'old-model',
+    });
+  });
+
+  test('rebuilds a deleted settings.yaml from the surviving official credential', () => {
+    const adapter = new DshAdapter(environment);
+    const current = { credentials: 'version: 1\nrefs:\n  DEEPSEEK_API_KEY: sk-native\n' };
+    const rendered = adapter.renderOfficial!(undefined, current);
+
+    const written = parseYaml(rendered.settings);
+    // The catalog stays DSH's own, which also declares the model the pointer names.
+    expect(written['llm-deepseek']).toEqual({
+      apiKeyEnv: 'DEEPSEEK_API_KEY',
+      baseURL: 'https://api.deepseek.com/anthropic',
+    });
+    expect(written['agent-default-model']).toEqual({
+      provider: 'deepseek-official',
+      model: 'deepseek-flash',
+    });
+    // The credential file already holds the key, so it is left untouched.
+    expect(rendered.credentials).toBeUndefined();
+    expect(adapter.official!(current)).toMatchObject({ kind: 'native-api', available: true });
+  });
+
+  test('hands a catalog it wrote back to DSH, on either path to the official route', () => {
+    // What an earlier version left behind: one bare entry, which hid DSH's own catalog.
+    const leftBehind = [
+      'llm-deepseek:',
+      '  apiKeyEnv: DEEPSEEK_API_KEY',
+      '  baseURL: https://api.deepseek.com/anthropic',
+      '  maxTokens: 256000',
+      '  models:',
+      '    - id: deepseek-flash',
+      '      name: deepseek-flash',
+      '      contextWindow: 1000000',
+      '      maxTokens: 256000',
+      'agent-default-model:',
+      '  provider: relay',
+      '  model: old-model',
+      '',
+    ].join('\n');
+    const credentials = 'version: 1\nrefs:\n  DEEPSEEK_API_KEY: sk-native\n';
+    const adapter = new DshAdapter(environment);
+    const endpoint = {
+      apiKeyEnv: 'DEEPSEEK_API_KEY',
+      baseURL: 'https://api.deepseek.com/anthropic',
+    };
+
+    // Re-selecting the official login...
+    expect(
+      officialRoute(
+        adapter.renderOfficial!(undefined, { settings: leftBehind, credentials }).settings,
+      ),
+    ).toEqual(endpoint);
+    // ...and activating the saved official profile, whose own list and limits stay out.
+    const activated = adapter.render(
+      profile({
+        baseUrl: 'https://api.deepseek.com/anthropic',
+        model: 'deepseek-v4-pro',
+        extras: { providerType: 'official', models: 'deepseek-v4-pro', maxTokens: '32768' },
+      }),
+      { settings: leftBehind, credentials },
+    );
+    expect(officialRoute(activated.settings)).toEqual(endpoint);
+    expect(parseYaml(activated.settings)['agent-default-model']).toEqual({
+      provider: 'deepseek-official',
+      model: 'deepseek-v4-pro',
+    });
+  });
+
+  test('leaves a catalog the user curated in DSH alone', () => {
+    const adapter = new DshAdapter(environment);
+    const rendered = adapter.renderOfficial!(undefined, {
+      settings: [
+        'llm-deepseek:',
+        '  maxTokens: 8192',
+        '  models:',
+        '    - id: deepseek-flash',
+        '      name: DeepSeek-V4.1-Flash',
+        '      inputModalities: [text, image]',
+        '',
+      ].join('\n'),
+      credentials: 'version: 1\nrefs:\n  DEEPSEEK_API_KEY: sk-native\n',
+    });
+
+    // A display name of the user's own is what tells their entry from this manager's.
+    expect(parseYaml(rendered.settings)['llm-deepseek']).toEqual({
+      maxTokens: 8192,
+      models: [
+        { id: 'deepseek-flash', name: 'DeepSeek-V4.1-Flash', inputModalities: ['text', 'image'] },
+      ],
+    });
+  });
+
+  test('keeps custom providers while rebuilding the missing native route', () => {
+    const adapter = new DshAdapter(environment);
+    const rendered = adapter.renderOfficial!(undefined, {
+      settings: [
+        'llm-pi-ai:',
+        '  providers:',
+        '    relay:',
+        '      baseURL: https://relay.example.com',
+        'agent-default-model:',
+        '  provider: relay',
+        '  model: relay-model',
+        '',
+      ].join('\n'),
+      credentials: 'version: 1\nrefs:\n  DEEPSEEK_API_KEY: sk-native\n',
+    });
+
+    const written = parseYaml(rendered.settings);
+    expect(written['llm-pi-ai'].providers.relay.baseURL).toBe('https://relay.example.com');
+    expect(written['llm-deepseek'].apiKeyEnv).toBe('DEEPSEEK_API_KEY');
+    // The pointer must name a model the rebuilt route declares, not the old relay one.
+    expect(written['agent-default-model']).toEqual({
+      provider: 'deepseek-official',
+      model: 'deepseek-flash',
+    });
+  });
+
+  test('refuses to rebuild when the credential is gone or settings is unparsable', () => {
+    const adapter = new DshAdapter(environment);
+    expectHttpError(
+      () => adapter.renderOfficial!(undefined, {}),
+      ERROR_CODES.officialApiKeyMissing,
+      400,
+    );
+    // A corrupt settings document may hold hand edits; never rebuild over it.
+    expectHttpError(
+      () =>
+        adapter.renderOfficial!(undefined, {
+          settings: 'llm-deepseek: [',
+          credentials: 'version: 1\nrefs:\n  DEEPSEEK_API_KEY: sk-native\n',
+        }),
+      ERROR_CODES.officialApiKeyMissing,
+      400,
+    );
+    expect(
+      adapter.official!({
+        settings: 'llm-deepseek: [',
+        credentials: 'version: 1\nrefs:\n  DEEPSEEK_API_KEY: sk-native\n',
+      }),
+    ).toBeUndefined();
+  });
+
+  // DSH 0.2 reads `profiles/<name>/cordis.patch.yml`: a top-level array of loader rows
+  // where a row's `config` replaces the one beneath it whole. DSH's own editor writes
+  // that file, and its hot reloader applies an outside edit without a restart.
+  describe('profile patch', () => {
+    const patch = [
+      '# Your patch layer for this dsh profile',
+      '- id: ui-theme',
+      "  name: '@deepseek-ai/dsh-client-ui-theme'",
+      '  config:',
+      '    preference: system',
+      '- id: session-persistence-jsonl',
+      "  name: '@deepseek-ai/dsh-session-persistence-jsonl'",
+      '  config:',
+      "    root: !!js dshHomePath('sessions')",
+      '- id: llm-pi-ai',
+      "  name: '@deepseek-ai/dsh-llm-pi-ai'",
+      '  config:',
+      '    providers:',
+      '      gpt:',
+      '        displayName: gpt',
+      '        apiKeyEnv: GPT_API_KEY',
+      '        api: openai-responses',
+      '        baseURL: https://relay.example.com/v1',
+      '        models:',
+      '          - id: gpt-5.6',
+      '            name: gpt-5.6',
+      '            contextWindow: 262144',
+      '            maxTokens: 32768',
+      '- id: agent-default-model',
+      '  config:',
+      '    provider: gpt',
+      '    model: gpt-5.6',
+      '',
+    ].join('\n');
+    const credentials = 'version: 1\nrefs:\n  GPT_API_KEY: sk-gpt\n';
+    const relay = profile({
+      name: 'gpt',
+      baseUrl: 'https://relay.example.com/v1',
+      apiKey: 'sk-gpt',
+      model: 'gpt-5.6',
+      extras: { api: 'openai-responses' },
+    });
+
+    let sandbox: Sandbox;
+    beforeEach(() => {
+      sandbox = createSandbox('hsw-dsh-patch');
+    });
+    afterEach(() => sandbox.dispose());
+
+    /** Writes what DSH needs before it treats a directory as one of its profiles. */
+    function initialisedProfile(content = patch): string {
+      const dir = sandbox.home('.dsh', 'profiles', 'desktop');
+      mkdirSync(dir, { recursive: true });
+      writeFileSync(join(dir, 'package.json'), '{"name":"dsh-profile-desktop"}\n');
+      writeFileSync(join(dir, 'cordis.patch.yml'), content);
+      return join(dir, 'cordis.patch.yml');
+    }
+
+    const live = (): IEnvironmentService => ({
+      ...environment,
+      harnessHomes: { ...environment.harnessHomes, dsh: sandbox.home('.dsh') },
+    });
+
+    test('manages the profile patch once DSH has created the profile, and the legacy document until then', () => {
+      const adapter = new DshAdapter(live());
+      expect(adapter.targets().find((target) => target.key === 'settings')).toMatchObject({
+        label: 'settings.yaml',
+        path: sandbox.home('.dsh', 'settings.yaml'),
+      });
+
+      const path = initialisedProfile();
+      const [settingsTarget, credentialsTarget, ...rest] = adapter.targets();
+      expect(settingsTarget).toMatchObject({ key: 'settings', label: 'cordis.patch.yml', path });
+      expect(credentialsTarget.key).toBe('credentials');
+      // Nothing is left over from the pre-0.2 document, so there is nothing to retire.
+      expect(rest).toEqual([]);
+    });
+
+    test('registers a route in the profile patch and leaves every other row as written', () => {
+      initialisedProfile();
+
+      const rendered = new DshAdapter(live()).render(
+        profile({ extras: { api: 'openai-completions' } }),
+        { settings: patch, credentials },
+      );
+
+      expect(rendered.settings).toContain('# Your patch layer for this dsh profile');
+      expect(patchRows(rendered.settings).map((entry) => entry.id)).toEqual([
+        'ui-theme',
+        'session-persistence-jsonl',
+        'llm-pi-ai',
+        'agent-default-model',
+      ]);
+      expect(patchRow(rendered.settings, 'ui-theme')).toEqual({
+        id: 'ui-theme',
+        name: '@deepseek-ai/dsh-client-ui-theme',
+        config: { preference: 'system' },
+      });
+      expect(rendered.settings).toContain("root: !!js dshHomePath('sessions')");
+      // DSH's own row keeps its plugin name; the provider list gains one entry.
+      expect(patchRow(rendered.settings, 'llm-pi-ai')).toMatchObject({
+        name: '@deepseek-ai/dsh-llm-pi-ai',
+        config: {
+          providers: {
+            gpt: expect.objectContaining({ apiKeyEnv: 'GPT_API_KEY' }),
+            'glm-main': {
+              displayName: 'glm-main',
+              apiKeyEnv: 'GLM_MAIN_API_KEY',
+              api: 'openai-completions',
+              baseURL: 'https://api.z.ai/api/anthropic',
+              models: [expect.objectContaining({ id: 'glm-4.6' })],
+            },
+          },
+        },
+      });
+      // Both fields: a patch row replaces DSH's own selection whole.
+      expect(patchRow(rendered.settings, 'agent-default-model')).toEqual({
+        id: 'agent-default-model',
+        config: { provider: 'glm-main', model: 'glm-4.6' },
+      });
+    });
+
+    test('adds the rows a fresh profile lacks and renders the same file a second time', () => {
+      const path = initialisedProfile('- id: ui-theme\n  config:\n    preference: dark\n');
+      const adapter = new DshAdapter(live());
+      const current = { settings: readFileSync(path, 'utf8') };
+
+      const once = adapter.render(profile(), current);
+      const twice = adapter.render(profile(), { ...current, ...once });
+
+      expect(twice).toEqual(once);
+      expect(patchRows(once.settings)).toEqual([
+        { id: 'ui-theme', config: { preference: 'dark' } },
+        {
+          id: 'llm-pi-ai',
+          config: {
+            providers: { 'glm-main': expect.objectContaining({ apiKeyEnv: 'GLM_MAIN_API_KEY' }) },
+          },
+        },
+        { id: 'agent-default-model', config: { provider: 'glm-main', model: 'glm-4.6' } },
+      ]);
+    });
+
+    test('revokes a route from the profile patch and hands the selection back when it pointed there', () => {
+      initialisedProfile();
+
+      const rendered = new DshAdapter(live()).revoke!(relay, { settings: patch, credentials });
+
+      expect(patchRows(rendered.settings).map((entry) => entry.id)).toEqual([
+        'ui-theme',
+        'session-persistence-jsonl',
+        'llm-pi-ai',
+      ]);
+      expect(patchRow(rendered.settings, 'llm-pi-ai')).toMatchObject({ config: { providers: {} } });
+      expect(parseYaml(rendered.credentials).refs).toEqual({});
+    });
+
+    test('owns the official route through the credential alone', () => {
+      const path = initialisedProfile('- id: ui-theme\n  config:\n    preference: dark\n');
+      const adapter = new DshAdapter(live());
+      // DSH drops a row equal to its built-in default, so a profile that already selects
+      // the official route carries neither `llm-deepseek` nor `agent-default-model`.
+      const current = {
+        settings: readFileSync(path, 'utf8'),
+        credentials: 'version: 1\nrefs:\n  DEEPSEEK_API_KEY: sk-native\n',
+      };
+
+      expect(adapter.official!(current)).toMatchObject({ kind: 'native-api', available: true });
+      // A row naming only the provider would fail a required field, and none is needed.
+      expect(adapter.renderOfficial!(undefined, current).settings).toBe(current.settings);
+
+      const custom = adapter.render(profile(), current);
+      const selected = patchRows(
+        adapter.renderOfficial!(undefined, { ...current, settings: custom.settings }).settings,
+      );
+      // DSH's own model choice survives the switch back.
+      expect(selected.find((entry) => entry.id === 'agent-default-model')).toEqual({
+        id: 'agent-default-model',
+        config: { provider: 'deepseek-official', model: 'glm-4.6' },
+      });
+    });
+
+    test('hands a catalog it wrote back to DSH, keeping the row otherwise as DSH wrote it', () => {
+      // The shape an earlier version left on disk: one bare entry in place of DSH's catalog.
+      const path = initialisedProfile(
+        [
+          '- id: llm-deepseek',
+          "  name: '@deepseek-ai/dsh-llm-deepseek-api-key'",
+          '  config:',
+          '    baseURL: https://api.deepseek.com/anthropic',
+          '    maxTokens: 256000',
+          '    models:',
+          '      - id: deepseek-flash',
+          '        name: deepseek-flash',
+          '        contextWindow: 1000000',
+          '        maxTokens: 256000',
+          '    apiKeyEnv: DEEPSEEK_API_KEY',
+          '',
+        ].join('\n'),
+      );
+
+      const rendered = new DshAdapter(live()).renderOfficial!(undefined, {
+        settings: readFileSync(path, 'utf8'),
+        credentials: 'version: 1\nrefs:\n  DEEPSEEK_API_KEY: sk-native\n',
+      });
+
+      expect(patchRow(rendered.settings, 'llm-deepseek')).toEqual({
+        id: 'llm-deepseek',
+        name: '@deepseek-ai/dsh-llm-deepseek-api-key',
+        config: { baseURL: 'https://api.deepseek.com/anthropic', apiKeyEnv: 'DEEPSEEK_API_KEY' },
+      });
+    });
+
+    test('empties a leftover settings.yaml, which DSH would import over the profile at its next start', () => {
+      initialisedProfile();
+      const legacy = sandbox.home('.dsh', 'settings.yaml');
+      writeFileSync(legacy, 'llm-deepseek:\n  baseURL: https://api.deepseek.com\n');
+      const adapter = new DshAdapter(live());
+
+      expect(adapter.targets().map((target) => target.key)).toEqual([
+        'settings',
+        'credentials',
+        'legacySettings',
+      ]);
+      const rendered = adapter.render(profile(), {
+        settings: patch,
+        credentials,
+        legacySettings: readFileSync(legacy, 'utf8'),
+      });
+      expect(rendered.legacySettings).toBe('{}\n');
+    });
+
+    test('refuses a profile patch whose root is not a YAML array', () => {
+      const path = initialisedProfile('llm-deepseek:\n  baseURL: https://relay.example.com\n');
+      const adapter = new DshAdapter(live());
+
+      expectHttpError(
+        () => adapter.render(profile(), { settings: readFileSync(path, 'utf8') }),
+        ERROR_CODES.nativeConfigInvalid,
+        400,
+      );
+    });
   });
 });
 
