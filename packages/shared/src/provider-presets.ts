@@ -32,12 +32,15 @@ export const PROVIDER_PRESETS: ProviderPreset[] = z.array(providerPresetSchema).
     endpoints: [{ key: 'main', baseUrl: 'https://api.deepseek.com/v1', protocol: 'openai-chat' }],
     modelCatalog: [
       {
-        requestModelId: 'deepseek-chat',
-        facts: { contextWindow: 128000, maxOutputTokens: 8192 },
+        // deepseek-chat / deepseek-reasoner were retired on 2026-07-24; both current
+        // tiers support thinking and non-thinking modes. 1M context, 384K max output:
+        // https://api-docs.deepseek.com/quick_start/pricing
+        requestModelId: 'deepseek-flash',
+        facts: { contextWindow: 1000000, maxOutputTokens: 384000, reasoningSupported: true },
       },
       {
-        requestModelId: 'deepseek-reasoner',
-        facts: { contextWindow: 128000, maxOutputTokens: 8192, reasoningSupported: true },
+        requestModelId: 'deepseek-v4-pro',
+        facts: { contextWindow: 1000000, maxOutputTokens: 384000, reasoningSupported: true },
       },
     ],
   },

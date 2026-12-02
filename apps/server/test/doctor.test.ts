@@ -103,6 +103,33 @@ describe('doctor', () => {
     expect(check?.code).toBe(DOCTOR_CODES.installNotRequired);
   });
 
+  test('warns when a DSH home patch overrides what the profile file says', async () => {
+    // Nothing ranks above the profile, so there is nothing to report.
+    expect(checksOf(await doctor().run({ harness: 'dsh' }), 'dsh', 'dsh.homePatch')).toEqual([]);
+
+    mkdirSync(sandbox.home('.dsh'), { recursive: true });
+    writeFileSync(
+      sandbox.home('.dsh', 'cordis.patch.yml'),
+      [
+        '- id: locale',
+        '  config:',
+        '    preference: zh',
+        '- id: agent-default-model',
+        '  config:',
+        '    provider: relay',
+        '    model: relay-model',
+        '',
+      ].join('\n'),
+    );
+
+    const check = checksOf(await doctor().run({ harness: 'dsh' }), 'dsh', 'dsh.homePatch')[0];
+    expect(check).toMatchObject({
+      status: 'warn',
+      code: DOCTOR_CODES.homePatchOverride,
+      data: { entries: 'agent-default-model' },
+    });
+  });
+
   test('flags a missing target file as a files warning', async () => {
     fakeBin('claude');
     const report = await doctor().run({ harness: 'claude' });

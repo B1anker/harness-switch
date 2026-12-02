@@ -103,15 +103,13 @@ export function ProfileDialog({
   const dshProviderTypeField =
     harness.id === 'dsh' ? harness.fields.find((field) => field.key === 'providerType') : undefined;
   const isDshOfficial = harness.id === 'dsh' && extras.providerType === 'official';
+  // The official route's catalog and limits belong to DSH, which declares capabilities
+  // there that nothing here could express, so an official profile has no fields of its own.
   const regularFields =
     harness.id === 'claude'
       ? harness.fields.filter((field) => !CLAUDE_MODEL_FIELD_KEYS.has(field.key))
       : harness.id === 'dsh'
-        ? harness.fields.filter(
-            (field) =>
-              field.key !== 'providerType' &&
-              (!isDshOfficial || ['models', 'contextWindow', 'maxTokens'].includes(field.key)),
-          )
+        ? harness.fields.filter((field) => field.key !== 'providerType' && !isDshOfficial)
         : harness.fields;
   const fieldsBeforeMapping = isDshOfficial
     ? []
@@ -302,11 +300,11 @@ export function ProfileDialog({
       const payload = {
         name: isDshOfficial ? 'deepseek-official' : name,
         baseUrl: isDshOfficial
-          ? baseUrl || 'https://api.deepseek.com'
+          ? baseUrl || 'https://api.deepseek.com/anthropic'
           : selectedProvider && providerEndpoint
             ? (selectedEndpoint?.baseUrl ?? baseUrl)
             : baseUrl,
-        model: isDshOfficial ? model || 'deepseek-v4-flash' : model,
+        model: isDshOfficial ? model || 'deepseek-flash' : model,
         notes,
         extras,
         ...(isCopy ? { copySourceName: copySource.name } : {}),
@@ -361,21 +359,11 @@ export function ProfileDialog({
                 field={dshProviderTypeField}
                 value={extras.providerType ?? 'custom'}
                 onChange={(value) => {
-                  setExtras((current) => ({
-                    ...current,
-                    providerType: value,
-                    ...(value === 'official'
-                      ? {
-                          models:
-                            current.models ||
-                            'deepseek-v4-flash\ndeepseek-v4-pro\ndeepseek-v4-flash-vision-exp',
-                        }
-                      : {}),
-                  }));
+                  setExtras((current) => ({ ...current, providerType: value }));
                   if (value === 'official') {
                     setName('deepseek-official');
-                    setBaseUrl('https://api.deepseek.com');
-                    setModel('deepseek-v4-flash');
+                    setBaseUrl('https://api.deepseek.com/anthropic');
+                    setModel('deepseek-flash');
                     setProviderId('');
                     setProviderEndpoint('');
                   }

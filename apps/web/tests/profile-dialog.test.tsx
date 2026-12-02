@@ -1,5 +1,5 @@
 import { expect, test } from '@rstest/core';
-import type { PreviewTarget } from '@seaveyon/harness-switch-shared';
+import type { FieldSpec, PreviewTarget } from '@seaveyon/harness-switch-shared';
 import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { ProfileDialog } from '@/components/profile-dialog';
 import { i18n } from '@/lib/i18n';
@@ -72,6 +72,57 @@ test('explains that a DeepSeek official profile accepts an official API key', ()
 
   expect(screen.getByLabelText('API Key')).toBeInTheDocument();
   expect(screen.getByText(/DeepSeek 开放平台 API Key/)).toBeInTheDocument();
+});
+
+test('offers a DeepSeek official profile no catalog fields, because its catalog belongs to DSH', () => {
+  setup();
+  const fields: FieldSpec[] = [
+    {
+      key: 'providerType',
+      labelCode: 'harness.field.dsh.providerType.label',
+      kind: 'select',
+      defaultValue: 'custom',
+      options: [
+        { value: 'custom', labelCode: 'harness.field.dsh.providerType.option.custom' },
+        { value: 'official', labelCode: 'harness.field.dsh.providerType.option.official' },
+      ],
+    },
+    {
+      key: 'models',
+      labelCode: 'harness.field.dsh.models.label',
+      kind: 'textarea',
+      fullWidth: true,
+      helpCode: 'harness.field.dsh.models.help',
+    },
+    { key: 'contextWindow', labelCode: 'harness.field.contextLength.label', kind: 'text' },
+    { key: 'maxTokens', labelCode: 'harness.field.maxTokens.label', kind: 'text' },
+  ];
+  const dialog = (providerType: string) => (
+    <ProfileDialog
+      harness={harnessFixture({
+        id: 'dsh',
+        label: 'DeepSeek Harness',
+        modelRequired: true,
+        fields,
+      })}
+      profile={profileFixture({ harness: 'dsh', name: 'route', extras: { providerType } })}
+      onOpenChange={() => {}}
+    />
+  );
+
+  // DSH declares capabilities in that catalog which nothing here could express.
+  const { unmount } = render(dialog('official'));
+  expect(screen.getByLabelText('API Key')).toBeInTheDocument();
+  expect(screen.queryByLabelText('模型目录（可选）')).toBeNull();
+  expect(screen.queryByLabelText('上下文长度')).toBeNull();
+  expect(screen.queryByLabelText('最大输出 tokens')).toBeNull();
+  unmount();
+
+  // A custom route of the same harness still declares its own.
+  render(dialog('custom'));
+  expect(screen.getByLabelText('模型目录（可选）')).toBeInTheDocument();
+  expect(screen.getByLabelText('上下文长度')).toBeInTheDocument();
+  expect(screen.getByLabelText('最大输出 tokens')).toBeInTheDocument();
 });
 
 test('selecting an option updates the controlled extra field', async () => {

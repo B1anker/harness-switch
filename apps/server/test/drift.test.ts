@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, test } from 'bun:test';
-import { chmodSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { chmodSync, mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs';
+import { join } from 'node:path';
 import type { DriftSummary } from '@seaveyon/harness-switch-shared';
 import { ERROR_CODES } from '@seaveyon/harness-switch-shared';
 import type { InstantiationService } from '../src/di';
@@ -175,6 +176,70 @@ describe('drift reapply', () => {
 
   test('rejects reapply when nothing is active', () => {
     expectHttpError(() => drift().reapply('claude'), ERROR_CODES.noActiveProfile, 400);
+  });
+
+  test('rebuilds a deleted DSH settings.yaml under official login', () => {
+    const settingsPath = sandbox.home('.dsh', 'settings.yaml');
+    mkdirSync(sandbox.home('.dsh'), { recursive: true });
+    writeFileSync(
+      settingsPath,
+      'llm-deepseek:\n  apiKeyEnv: DEEPSEEK_API_KEY\n  models:\n    - id: deepseek-v4-flash\n',
+    );
+    writeFileSync(
+      sandbox.home('.dsh', '.credentials.yaml'),
+      'version: 1\nrefs:\n  DEEPSEEK_API_KEY: sk-native\n',
+    );
+    activation().activateOfficial('dsh');
+    rmSync(settingsPath);
+    expect(drift().inspect('dsh').status).toBe('missing');
+
+    const result = drift().reapply('dsh');
+
+    expect(result.ok).toBe(true);
+    const settings = readFileSync(settingsPath, 'utf8');
+    expect(settings).toContain('llm-deepseek:');
+    expect(settings).toContain('provider: deepseek-official');
+    expect(settings).toContain('model: deepseek-flash');
+    expect(drift().inspect('dsh').status).toBe('in-sync');
+  });
+
+  test('keeps a DSH profile patch in sync and retires the document DSH would import over it', () => {
+    // What DSH 0.2 hot-reloads; `settings.yaml` only survives as a leftover from before.
+    const profileDir = sandbox.home('.dsh', 'profiles', 'desktop');
+    mkdirSync(profileDir, { recursive: true });
+    writeFileSync(join(profileDir, 'package.json'), '{"name":"dsh-profile-desktop"}\n');
+    const patchPath = join(profileDir, 'cordis.patch.yml');
+    writeFileSync(
+      patchPath,
+      ['- id: ui-theme', '  config:', '    preference: dark', ''].join('\n'),
+    );
+    const legacyPath = sandbox.home('.dsh', 'settings.yaml');
+    writeFileSync(legacyPath, 'llm-deepseek:\n  baseURL: https://api.deepseek.com\n');
+    profiles().upsert(
+      'dsh',
+      {
+        name: 'relay',
+        baseUrl: 'https://relay.example.com/v1',
+        apiKey: 'sk-relay',
+        model: 'relay-model',
+        extras: { api: 'openai-completions' },
+      },
+      true,
+    );
+
+    activation().activate('dsh', 'relay');
+
+    const patch = readFileSync(patchPath, 'utf8');
+    expect(patch).toContain('baseURL: https://relay.example.com/v1');
+    expect(patch).toContain('provider: relay');
+    expect(readFileSync(legacyPath, 'utf8')).toBe('{}\n');
+    expect(drift().inspect('dsh')).toMatchObject({ status: 'in-sync' });
+
+    // DSH renames the legacy document once imported; that is not drift either.
+    renameSync(legacyPath, `${legacyPath}.imported`);
+    const report = drift().inspect('dsh');
+    expect(report.status).toBe('in-sync');
+    expect(report.files.map((file) => file.key)).toEqual(['settings', 'credentials']);
   });
 });
 
