@@ -3,7 +3,7 @@ import type {
   ProbeCompletion,
   ProbeResult,
 } from '@seaveyon/harness-switch-shared';
-import { PROBE_CODES } from '@seaveyon/harness-switch-shared';
+import { PROBE_CODES, PROBE_MODEL_LIMIT } from '@seaveyon/harness-switch-shared';
 import { isRecord } from '../common/guards';
 import { createDecorator, inject } from '../di';
 import { IHttpClient } from './http-client';
@@ -40,9 +40,6 @@ const COMPLETION_TIMEOUT_MS = 30_000;
 
 /** Catalog responses are small; anything past this is treated as a malformed body. */
 const MAX_BODY_BYTES = 4 * 1024 * 1024;
-
-/** Upper bound on catalog entries kept, so a hostile endpoint cannot balloon a response. */
-const MAX_MODELS = 1000;
 
 /**
  * The smallest request each protocol accepts. One token of output is all that has to come
@@ -423,7 +420,7 @@ export function extractModels(body: string): string[] | null {
     if (id && !seen.has(id)) {
       seen.add(id);
       models.push(id);
-      if (models.length >= MAX_MODELS) {
+      if (models.length >= PROBE_MODEL_LIMIT) {
         break;
       }
     }

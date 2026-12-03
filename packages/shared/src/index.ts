@@ -12,6 +12,7 @@ export {
   type LocalizedMessage,
   type MessageParams,
   PROBE_CODES,
+  PROBE_MODEL_LIMIT,
   type ProbeCode,
   SCAN_NOTE_CODES,
   type ScanNoteCode,

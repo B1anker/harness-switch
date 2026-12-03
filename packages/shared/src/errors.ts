@@ -336,6 +336,14 @@ export const PROBE_CODES = {
 export type ProbeCode = (typeof PROBE_CODES)[keyof typeof PROBE_CODES];
 
 /**
+ * Upper bound on catalog entries one probe keeps, so a hostile endpoint cannot balloon a
+ * response. A catalog reported at exactly this size may have been cut off, so consumers
+ * that need the complete list — the template editor prunes selected models against a
+ * refreshed catalog — must treat a full page as incomplete rather than authoritative.
+ */
+export const PROBE_MODEL_LIMIT = 1000;
+
+/**
  * Codes for why the manager cannot take over another local user's configuration.
  *
  * Same split as everywhere else: the server keeps prose in `reason` for the CLI, and

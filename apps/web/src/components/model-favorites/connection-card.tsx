@@ -1,7 +1,7 @@
 import type { FavoriteConnection } from '@seaveyon/harness-switch-shared';
-import { syncConnectionProtocols } from '@seaveyon/harness-switch-shared';
+import { PROBE_MODEL_LIMIT, syncConnectionProtocols } from '@seaveyon/harness-switch-shared';
 import { ChevronDown, Network, SlidersHorizontal, Trash2 } from 'lucide-react';
-import { useState } from 'react';
+import { useRef, useState } from 'react';
 import { Button } from '@/components/ui/button';
 import { Card } from '@/components/ui/card';
 import { Checkbox } from '@/components/ui/checkbox';
@@ -57,6 +57,33 @@ export function ConnectionCard({
     connection.endpointKey,
     !!provider,
   );
+  // The prune reads the selection as it stands when the refresh lands, not as it was
+  // when the click happened: models can change while the request is in flight.
+  const latestSelection = useRef({ models, onModelsChange });
+  latestSelection.current = { models, onModelsChange };
+  /**
+   * A manual refresh that returned a complete catalog is the one chance to drop
+   * selected models the endpoint no longer lists; auto-loading on mount and every
+   * failure, cancellation or superseded response leave the selection untouched.
+   */
+  const refreshModels = async () => {
+    const fresh = await retry();
+    const { models: current, onModelsChange: change } = latestSelection.current;
+    if (!current || !change || !fresh || fresh.ok === false) {
+      return;
+    }
+    const catalogModels = fresh.models;
+    // A full page may be a truncated catalog; pruning against it could drop models
+    // the endpoint still serves.
+    if (!Array.isArray(catalogModels) || catalogModels.length >= PROBE_MODEL_LIMIT) {
+      return;
+    }
+    const selected = current.map((model) => model.requestModelId).filter(Boolean);
+    const kept = selected.filter((id) => catalogModels.includes(id));
+    if (kept.length !== selected.length) {
+      change(kept);
+    }
+  };
   const title =
     connection.label || provider?.name || t('favorites.channelNumber', { count: index + 1 });
   const labelId = `${connection.id}-label`;
@@ -210,7 +237,7 @@ export function ConnectionCard({
               failed={failed}
               disabled={disabled || !provider || !connection.endpointKey}
               hasHints={!!modelHints?.length}
-              onRefresh={() => void retry()}
+              onRefresh={refreshModels}
             />
             {models?.some((model) => model.requestModelId) ? (
               <div className="mt-3 rounded-lg bg-primary/[0.035] p-2">
