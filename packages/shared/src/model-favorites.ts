@@ -342,10 +342,8 @@ export const favoriteStoreSchema = z
     (value) =>
       new Set(value.favorites.map((favorite) => favorite.id)).size === value.favorites.length,
   );
-/** One reference's overwrite decision: old-link identity, how it resolved, and the target. */
-export const overwriteRemapSchema = z.object({
+const overwriteRemapFields = z.object({
   harness: z.enum(HARNESS_IDS),
-  profile: z.string().trim().min(1).max(120),
   fromConnectionId: z.uuid(),
   resolution: z.enum(['auto', 'chosen']),
   connectionId: z.uuid(),
@@ -353,7 +351,23 @@ export const overwriteRemapSchema = z.object({
   ignorePreference: z.boolean().default(false),
   allowAuthOverwrite: z.boolean().optional(),
 });
+const overwriteReferenceFields = [
+  { profile: z.string().trim().min(1).max(120), itemId: z.never().optional() },
+  { itemId: z.uuid(), profile: z.never().optional() },
+] as const;
+export const overwriteRemapSchema = z.union([
+  overwriteRemapFields.extend(overwriteReferenceFields[0]),
+  overwriteRemapFields.extend(overwriteReferenceFields[1]),
+]);
 export type OverwriteRemap = z.infer<typeof overwriteRemapSchema>;
+export type OverwriteReferenceId = Pick<OverwriteRemap, 'harness'> &
+  ({ profile: string; itemId?: never } | { itemId: string; profile?: never });
+
+export function overwriteReferenceKey(ref: OverwriteReferenceId): string {
+  return ref.profile === undefined
+    ? `${ref.harness}/item/${ref.itemId}`
+    : `${ref.harness}/profile/${ref.profile}`;
+}
 
 export const updateFavoriteRequestSchema = z.object({
   name: favoriteFields.shape.name.optional(),
@@ -365,9 +379,7 @@ export const updateFavoriteRequestSchema = z.object({
   toolBindings: favoriteFields.shape.toolBindings,
   expectedRevision: z.number().int().positive().optional(),
   /**
-   * Overwrite flow only: one decision per still-linked profile whose connection the
-   * draft removes. Every entry must correspond to an affected reference resolved by a
-   * server-side preview record; anything else is rejected as a stale preview.
+   * Every overwrite decision must match a reference in the server's preview record.
    */
   connectionRemaps: z.array(overwriteRemapSchema).max(200).optional(),
   overwriteApprovalId: z.uuid().optional(),
@@ -384,10 +396,7 @@ export const overwritePreviewRequestSchema = z.object({
 });
 export type OverwritePreviewRequest = z.infer<typeof overwritePreviewRequestSchema>;
 
-/** One still-linked configuration the draft would strand, as the preview reports it. */
-export type OverwriteAffected = {
-  harness: HarnessId;
-  profile: string;
+export type OverwriteAffected = OverwriteReferenceId & {
   inUse: boolean;
   collectionManaged: boolean;
   from: {
@@ -412,8 +421,14 @@ export type OverwritePreview = {
   resolvedFavorite: ModelFavorite;
   affected: OverwriteAffected[];
   items: FavoritePlanItem[];
-  /** Order-level problems (collection configs, dangling drafts) that block confirming. */
-  blockers: Array<{ code: string; data?: MessageParams }>;
+  blockers: Array<{
+    code: string;
+    data?: MessageParams;
+    harness?: HarnessId;
+    profile?: string;
+    model?: string;
+    otherModel?: string;
+  }>;
 };
 const ownedExtraSchema = z.enum([
   'api',

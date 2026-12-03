@@ -110,7 +110,7 @@ test('a row without candidates blocks the confirm and names the configuration', 
       onDone={() => undefined}
     />,
   );
-  await waitFor(() => expect(screen.getByText(/没有兼容替代/)).toBeInTheDocument());
+  await waitFor(() => expect(screen.getByText(/无兼容渠道/)).toBeInTheDocument());
   const confirm = screen.getByRole('button', { name: /确认覆盖/ });
   expect(confirm).toBeDisabled();
 });
@@ -154,6 +154,8 @@ test('confirm sends the previewed decisions and then plan+apply per configuratio
       const body = JSON.parse(String(init.body)) as FavoritePlanRequest;
       expect(body.expectedRevision).toBe(2);
       expect(body.items[0]).toMatchObject({ profile: 'daily', connectionId: targetId });
+      expect(actions.loadFavorites).toHaveLength(1);
+      expect(actions.loadHarnesses).toHaveLength(1);
       return { data: { ...planFixture({ ...favorite, revision: 2 }), items: preview.items } };
     }
     return {
@@ -165,6 +167,7 @@ test('confirm sends the previewed decisions and then plan+apply per configuratio
   });
   stubFetch(capture.handler);
   setStoreState({ overwritePreview: null });
+  const actions = stubStoreActions(['loadFavorites', 'loadHarnesses']);
   const done = { called: 0 };
   renderWithI18n(
     <OverwriteDialog
@@ -187,6 +190,118 @@ test('confirm sends the previewed decisions and then plan+apply per configuratio
     capture.requests.filter((request) => request.path.startsWith(favoritePlansPath() + '/')).length,
   ).toBe(1);
   expect(done.called).toBe(1);
+  expect(actions.loadFavorites).toHaveLength(2);
+  expect(actions.loadHarnesses).toHaveLength(2);
+});
+
+test('one expanded template deduplicates references and shows each model diff', async () => {
+  const favorite = conflictedFavorite();
+  const rows = ['first', 'second'].map((profile) => ({
+    harness: 'pi' as const,
+    profile,
+    resolution: 'chosen' as const,
+    connectionId: targetId,
+  }));
+  const items = rows.map(({ profile }) => {
+    const item = favoritePlanItem(favorite);
+    return {
+      ...item,
+      profile,
+      mode: 'save' as const,
+      connectionId: targetId,
+      projection: {
+        ...item.projection,
+        projection: { ...item.projection.projection, model: `model-${profile}` },
+      },
+      diff: [{ field: 'model', before: `${profile}-old`, after: `${profile}-new` }],
+    };
+  });
+  stubFetch(() => ({
+    data: overwritePreviewFixture(favorite, {
+      affected: [...rows, ...rows],
+      items: [...items, ...items],
+    }),
+  }));
+  setStoreState({ overwritePreview: null });
+  renderWithI18n(
+    <OverwriteDialog
+      favorite={favorite}
+      mode={{ kind: 'conflict', draft: conflictedDraft(favorite) }}
+      onClose={() => undefined}
+      onDone={() => undefined}
+    />,
+  );
+
+  const disclosure = await screen.findByRole('button', { name: /daily.*2 个受影响的引用/ });
+  expect(screen.getByText('daily')).toBeInTheDocument();
+  expect(screen.getAllByRole('row')).toHaveLength(2);
+  expect(screen.getByText('model-first')).toBeInTheDocument();
+  expect(screen.getByText('model-second')).toBeInTheDocument();
+  fireEvent.click(disclosure);
+  expect(screen.queryAllByRole('row')).toHaveLength(0);
+  fireEvent.click(disclosure);
+  expect(screen.getAllByRole('row')).toHaveLength(2);
+  for (const saved of screen.getAllByRole('button', { name: '查看保存档案的变更' })) {
+    fireEvent.click(saved);
+  }
+  expect(screen.getByText('first-old')).toBeVisible();
+  expect(screen.getByText('second-old')).toBeVisible();
+});
+
+test('preview errors are grouped by cause with duplicate references removed', async () => {
+  const favorite = conflictedFavorite();
+  stubFetch(() => ({
+    data: overwritePreviewFixture(favorite, {
+      affected: [
+        { harness: 'pi', profile: 'first' },
+        { harness: 'pi', profile: 'second' },
+      ],
+      blockers: [
+        {
+          code: ERROR_CODES.favoriteConnectionInUse,
+          harness: 'pi',
+          profile: 'first',
+          model: 'model-old',
+        },
+        {
+          code: ERROR_CODES.favoriteConnectionInUse,
+          harness: 'pi',
+          profile: 'second',
+          model: 'model-old',
+        },
+        {
+          code: ERROR_CODES.favoriteConnectionInUse,
+          harness: 'pi',
+          profile: 'second',
+          model: 'model-old',
+        },
+        {
+          code: ERROR_CODES.toolModelsConflict,
+          harness: 'kimi',
+          model: 'model-old',
+          otherModel: 'model-new',
+        },
+      ],
+    }),
+  }));
+  setStoreState({ overwritePreview: null });
+  renderWithI18n(
+    <OverwriteDialog
+      favorite={favorite}
+      mode={{ kind: 'conflict', draft: conflictedDraft(favorite) }}
+      onClose={() => undefined}
+      onDone={() => undefined}
+    />,
+  );
+
+  expect(await screen.findByText('请为以下引用选择兼容的替代渠道。')).toBeInTheDocument();
+  expect(screen.getAllByText('请为以下引用选择兼容的替代渠道。')).toHaveLength(1);
+  expect(screen.getByText('Pi · first / Pi · second')).toBeInTheDocument();
+  expect(
+    screen.getByText('以下工具模型的替换目标重复，请选择不同渠道或模型。'),
+  ).toBeInTheDocument();
+  expect(screen.getByText('Kimi Code · model-old · model-new')).toBeInTheDocument();
+  expect(screen.getByRole('button', { name: '确认覆盖' })).toBeDisabled();
 });
 
 test.each([['after save'], ['on retry']] as const)(

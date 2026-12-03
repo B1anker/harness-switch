@@ -5,17 +5,18 @@ import {
   FAVORITE_PROTOCOL_SUPPORT,
   type FavoriteConnection,
   type FavoriteInput,
+  type ModelFavoriteLink,
   type OverwriteAffected,
+  type OverwriteReferenceId,
   type OverwriteRemap,
+  overwriteReferenceKey,
   pickProtocolForHarness,
   syncConnectionProtocols,
 } from '@seaveyon/harness-switch-shared';
 
-/** A profile still linked to the template, as the overwrite resolution consumes it. */
-export type OverwriteReference = {
-  harness: HarnessId;
-  name: string;
-  link: { connectionId: string; collectionOverrides?: unknown };
+export type OverwriteReference = OverwriteReferenceId & {
+  connectionId: string;
+  link?: ModelFavoriteLink;
 };
 
 export type OverwriteProblem = { code: string };
@@ -54,35 +55,31 @@ export function resolveOverwriteRemaps({
   const affected: OverwriteAffected[] = [];
   const resolvedRemaps: OverwriteRemap[] = [];
   const absorbed = new Map<string, FavoriteConnection>();
-  const usedExplicit = new Set(
-    remaps.map((remap) => `${remap.harness}/${remap.profile}/${remap.fromConnectionId}`),
-  );
+  const unused = new Map(remaps.map((remap) => [overwriteReferenceKey(remap), remap]));
+  if (unused.size !== remaps.length) {
+    problems.push({ code: ERROR_CODES.favoritePlanStale });
+  }
   for (const ref of refs) {
-    if (draft.connections.some((connection) => connection.id === ref.link.connectionId)) {
+    const retained = draft.connections.find((connection) => connection.id === ref.connectionId);
+    if (retained && pickProtocolForHarness(retained, ref.harness)) {
       continue;
     }
-    const previous = current.connections.find(
-      (connection) => connection.id === ref.link.connectionId,
-    );
-    const fallback = ref.link as unknown as {
-      providerId?: string;
-      providerEndpoint?: string;
-      requestModelId?: string;
-    };
+    const previous = current.connections.find((connection) => connection.id === ref.connectionId);
     const old = {
-      providerId: previous?.providerId ?? fallback.providerId ?? '',
-      endpointKey: previous?.endpointKey ?? fallback.providerEndpoint ?? '',
-      requestModelId: previous?.requestModelId ?? fallback.requestModelId ?? '',
+      providerId: previous?.providerId ?? ref.link?.baseline.providerId ?? '',
+      endpointKey: previous?.endpointKey ?? ref.link?.baseline.providerEndpoint ?? '',
+      requestModelId: previous?.requestModelId ?? ref.link?.baseline.model ?? '',
     };
-    const explicit = remaps.find(
-      (remap) =>
-        remap.harness === ref.harness &&
-        remap.profile === ref.name &&
-        remap.fromConnectionId === ref.link.connectionId,
-    );
-    usedExplicit.delete(`${ref.harness}/${ref.name}/${ref.link.connectionId}`);
+    const key = overwriteReferenceKey(ref);
+    const explicit = unused.get(key);
+    unused.delete(key);
+    if (explicit && explicit.fromConnectionId !== ref.connectionId) {
+      problems.push({ code: ERROR_CODES.favoritePlanStale });
+      continue;
+    }
     const sameAccount = draft.connections.filter(
       (connection) =>
+        connection.id !== ref.connectionId &&
         connection.providerId === old.providerId &&
         connection.endpointKey === old.endpointKey &&
         connection.requestModelId === old.requestModelId,
@@ -95,10 +92,6 @@ export function resolveOverwriteRemaps({
         problems.push({ code: ERROR_CODES.favoriteEndpointMissing });
         continue;
       }
-      if (!pickProtocolForHarness(target, ref.harness)) {
-        problems.push({ code: ERROR_CODES.favoriteProtocolUnsupported });
-        continue;
-      }
       // The server owns the label: picking the one deterministic equivalent behaves as
       // auto (protocols absorb, like the regular save path); any other explicit pick
       // keeps the target's own protocols so the projection cannot slide to another one.
@@ -106,6 +99,10 @@ export function resolveOverwriteRemaps({
       resolution = isEquivalent ? 'auto' : 'chosen';
       if (isEquivalent) {
         target = absorb(target, previous, ref.harness, absorbed);
+      }
+      if (!pickProtocolForHarness(target, ref.harness)) {
+        problems.push({ code: ERROR_CODES.favoriteProtocolUnsupported });
+        continue;
       }
     } else if (sameAccount.length === 1) {
       target = absorb(sameAccount[0]!, previous, ref.harness, absorbed);
@@ -115,14 +112,14 @@ export function resolveOverwriteRemaps({
       }
       resolution = 'auto';
     }
-    const collectionManaged = ref.link.collectionOverrides !== undefined;
+    const identity = ref.profile === undefined ? { itemId: ref.itemId } : { profile: ref.profile };
     affected.push({
       harness: ref.harness,
-      profile: ref.name,
+      ...identity,
       inUse: false,
-      collectionManaged,
+      collectionManaged: ref.itemId !== undefined || ref.link?.collectionOverrides !== undefined,
       from: {
-        connectionId: ref.link.connectionId,
+        connectionId: ref.connectionId,
         providerId: old.providerId,
         endpointKey: old.endpointKey,
         requestModelId: old.requestModelId,
@@ -135,8 +132,8 @@ export function resolveOverwriteRemaps({
     }
     resolvedRemaps.push({
       harness: ref.harness,
-      profile: ref.name,
-      fromConnectionId: ref.link.connectionId,
+      ...identity,
+      fromConnectionId: ref.connectionId,
       resolution,
       connectionId: target.id,
       overwriteDiverged: explicit?.overwriteDiverged ?? false,
@@ -146,7 +143,7 @@ export function resolveOverwriteRemaps({
   }
   // A decision without a stranded reference behind it would apply to a set the user
   // never saw previewed.
-  if (usedExplicit.size) {
+  if (unused.size) {
     problems.push({ code: ERROR_CODES.favoritePlanStale });
   }
   return {
@@ -170,7 +167,7 @@ function absorb(
   previous: FavoriteConnection | undefined,
   harness: HarnessId,
   absorbed: Map<string, FavoriteConnection>,
-): FavoriteConnection | undefined {
+): FavoriteConnection {
   if (!previous) {
     return candidate;
   }

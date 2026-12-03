@@ -22,15 +22,19 @@ export function FavoriteNextStep({
 }) {
   const { t } = useTranslation();
   const harnesses = useAppStore((state) => state.harnesses);
-  const configurationKey = (ref: FavoriteListItem['references'][number]) => {
+  const collectionManaged = (ref: FavoriteListItem['references'][number]) => {
     const profile = harnesses
       .find((entry) => entry.id === ref.harness)
       ?.profiles.find((entry) => entry.name === ref.name);
-    return (ref.harness === 'kimi' || ref.harness === 'dsh') &&
-      profile?.modelFavorite?.collectionOverrides
+    return (
+      (ref.harness === 'kimi' || ref.harness === 'dsh') &&
+      profile?.modelFavorite?.collectionOverrides !== undefined
+    );
+  };
+  const configurationKey = (ref: FavoriteListItem['references'][number]) =>
+    collectionManaged(ref)
       ? `${ref.harness}/collection/${favorite.id}`
       : `${ref.harness}/${ref.name}`;
-  };
   const configurationCount = new Set(favorite.references.map(configurationKey)).size;
   const activeCount = new Set(
     favorite.references
@@ -41,6 +45,15 @@ export function FavoriteNextStep({
       .map(configurationKey),
   ).size;
   const updates = favoriteUpdateItems(favorite, harnesses);
+  const pending = favoritePendingRefs(favorite, harnesses);
+  const collectionHarnesses = new Set(
+    favorite.references
+      .filter((ref) => ref.needsUpdate && collectionManaged(ref))
+      .map((ref) => ref.harness),
+  );
+  const collectionUpdates = updates.filter((item) => collectionHarnesses.has(item.harness));
+  const regularUpdates = updates.filter((item) => !collectionHarnesses.has(item.harness));
+  const regularPending = pending.filter((ref) => !collectionHarnesses.has(ref.harness));
   const updateCount = new Set(
     favorite.references.filter((ref) => ref.needsUpdate).map(configurationKey),
   ).size;
@@ -73,26 +86,45 @@ export function FavoriteNextStep({
           )}
         </Button>
       ) : null}
-      {updates.length ? (
-        updates.length < favoritePendingRefs(favorite, harnesses).length && onResume ? (
+      {collectionUpdates.length ? (
+        <div className="space-y-2">
+          {collectionUpdates.map((item) => (
+            <Button
+              key={item.harness}
+              variant="outline"
+              className="h-auto max-w-full whitespace-normal py-2"
+              onClick={() => onApply([item])}
+            >
+              {t('favorites.overwrite.reviewCollection', {
+                tool: t(`favorites.toolNames.${item.harness}`),
+              })}
+            </Button>
+          ))}
+          <p className="text-xs text-muted-foreground">
+            {t('favorites.overwrite.reviewCollectionHint')}
+          </p>
+        </div>
+      ) : null}
+      {regularUpdates.length ? (
+        regularUpdates.length < regularPending.length && onResume ? (
           // Pending references the per-harness apply dialog would silently drop go to
           // the per-profile continue flow instead.
           <Button
             variant="outline"
             className="h-auto max-w-full whitespace-normal py-2"
-            onClick={() => onResume(favoritePendingRefs(favorite, harnesses))}
+            onClick={() => onResume(regularPending)}
           >
             {t('favorites.overwrite.resumeButton', {
-              count: favoritePendingRefs(favorite, harnesses).length,
+              count: regularPending.length,
             })}
           </Button>
         ) : (
           <Button
             variant="outline"
             className="h-auto max-w-full whitespace-normal py-2"
-            onClick={() => onApply(updates)}
+            onClick={() => onApply(regularUpdates)}
           >
-            {t('favorites.onboarding.reviewUpdates', { count: updates.length })}
+            {t('favorites.onboarding.reviewUpdates', { count: regularUpdates.length })}
           </Button>
         )
       ) : null}

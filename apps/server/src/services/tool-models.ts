@@ -2,7 +2,10 @@ import { createHash, randomUUID } from 'node:crypto';
 import {
   createFavoriteRequestSchema,
   ERROR_CODES,
+  type FavoriteConnection,
+  type FavoriteInput,
   type ModelFavoriteLink,
+  type OverwritePreview,
   pickProtocolForHarness,
   type ToolModelItem,
   type ToolModelsHarness,
@@ -54,6 +57,7 @@ type Plan = {
   preview: ToolModelsPreview;
   completed?: ToolModelsState;
 };
+export type ToolModelRemap = { harness: ToolModelsHarness; itemId: string; connectionId: string };
 
 export interface IToolModelsService {
   readonly _serviceBrand: undefined;
@@ -65,11 +69,6 @@ export interface IToolModelsService {
     session: string,
   ): ToolModelsPreview;
   apply(harness: ToolModelsHarness, planId: string, session: string): ToolModelsState;
-  /**
-   * Retarget draft favorite sources after protocol copies collapse. Caller owns the
-   * surrounding liveWrite transaction — this only mutates the tool-models store.
-   */
-  remapFavoriteConnections(favoriteId: string, remaps: ReadonlyMap<string, string>): void;
   /** Draft items sourcing the favorite, with the applied profile each one owns. Pure read. */
   favoriteDraftItems(favoriteId: string): Array<{
     harness: ToolModelsHarness;
@@ -77,19 +76,17 @@ export interface IToolModelsService {
     connectionId: string;
     profile: string | undefined;
   }>;
+  checkFavoriteRemaps(
+    favoriteId: string,
+    resolved: FavoriteInput,
+    entries: ToolModelRemap[],
+  ): OverwritePreview['blockers'];
   /**
    * Per-item retargeting for the overwrite flow: each entry names the exact draft item,
    * so a previewed decision can never leak onto a draft that was not previewed. Caller
    * owns the surrounding liveWrite transaction.
    */
-  remapFavoriteConnectionsScoped(
-    favoriteId: string,
-    entries: ReadonlyArray<{
-      harness: ToolModelsHarness;
-      itemId: string;
-      connectionId: string;
-    }>,
-  ): void;
+  remapFavoriteConnectionsScoped(favoriteId: string, entries: readonly ToolModelRemap[]): void;
 }
 export const IToolModelsService = createDecorator<IToolModelsService>('toolModelsService');
 
@@ -282,46 +279,6 @@ export class ToolModelsService implements IToolModelsService {
     return preview;
   }
 
-  remapFavoriteConnections(favoriteId: string, remaps: ReadonlyMap<string, string>): void {
-    if (!remaps.size) {
-      return;
-    }
-    const store = this.read();
-    let changed = false;
-    for (const harness of toolModelsHarnessSchema.options) {
-      const state = store.collections[harness];
-      if (!state) {
-        continue;
-      }
-      let dirty = false;
-      const items = state.draft.items.map((item) => {
-        if (item.source.kind !== 'favorite' || item.source.favoriteId !== favoriteId) {
-          return item;
-        }
-        const nextId = remaps.get(item.source.connectionId);
-        if (!nextId || nextId === item.source.connectionId) {
-          return item;
-        }
-        dirty = true;
-        return {
-          ...item,
-          source: { ...item.source, connectionId: nextId },
-        };
-      });
-      if (dirty) {
-        changed = true;
-        store.collections[harness] = {
-          ...state,
-          revision: state.revision + 1,
-          draft: { ...state.draft, items },
-        };
-      }
-    }
-    if (changed) {
-      this.files.writeJson(this.environment.files.toolModels, store);
-    }
-  }
-
   favoriteDraftItems(favoriteId: string) {
     const store = this.read();
     return toolModelsHarnessSchema.options.flatMap((harness) => {
@@ -337,14 +294,76 @@ export class ToolModelsService implements IToolModelsService {
     });
   }
 
-  remapFavoriteConnectionsScoped(
+  checkFavoriteRemaps(
     favoriteId: string,
-    entries: ReadonlyArray<{
-      harness: ToolModelsHarness;
-      itemId: string;
-      connectionId: string;
-    }>,
-  ): void {
+    resolved: FavoriteInput,
+    entries: ToolModelRemap[],
+  ): OverwritePreview['blockers'] {
+    const problems: OverwritePreview['blockers'] = [];
+    const store = this.read();
+    const favorites = new Map(this.favorites.list().map((favorite) => [favorite.id, favorite]));
+    const remaps = new Map(
+      entries.map((entry) => [`${entry.harness}/${entry.itemId}`, entry.connectionId]),
+    );
+    for (const harness of toolModelsHarnessSchema.options) {
+      const state = store.collections[harness];
+      const seen = new Map<string, { model: string; profile?: string; affected: boolean }>();
+      for (const item of state?.draft.items ?? []) {
+        if (item.source.kind !== 'favorite') {
+          continue;
+        }
+        const source = item.source;
+        const affected = source.favoriteId === favoriteId;
+        const before = favorites
+          .get(source.favoriteId)
+          ?.connections.find((entry) => entry.id === source.connectionId);
+        const connectionId = remaps.get(`${harness}/${item.id}`) ?? source.connectionId;
+        const connection = affected
+          ? resolved.connections.find((entry) => entry.id === connectionId)
+          : before;
+        const protocol = connection && pickProtocolForHarness(connection, harness);
+        const subject = {
+          harness,
+          profile: state?.applied.find((entry) => entry.id === item.id)?.profile,
+          model: before ? `${before.label} · ${before.requestModelId}` : source.connectionId,
+        };
+        if (!connection || !protocol) {
+          if (affected) {
+            problems.push({
+              ...subject,
+              code: connection
+                ? ERROR_CODES.favoriteProtocolUnsupported
+                : ERROR_CODES.favoriteEndpointMissing,
+            });
+          }
+          continue;
+        }
+        const identity = `${collectionRoute(connection, protocol)}/${connection.requestModelId}`;
+        const other = seen.get(identity);
+        if (other && (affected || other.affected)) {
+          problems.push({
+            ...subject,
+            code: ERROR_CODES.toolModelsConflict,
+            otherModel: other.profile ?? other.model,
+          });
+        }
+        seen.set(identity, { ...subject, affected });
+        if (affected) {
+          try {
+            this.projectModel(harness, resolved, connection, item);
+          } catch (error) {
+            if (!(error instanceof HttpError)) {
+              throw error;
+            }
+            problems.push({ ...subject, code: error.code });
+          }
+        }
+      }
+    }
+    return problems;
+  }
+
+  remapFavoriteConnectionsScoped(favoriteId: string, entries: readonly ToolModelRemap[]): void {
     if (!entries.length) {
       return;
     }
@@ -495,33 +514,13 @@ export class ToolModelsService implements IToolModelsService {
       if (!protocol) {
         throw failure(ERROR_CODES.favoriteProtocolUnsupported);
       }
-      const route = `${provider.id}/${endpoint.key}/${protocol}`;
+      const route = collectionRoute(connection, protocol);
       const identity = `${route}/${connection.requestModelId}`;
       if (seen.has(identity)) {
         throw failure(ERROR_CODES.toolModelsConflict);
       }
       seen.add(identity);
-      const effective = {
-        ...connection,
-        factOverrides: { ...connection.factOverrides, ...item.factOverrides },
-        preferenceOverrides: { ...connection.preferenceOverrides, ...item.preferenceOverrides },
-      };
-      if (
-        !createFavoriteRequestSchema.safeParse({
-          ...favorite,
-          connections: favorite.connections.map((entry) =>
-            entry.id === effective.id ? effective : entry,
-          ),
-        }).success
-      ) {
-        throw new HttpError(400, ERROR_CODES.toolModelsFactsInvalid, {
-          code: ERROR_CODES.toolModelsFactsInvalid,
-        });
-      }
-      const projection = adapter.projectFavorite(favorite, effective);
-      if (projection.blockers.length) {
-        throw failure(projection.blockers[0]!.code);
-      }
+      const projection = this.projectModel(harness, favorite, connection, item);
       const baseName = `${favorite.name} · ${connection.label}`
         .replace(/[\\/]/g, '-')
         .slice(0, 120);
@@ -599,6 +598,36 @@ export class ToolModelsService implements IToolModelsService {
     });
   }
 
+  private projectModel(
+    harness: ToolModelsHarness,
+    favorite: FavoriteInput,
+    connection: FavoriteConnection,
+    item: ToolModelItem,
+  ) {
+    const effective = {
+      ...connection,
+      factOverrides: { ...connection.factOverrides, ...item.factOverrides },
+      preferenceOverrides: { ...connection.preferenceOverrides, ...item.preferenceOverrides },
+    };
+    if (
+      !createFavoriteRequestSchema.safeParse({
+        ...favorite,
+        connections: favorite.connections.map((entry) =>
+          entry.id === effective.id ? effective : entry,
+        ),
+      }).success
+    ) {
+      throw new HttpError(400, ERROR_CODES.toolModelsFactsInvalid, {
+        code: ERROR_CODES.toolModelsFactsInvalid,
+      });
+    }
+    const projection = this.adapters.get(harness).projectFavorite(favorite, effective);
+    if (projection.blockers.length) {
+      throw failure(projection.blockers[0]!.code);
+    }
+    return projection;
+  }
+
   private compare(harness: ToolModelsHarness, revision: number): ToolModelsState {
     const state = this.get(harness);
     if (state.revision !== revision) {
@@ -668,6 +697,9 @@ export class ToolModelsService implements IToolModelsService {
         .map((target) => this.files.readOptional(target.path)),
     });
   }
+}
+function collectionRoute(connection: FavoriteConnection, protocol: string): string {
+  return `${connection.providerId}/${connection.endpointKey}/${protocol}`;
 }
 function hash(value: unknown): string {
   return createHash('sha256').update(JSON.stringify(value)).digest('hex');

@@ -8,28 +8,38 @@ import { Disclosure } from '@/components/ui/disclosure';
 import { formatTokenField } from '@/lib/format-tokens';
 import { useTranslation } from '@/lib/i18n';
 
-export function FavoritePreview({ item }: { item: FavoritePlanItem }) {
+export function FavoritePreview({
+  item,
+  embedded = false,
+}: {
+  item: FavoritePlanItem;
+  embedded?: boolean;
+}) {
   const { t } = useTranslation();
   return (
-    <article className="overflow-hidden rounded-xl border bg-card shadow-sm">
-      <header className="flex items-center gap-3 border-b p-4">
-        <span className="flex size-10 shrink-0 items-center justify-center rounded-xl border bg-muted/30">
-          <HarnessIcon id={item.harness} className="size-6" />
-        </span>
-        <div className="min-w-0 flex-1">
-          <h3 className="font-semibold">{t(`favorites.toolNames.${item.harness}`)}</h3>
-          <p className="truncate text-xs text-muted-foreground">{item.profile}</p>
-        </div>
-        <Badge variant="secondary">
-          {t(item.existing ? 'favorites.updateProfile' : 'favorites.newProfile')}
-        </Badge>
-      </header>
-      <div className="space-y-4 p-4">
+    <article
+      className={embedded ? 'mt-3 border-t' : 'overflow-hidden rounded-xl border bg-card shadow-sm'}
+    >
+      {!embedded ? (
+        <header className="flex items-center gap-3 border-b p-4">
+          <span className="flex size-10 shrink-0 items-center justify-center rounded-xl border bg-muted/30">
+            <HarnessIcon id={item.harness} className="size-6" />
+          </span>
+          <div className="min-w-0 flex-1">
+            <h3 className="font-semibold">{t(`favorites.toolNames.${item.harness}`)}</h3>
+            <p className="truncate text-xs text-muted-foreground">{item.profile}</p>
+          </div>
+          <Badge variant="secondary">
+            {t(item.existing ? 'favorites.updateProfile' : 'favorites.newProfile')}
+          </Badge>
+        </header>
+      ) : null}
+      <div className={embedded ? 'space-y-3 pt-3' : 'space-y-4 p-4'}>
         <div className="flex flex-wrap items-center justify-between gap-2">
           <p className="break-all font-mono text-sm font-medium">
             {item.projection.projection.model}
           </p>
-          <Badge variant="outline">{t('favorites.modeLabel.activate')}</Badge>
+          <Badge variant="outline">{t(`favorites.modeLabel.${item.mode}`)}</Badge>
         </div>
         {item.projection.notRepresented.length ? (
           <Alert variant="warning">
@@ -37,32 +47,36 @@ export function FavoritePreview({ item }: { item: FavoritePlanItem }) {
             {item.projection.notRepresented.map((field) => t(`favorites.${field}`)).join(', ')}
           </Alert>
         ) : null}
-        {[...item.projection.warnings, ...item.projection.blockers].map((warning, index) => (
-          <Alert key={`${warning.code}-${index}`} variant="warning">
-            {t(catalogKey(warning.code), warning.data)}
-          </Alert>
-        ))}
-        <div className="space-y-3">
-          <div className="flex items-center gap-2 text-sm font-medium">
-            <FileCode2 className="size-4" />
-            {t('favorites.liveComparison')}
+        {[...item.projection.warnings, ...(embedded ? [] : item.projection.blockers)].map(
+          (warning, index) => (
+            <Alert key={`${warning.code}-${index}`} variant="warning">
+              {t(catalogKey(warning.code), warning.data)}
+            </Alert>
+          ),
+        )}
+        {item.mode === 'activate' && (!embedded || item.nativeFiles.length > 0) ? (
+          <div className="space-y-3">
+            <div className="flex items-center gap-2 text-sm font-medium">
+              <FileCode2 className="size-4" />
+              {t('favorites.liveComparison')}
+            </div>
+            <p className="text-xs text-muted-foreground">{t('favorites.liveComparisonHint')}</p>
+            {item.nativeFiles.length ? (
+              <ConfigDiffs
+                collapseUnchanged
+                intent="apply"
+                files={item.nativeFiles.map((file) => ({
+                  path: file.key,
+                  existed: file.before !== null,
+                  currentContent: file.before,
+                  content: file.after,
+                }))}
+              />
+            ) : (
+              <Alert variant="warning">{t('favorites.previewBlocked')}</Alert>
+            )}
           </div>
-          <p className="text-xs text-muted-foreground">{t('favorites.liveComparisonHint')}</p>
-          {item.nativeFiles.length ? (
-            <ConfigDiffs
-              collapseUnchanged
-              intent="apply"
-              files={item.nativeFiles.map((file) => ({
-                path: file.key,
-                existed: file.before !== null,
-                currentContent: file.before,
-                content: file.after,
-              }))}
-            />
-          ) : (
-            <Alert variant="warning">{t('favorites.previewBlocked')}</Alert>
-          )}
-        </div>
+        ) : null}
         <Disclosure
           title={t(item.diff.length ? 'favorites.savedComparison' : 'favorites.savedUnchanged')}
         >

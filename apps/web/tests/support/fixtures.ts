@@ -10,6 +10,7 @@ import type {
   HarnessSummary,
   OverwriteAffected,
   OverwritePreview,
+  OverwriteReferenceId,
   ProfilePublic,
   ProviderPublic,
 } from '@seaveyon/harness-switch-shared';
@@ -258,7 +259,9 @@ export function favoriteFixture(name: string, model: string): FavoriteListItem {
 export function overwritePreviewFixture(
   favorite: FavoriteListItem,
   overrides: {
-    affected?: Array<Partial<OverwriteAffected> & Pick<OverwriteAffected, 'harness' | 'profile'>>;
+    affected?: Array<
+      OverwriteReferenceId & Partial<Omit<OverwriteAffected, keyof OverwriteReferenceId>>
+    >;
     items?: FavoritePlanItem[];
     blockers?: OverwritePreview['blockers'];
   } = {},

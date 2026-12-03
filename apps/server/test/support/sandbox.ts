@@ -75,6 +75,16 @@ export function createSandbox(prefix: string, options: SandboxOptions = {}): San
 
   setEnv('HSW_HOME_DIR', homeDir);
   setEnv('HSW_DATA_DIR', dataDir);
+  // Native writes must always stay in the sandbox, even when the runner has tool homes.
+  for (const name of [
+    'CODEX_HOME',
+    'KIMI_CODE_HOME',
+    'PI_CODING_AGENT_DIR',
+    'DSH_HOME',
+    'DSH_PROFILE',
+  ]) {
+    setEnv(name, undefined);
+  }
   for (const [name, value] of Object.entries(options.env?.(home, root) ?? {})) {
     setEnv(name, value);
   }

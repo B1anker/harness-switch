@@ -1,16 +1,12 @@
 import { createHmac, randomUUID } from 'node:crypto';
 import {
-  connectionProtocols,
   createFavoriteRequestSchema,
   ERROR_CODES,
-  FAVORITE_PROTOCOL_SUPPORT,
-  type FavoriteConnection,
   type FavoriteInput,
   HARNESS_IDS,
   type HarnessId,
   type ModelFavorite,
   type ModelFavoriteLink,
-  pickProtocolForHarness,
   syncConnectionProtocols,
   type UpdateFavoriteRequest,
 } from '@seaveyon/harness-switch-shared';
@@ -103,130 +99,14 @@ export class ModelFavoriteService implements IModelFavoriteService {
   update(id: string, input: UpdateFavoriteRequest, session?: string): ModelFavorite {
     this.store.assertRevision(id, input.expectedRevision);
     const current = this.store.get(id);
-    let next = createFavoriteRequestSchema.parse({ ...current, ...input });
+    const next = createFavoriteRequestSchema.parse({ ...current, ...input });
     this.validateConnections(next);
     if (input.overwriteApprovalId || input.connectionRemaps?.length) {
       return this.updateOverwrite(id, current, next, input, session);
     }
-    // Protocol copies (cpa / cpa · codex) collapse into one connection: absorb the
-    // removed copy's protocols onto the survivor, then retarget linked profiles and
-    // tool-models drafts. Accumulate across remaps so a later Chat absorb does not
-    // wipe protocols collected for Responses.
-    const remaps: Array<{ ref: FavoriteReference; connectionId: string }> = [];
-    const absorbed = new Map<string, FavoriteConnection>();
-    const absorbRemoved = (
-      previous: {
-        providerId: string;
-        endpointKey: string;
-        requestModelId: string;
-        protocol?: FavoriteConnection['protocol'];
-        protocols?: FavoriteConnection['protocols'];
-      },
-      harness?: HarnessId,
-    ) => {
-      const survivor = sameAccountModel(previous, next.connections);
-      if (!survivor) {
-        return undefined;
-      }
-      const base = absorbed.get(survivor.id) ?? survivor;
-      const merged = {
-        ...base,
-        ...syncConnectionProtocols([
-          ...connectionProtocols(base),
-          ...connectionProtocols(previous),
-          ...(harness && !pickProtocolForHarness(base, harness)
-            ? [FAVORITE_PROTOCOL_SUPPORT[harness][0]!]
-            : []),
-        ]),
-      };
-      absorbed.set(merged.id, merged);
-      return merged;
-    };
-    for (const ref of this.references(id)) {
-      if (next.connections.some((connection) => connection.id === ref.link.connectionId)) {
-        continue;
-      }
-      const previous = current.connections.find(
-        (connection) => connection.id === ref.link.connectionId,
-      );
-      const target = previous ?? {
-        providerId: ref.link.baseline.providerId,
-        endpointKey: ref.link.baseline.providerEndpoint,
-        requestModelId: ref.link.baseline.model,
-        protocol: undefined,
-        protocols: undefined,
-      };
-      const merged = absorbRemoved(target, ref.harness);
-      if (!merged || !pickProtocolForHarness(merged, ref.harness)) {
-        throw new HttpError(409, ERROR_CODES.favoriteConnectionInUse, {
-          code: ERROR_CODES.favoriteConnectionInUse,
-        });
-      }
-      remaps.push({ ref, connectionId: merged.id });
-    }
-    // Tool-models drafts may point at a removed copy with no profile link — still fold
-    // that row onto the same-account survivor so previews do not see a missing endpoint.
-    const connectionRemaps = new Map(
-      remaps.map(({ ref, connectionId }) => [ref.link.connectionId, connectionId] as const),
-    );
-    for (const previous of current.connections) {
-      if (next.connections.some((connection) => connection.id === previous.id)) {
-        continue;
-      }
-      if (connectionRemaps.has(previous.id)) {
-        continue;
-      }
-      const merged = absorbRemoved(previous);
-      if (merged) {
-        connectionRemaps.set(previous.id, merged.id);
-      }
-    }
-    if (absorbed.size) {
-      next = createFavoriteRequestSchema.parse({
-        ...next,
-        connections: next.connections.map(
-          (connection) => absorbed.get(connection.id) ?? connection,
-        ),
-      });
-      this.validateConnections(next);
-      for (const { ref, connectionId } of remaps) {
-        const connection = next.connections.find((entry) => entry.id === connectionId);
-        if (!connection || !pickProtocolForHarness(connection, ref.harness)) {
-          throw new HttpError(409, ERROR_CODES.favoriteConnectionInUse, {
-            code: ERROR_CODES.favoriteConnectionInUse,
-          });
-        }
-      }
-    }
-    // liveWrite snapshots favorites/profiles/toolModels and restores them if any step
-    // fails — backups.protect alone only records a restore point, it does not roll back.
-    return this.backups.protect(
-      'change',
-      () =>
-        this.liveWrite.transaction(
-          {
-            kind: 'favorite-apply',
-            harness: remaps[0]?.ref.harness ?? 'claude',
-            profile: current.name,
-            writes: [],
-            metadata: connectionRemaps.size
-              ? ['favorites', 'profiles', 'toolModels']
-              : ['favorites'],
-          },
-          () => {
-            const updated = this.store.update(id, next, input.expectedRevision);
-            for (const { ref, connectionId } of remaps) {
-              this.profiles.setFavoriteLink(ref.harness, ref.name, {
-                ...ref.link,
-                connectionId,
-              });
-            }
-            this.toolModels.remapFavoriteConnections(id, connectionRemaps);
-            return updated;
-          },
-        ),
-      { action: 'update', name: current.name },
-    );
+    const prepared = this.apply.prepareRegularUpdate(current, next);
+    this.validateConnections(prepared.resolved);
+    return this.commitUpdate(current, input.expectedRevision, prepared);
   }
 
   remove(id: string, revision: number | undefined): void {
@@ -267,7 +147,17 @@ export class ModelFavoriteService implements IModelFavoriteService {
       next,
       session,
     });
-    const updated = this.backups.protect(
+    const updated = this.commitUpdate(current, input.expectedRevision, prepared);
+    this.apply.consumeOverwrite(input.overwriteApprovalId);
+    return updated;
+  }
+
+  private commitUpdate(
+    current: ModelFavorite,
+    revision: number | undefined,
+    prepared: ReturnType<IModelFavoriteApplyService['prepareRegularUpdate']>,
+  ): ModelFavorite {
+    return this.backups.protect(
       'change',
       () =>
         this.liveWrite.transaction(
@@ -283,8 +173,11 @@ export class ModelFavoriteService implements IModelFavoriteService {
             ],
           },
           () => {
-            const saved = this.store.update(id, prepared.resolved, input.expectedRevision);
+            const saved = this.store.update(current.id, prepared.resolved, revision);
             for (const remap of prepared.remaps) {
+              if (remap.profile === undefined) {
+                continue;
+              }
               const link = this.profiles.get(remap.harness, remap.profile)?.modelFavorite;
               if (link) {
                 this.profiles.setFavoriteLink(remap.harness, remap.profile, {
@@ -293,14 +186,12 @@ export class ModelFavoriteService implements IModelFavoriteService {
                 });
               }
             }
-            this.toolModels.remapFavoriteConnectionsScoped(id, prepared.toolModelEntries);
+            this.toolModels.remapFavoriteConnectionsScoped(current.id, prepared.toolModelEntries);
             return saved;
           },
         ),
       { action: 'update', name: current.name },
     );
-    this.apply.consumeOverwrite(input.overwriteApprovalId);
-    return updated;
   }
 
   sourceFingerprint(harness: HarnessId, name: string): string {
@@ -457,16 +348,4 @@ export class ModelFavoriteService implements IModelFavoriteService {
       }
     }
   }
-}
-
-function sameAccountModel(
-  previous: Pick<FavoriteConnection, 'providerId' | 'endpointKey' | 'requestModelId'>,
-  connections: FavoriteConnection[],
-) {
-  return connections.find(
-    (connection) =>
-      connection.providerId === previous.providerId &&
-      connection.endpointKey === previous.endpointKey &&
-      connection.requestModelId === previous.requestModelId,
-  );
 }
