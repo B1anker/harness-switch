@@ -55,6 +55,12 @@ export function createAuthRoutes(services: InstantiationService): Hono {
     return c.json({ ok: true });
   });
 
+  /**
+   * Mounted ahead of the session guard like the rest of `/auth`, so it validates its own
+   * session. It deliberately does not renew: this endpoint only reports login state, and
+   * the page load it serves always follows with guarded calls that renew through the
+   * guard. A probe that extends sessions would blur what "idle" means.
+   */
   app.get('/session', (c) => {
     const token = getCookie(c, environment.cookieName);
     if (!auth.isAuthenticated(token)) {
@@ -68,9 +74,11 @@ export function createAuthRoutes(services: InstantiationService): Hono {
   /**
    * Rotates the shared web password.
    *
-   * Guarded by the caller's own session *and* their current password: this route is
+   * Guarded by the caller's own session *and* their current password. This route is
    * mounted ahead of the session guard like the rest of `/auth`, so it checks the session
-   * itself rather than inheriting it.
+   * itself — and renews through the same `touch` the guard uses: a rotation is real use,
+   * and without it a session near its edge would survive the rotation only to expire
+   * moments later.
    */
   app.post('/password', async (c) => {
     const token = getCookie(c, environment.cookieName);
@@ -79,6 +87,7 @@ export function createAuthRoutes(services: InstantiationService): Hono {
         code: ERROR_CODES.authenticationRequired,
       });
     }
+    auth.touch(token);
     const body = await readJsonBody(c, changePasswordRequestSchema);
     if (body.newPassword.length < MIN_PASSWORD_LENGTH) {
       throw new HttpError(400, 'password too short', {
@@ -97,8 +106,9 @@ export function createAuthRoutes(services: InstantiationService): Hono {
       });
     }
     audit.record(AUDIT_EVENTS.passwordChanged);
-    // The rotation kept this session alive with its original expiry; the re-issued
-    // cookie carries that remaining time instead of a fresh window.
+    // The rotation kept this session alive; the re-issued cookie carries whatever the
+    // session now has — the renewed window after touch, or the remaining time when the
+    // renewal fraction had not yet elapsed.
     setSessionCookie(c, environment, token!, remainingSeconds);
     return c.json({ ok: true });
   });

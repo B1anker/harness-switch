@@ -424,6 +424,31 @@ describe('rest api', () => {
     expect(Math.abs(remaining - maxAge)).toBeLessThan(5);
   });
 
+  test('rotating the password near the window edge renews the caller to a full window', async () => {
+    const context = await createTestApp();
+    const other = await loginAgain(context);
+    expect((await asSession(context, other).get('/api/auth/session')).status).toBe(200);
+
+    // Both sessions sit 60s from expiry when the caller rotates: rotation is real use,
+    // so the surviving session must land back on the full window, not its old edge.
+    await rewindSessions(48 * HOUR - 60_000);
+    const response = await asSession(restartApp(), context.cookie).post('/api/auth/password', {
+      currentPassword: context.password,
+      newPassword: 'rotated-password',
+    });
+    expect(response.status).toBe(200);
+
+    const maxAge = Number(/Max-Age=(\d+)/.exec(response.headers.get('set-cookie') ?? '')?.[1] ?? 0);
+    expect(Math.abs(maxAge - WINDOW_SECONDS)).toBeLessThan(5);
+    expect(await storedExpiry()).toBeGreaterThan(Date.now() + 47 * HOUR);
+    // The rotation ran on a restarted process, so the other session is probed the same
+    // way: the pre-rotation process would still hold it in memory.
+    expect((await asSession(restartApp(), other).get('/api/auth/session')).status).toBe(401);
+    expect((await asSession(restartApp(), context.cookie).get('/api/auth/session')).status).toBe(
+      200,
+    );
+  });
+
   test('denies a state-changing request from another origin', async () => {
     const context = await createTestApp();
     const response = await context.request('/api/harnesses/claude/profiles', {
