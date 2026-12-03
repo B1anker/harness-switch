@@ -49,36 +49,20 @@ jobs:
 
       # npm is published *before* the tag and the GitHub release. If the registry
       # publish fails, nothing was tagged yet and the next run can simply retry; if
-      # a later step fails, the next run finds the version already on npm, checks
-      # its provenance commit, and only re-does the tag and the release.
-      # semantic-release is analytical here: the trimmed .releaserc keeps only the
-      # commit analyzer and the notes generator, so it cannot write anywhere, and
-      # scripts/compute-release.ts turns its result into a version on stdout —
-      # no release-note text is ever parsed from a log. A computation error fails
-      # the run; "nothing to release" is the only sanctioned green skip.
-      # A checkout can legitimately be behind origin/main when merges land back to
-      # back: this run's job fetched before the next merge, and that newer run
-      # publishes everything this one would have. That case is an explicit, green
-      # skip. Anything else off (diverged history, git errors) still fails.
+      # a later step fails, the next run resumes from the version tag on HEAD: the
+      # version and notes are re-derived locally, npm is only re-verified, and the
+      # missing tag/Release is repaired — safe even when main has moved on, which
+      # is why the resume check comes before the superseded skip.
+      # scripts/compute-release.ts owns the whole run-mode decision and prints
+      # exactly the version on stdout: a version tag pointing at HEAD is a resume
+      # run; behind origin/main without a tag is the back-to-back-merge green skip
+      # (the newer commit's run carries those changes); diverged history or git
+      # errors fail. No log text is ever parsed.
       - name: Compute next version
         id: next
         run: |
           git fetch origin main
-          head_sha=$(git rev-parse HEAD)
-          main_sha=$(git rev-parse origin/main)
-          if [ "$head_sha" != "$main_sha" ]; then
-            if git merge-base --is-ancestor HEAD origin/main; then
-              echo "::warning::commit ${head_sha} has been superseded by ${main_sha} on main; this run releases nothing and the newer commit's run carries these changes"
-              echo "release=false" >> "$GITHUB_OUTPUT"
-              exit 0
-            fi
-            echo "::error::HEAD ${head_sha} is not origin/main (${main_sha}) and not one of its ancestors; refusing to release from a diverged checkout"
-            exit 1
-          fi
           status=0
-          # The script prints exactly the version on stdout when there is
-          # something to release (notes go to the temp file), exactly nothing
-          # when there is not, and exits non-zero when the computation fails.
           notes=$(mktemp)
           version=$(bun scripts/compute-release.ts "$notes") || status=$?
           if [ "$status" -ne 0 ]; then
@@ -93,20 +77,28 @@ jobs:
             echo "release=false" >> "$GITHUB_OUTPUT"
           fi
 
+      # A resume run never publishes: the tarball must already be on npm, and its
+      # provenance has to come from exactly this commit before anything else runs.
       - name: Publish tarball before tagging
         if: steps.next.outputs.release == 'true'
         working-directory: apps/server
         run: |
-          bun ../../scripts/bump-version.ts "${{ steps.next.outputs.version }}"
-          bun ../../scripts/npm-pack.ts
-          if npm view "@seaveyon/harness-switch@${{ steps.next.outputs.version }}" version >/dev/null 2>&1; then
-            echo "version ${{ steps.next.outputs.version }} already on npm; checking the provenance commit before reusing it"
+          if [ "${RESUME}" = "true" ]; then
+            echo "resume run for ${{ steps.next.outputs.version }}; verifying the npm source instead of publishing"
             bun ../../scripts/npm-source-guard.ts "${{ steps.next.outputs.version }}" "$GITHUB_SHA"
           else
-            npm publish ./*.tgz --access public
+            bun ../../scripts/bump-version.ts "${{ steps.next.outputs.version }}"
+            bun ../../scripts/npm-pack.ts
+            if npm view "@seaveyon/harness-switch@${{ steps.next.outputs.version }}" version >/dev/null 2>&1; then
+              echo "version ${{ steps.next.outputs.version }} already on npm; checking the provenance commit before reusing it"
+              bun ../../scripts/npm-source-guard.ts "${{ steps.next.outputs.version }}" "$GITHUB_SHA"
+            else
+              npm publish ./*.tgz --access public
+            fi
           fi
         env:
           NPM_CONFIG_PROVENANCE: true
+          RESUME: ${{ steps.next.outputs.resume }}
 
       # The tag is created pinned to this run's checked-out commit, so the release
       # always describes the tarball that was published even if main moved on while

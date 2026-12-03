@@ -4,6 +4,9 @@
 // provenance npm attaches at publish time (https://docs.npmjs.com/generating-provenance-statements).
 // Exit 0 = provenance matches this commit, safe to reuse the published version;
 // exit 1 = mismatch or unusable provenance, the run must block loudly.
+// This is a guard against mislabeling, not a security boundary: the DSSE
+// signature is not verified here, and npm's endpoint is trusted as the record
+// of what its own publish flow captured.
 
 const PACKAGE = '@seaveyon/harness-switch';
 const PROVENANCE_TYPE = 'https://slsa.dev/provenance/v1';
@@ -86,7 +89,7 @@ async function main(): Promise<number> {
   }
   if (!response.ok) {
     console.error(
-      `npm-source-guard: ${version} is on npm but has no attestations to read (HTTP ${response.status}); its source commit cannot be confirmed`,
+      `npm-source-guard: ${version} was not found on npm, or carries no attestations (HTTP ${response.status}); its source commit cannot be confirmed`,
     );
     return 1;
   }
