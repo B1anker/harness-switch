@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, expect, spyOn, test } from 'bun:test';
 import { randomUUID } from 'node:crypto';
+import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import {
   ERROR_CODES,
   type FavoritePlan,
@@ -165,7 +166,7 @@ test('removing a protocol copy retargets linked profiles onto the surviving conn
   );
 });
 
-test('Codex login-cache writes require a specific plan approval and previews redact credentials', async () => {
+async function applyCodexLoginCache() {
   const { app, provider } = await setup();
   const profiles = app.services.get(IProfileService);
   profiles.upsert(
@@ -214,7 +215,48 @@ test('Codex login-cache writes require a specific plan approval and previews red
   expect(approved.items[0]!.nativeFiles.some((file) => file.key === 'auth')).toBe(true);
   expect(JSON.stringify(approved)).not.toContain('test-secret-never-return');
   expect(apply.apply(approved.id, randomUUID(), 'session').items[0]!.status).toBe('applied');
-});
+}
+
+test.each(['default', 'explicit'] as const)(
+  'Codex login-cache approval and redaction (%s sandbox directory)',
+  async (mode) => {
+    const inheritedAuth = sandbox.home('auth.json');
+    const inheritedConfig = sandbox.home('config.toml');
+    const authSentinel = Buffer.from('{ "sentinel": "outside" }\n');
+    const configSentinel = Buffer.from('# outside Codex config\n');
+    writeFileSync(inheritedAuth, authSentinel);
+    writeFileSync(inheritedConfig, configSentinel);
+    sandbox.setEnv('CODEX_HOME', sandbox.homeDir);
+
+    const explicit = mode === 'explicit';
+    const codexSandbox = createSandbox(
+      'hsw-favorite-codex',
+      explicit ? { env: (home) => ({ CODEX_HOME: home('custom-codex') }) } : undefined,
+    );
+    try {
+      const configDir = explicit ? 'custom-codex' : '.codex';
+      const authPath = codexSandbox.home(configDir, 'auth.json');
+      if (explicit) {
+        mkdirSync(codexSandbox.home(configDir));
+        writeFileSync(authPath, '{"sentinel":"inside"}\n');
+      }
+
+      await applyCodexLoginCache();
+
+      expect(readFileSync(inheritedAuth).equals(authSentinel)).toBe(true);
+      expect(readFileSync(inheritedConfig).equals(configSentinel)).toBe(true);
+      expect(readFileSync(codexSandbox.home(configDir, 'config.toml'), 'utf8')).toContain(
+        'requires_openai_auth = true',
+      );
+      const auth = JSON.parse(readFileSync(authPath, 'utf8'));
+      expect(auth.OPENAI_API_KEY === 'test-secret-never-return').toBe(true);
+      expect(auth.sentinel).toBe(explicit ? 'inside' : undefined);
+    } finally {
+      codexSandbox.dispose();
+    }
+    expect(process.env.CODEX_HOME).toBe(sandbox.homeDir);
+  },
+);
 
 test('save-only generation never writes native files, is idempotent and protects linked fields', async () => {
   const { app, plan } = await setup();

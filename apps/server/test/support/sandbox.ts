@@ -42,13 +42,6 @@ export type SandboxOptions = {
 
 /**
  * A throwaway HOME with the environment aimed at it.
- *
- * Every server test needs the same four things: a temp directory, `HSW_HOME_DIR` and
- * `HSW_DATA_DIR` pointing inside it, whichever harness-home overrides the test cares
- * about, and a teardown that puts the environment back. Inline, that was a `let homeDir`
- * plus a `beforeEach`/`afterEach` pair per file differing only in the mkdtemp prefix —
- * and a file that forgot one `delete process.env.X` leaked it into whatever suite ran
- * next, which is the kind of failure that only shows up in a full-run ordering.
  */
 export function createSandbox(prefix: string, options: SandboxOptions = {}): Sandbox {
   const rootDir = mkdtempSync(join(tmpdir(), prefix.endsWith('-') ? prefix : `${prefix}-`));
@@ -75,6 +68,17 @@ export function createSandbox(prefix: string, options: SandboxOptions = {}): San
 
   setEnv('HSW_HOME_DIR', homeDir);
   setEnv('HSW_DATA_DIR', dataDir);
+  // EnvironmentService trusts native config overrides outside HOME. Clear inherited
+  // overrides before applying the test's own so the default targets stay in the sandbox.
+  for (const name of [
+    'CODEX_HOME',
+    'KIMI_CODE_HOME',
+    'PI_CODING_AGENT_DIR',
+    'DSH_HOME',
+    'DSH_PROFILE',
+  ]) {
+    setEnv(name, undefined);
+  }
   for (const [name, value] of Object.entries(options.env?.(home, root) ?? {})) {
     setEnv(name, value);
   }
