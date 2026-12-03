@@ -2,6 +2,7 @@ import { afterEach, beforeEach, expect, spyOn, test } from 'bun:test';
 import { randomUUID } from 'node:crypto';
 import {
   ERROR_CODES,
+  type FavoritePlan,
   type ModelFavorite,
   type OverwritePreview,
 } from '@seaveyon/harness-switch-shared';
@@ -651,8 +652,8 @@ test('a tool-models draft sourcing a removed channel without a previewed decisio
   );
 });
 
-test('the preview response never carries a plain credential, old account included', async () => {
-  const { app, favorite, removeId, link, preview } = await setup();
+test('the overwrite and resume previews redact both accounts without writing configs', async () => {
+  const { app, favorite, removeId, link, preview, draft } = await setup();
   await link('pi', 'daily', removeId, 'activate');
   const { provider: other } = await app.postJson<{ provider: { id: string } }>('/api/providers', {
     name: 'elsewhere',
@@ -660,23 +661,55 @@ test('the preview response never carries a plain credential, old account include
     endpoints: [{ key: 'api', baseUrl: 'https://elsewhere.example' }],
   });
   const targetId = randomUUID();
-  const result = await preview(
-    [favorite.connections[0], replacement(targetId, other.id)],
-    [
-      {
-        harness: 'pi',
-        profile: 'daily',
-        fromConnectionId: removeId,
-        resolution: 'chosen',
-        connectionId: targetId,
-        overwriteDiverged: false,
-        ignorePreference: false,
-      },
-    ],
-  );
+  const connections = [favorite.connections[0], replacement(targetId, other.id)];
+  const remaps = [
+    {
+      harness: 'pi',
+      profile: 'daily',
+      fromConnectionId: removeId,
+      resolution: 'chosen',
+      connectionId: targetId,
+      overwriteDiverged: false,
+      ignorePreference: false,
+    },
+  ];
+  const files = app.services.get(IFileService);
+  const environment = app.services.get(IEnvironmentService);
+  const nativeModels = sandbox.home('.pi', 'agent', 'models.json');
+  files.writeJson(nativeModels, {
+    ...JSON.parse(files.readText(nativeModels)),
+    // An arbitrary field name exercises value-based scrubbing of the previous key.
+    preservedSample: 'first-account-secret',
+  });
+  const result = await preview(connections, remaps);
   const serialized = JSON.stringify(result);
-  expect(serialized).not.toContain('first-account-secret');
-  expect(serialized).not.toContain('second-account-secret');
+  expect(serialized.includes('first-account-secret')).toBe(false);
+  expect(serialized.includes('second-account-secret')).toBe(false);
+
+  const response = await app.patch(`/api/model-favorites/${favorite.id}`, {
+    expectedRevision: favorite.revision,
+    ...draft(connections),
+    overwriteApprovalId: result.id,
+    connectionRemaps: remaps,
+  });
+  expect(response.ok).toBe(true);
+  const { data: saved } = (await response.json()) as { data: ModelFavorite };
+  const paths = [nativeModels, environment.files.profiles, environment.files.favorites];
+  const before = paths.map((path) => files.readText(path));
+  const { data: resume } = await app.postJson<{ data: FavoritePlan }>('/api/model-favorite-plans', {
+    favoriteId: saved.id,
+    expectedRevision: saved.revision,
+    items: [
+      { harness: 'pi', profile: 'daily', connectionId: targetId, existing: true, mode: 'activate' },
+    ],
+  });
+  expect(resume.items[0]!.nativeFiles.find((file) => file.key === 'models')?.before).toContain(
+    '"preservedSample": "[redacted]"',
+  );
+  const resumeJson = JSON.stringify(resume);
+  expect(resumeJson.includes('first-account-secret')).toBe(false);
+  expect(resumeJson.includes('second-account-secret')).toBe(false);
+  expect(paths.every((path, index) => files.readText(path) === before[index])).toBe(true);
 });
 
 test('partial failure keeps applied work and the rest stays resumable per profile', async () => {

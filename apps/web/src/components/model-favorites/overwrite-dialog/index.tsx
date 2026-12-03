@@ -13,6 +13,7 @@ import {
 import { useTranslation } from '@/lib/i18n';
 import { useAppStore } from '@/stores/app-store';
 import type { FavoriteListItem } from '@/stores/slices/model-favorites';
+import type { PendingRef } from '../update-items';
 import { AffectedRows } from './affected-rows';
 import { type OverwriteMode, type OverwriteResult, useOverwriteFlow } from './use-overwrite-flow';
 
@@ -24,28 +25,21 @@ import { type OverwriteMode, type OverwriteResult, useOverwriteFlow } from './us
 export function OverwriteDialog({
   favorite,
   mode,
-  pending = [],
+  pending,
   onClose,
   onDone,
 }: {
   favorite: FavoriteListItem;
   mode: OverwriteMode;
-  pending?: Array<{
-    harness: FavoriteListItem['references'][number]['harness'];
-    profile: string;
-    connectionId: string;
-    inUse: boolean;
-  }>;
+  pending?: PendingRef[];
   onClose(): void;
   onDone(): void;
 }) {
   const { t } = useTranslation();
   const flow = useOverwriteFlow({ favorite, mode, pending, onClose, onDone });
-  const titleKey =
-    mode.kind === 'conflict' ? 'favorites.overwrite.title' : 'favorites.overwrite.resumeTitle';
-  const introKey =
-    mode.kind === 'conflict' ? 'favorites.overwrite.intro' : 'favorites.overwrite.resumeIntro';
-  const items = mode.kind === 'conflict' ? (flow.preview?.items ?? []) : flow.resumeItems;
+  const titleKey = flow.resuming ? 'favorites.overwrite.resumeTitle' : 'favorites.overwrite.title';
+  const introKey = flow.resuming ? 'favorites.overwrite.resumeIntro' : 'favorites.overwrite.intro';
+  const preview = flow.resuming ? null : flow.preview;
   return (
     <Dialog open onOpenChange={(open) => !open && !flow.busy && flow.close()}>
       <DialogContent className="flex h-[min(860px,92dvh)] max-w-4xl flex-col gap-0 overflow-hidden p-0 data-[state=open]:animate-none data-[state=closed]:animate-none">
@@ -62,12 +56,12 @@ export function OverwriteDialog({
           ) : null}
           {flow.phase !== 'results' ? (
             <>
-              {mode.kind === 'conflict' && flow.preview ? (
+              {mode.kind === 'conflict' && preview ? (
                 <TemplateDiff favorite={favorite} draft={mode.draft} />
               ) : null}
-              {mode.kind === 'conflict' && flow.preview ? (
+              {mode.kind === 'conflict' && preview ? (
                 <AffectedRows
-                  rows={flow.preview.affected}
+                  rows={preview.affected}
                   draft={mode.draft}
                   decisions={flow.decisions}
                   candidates={(row) =>
@@ -84,38 +78,36 @@ export function OverwriteDialog({
                   consent={flow.consent}
                 />
               ) : null}
-              {flow.preview && flow.preview.blockers.length ? (
+              {preview && preview.blockers.length ? (
                 <Alert variant="destructive">
                   {t('favorites.overwrite.blockedTitle')}
-                  {flow.preview.blockers.map((blocker, index) => (
+                  {preview.blockers.map((blocker, index) => (
                     <span key={`${blocker.code}-${index}`} className="mt-1 block">
                       {t(catalogKey(blocker.code), blocker.data)}
                     </span>
                   ))}
                 </Alert>
               ) : null}
-              {flow.busy && !flow.preview && mode.kind === 'conflict' ? (
+              {flow.busy && flow.phase === 'preview' && !preview ? (
                 <p className="text-sm text-muted-foreground">
                   {t('favorites.overwrite.computing')}
                 </p>
               ) : null}
-              {items.map((item) => (
+              {flow.items.map((item) => (
                 <FavoritePreview key={`${item.harness}/${item.profile}`} item={item} />
               ))}
             </>
           ) : (
-            <ResultList results={flow.results} busy={flow.busy} onRetry={flow.retry} />
+            <ResultList
+              results={flow.results}
+              busy={flow.busy || flow.stale}
+              onRetry={flow.retry}
+            />
           )}
         </div>
         <div className="flex shrink-0 flex-wrap justify-end gap-2 border-t bg-muted/20 px-6 py-3">
           {flow.stale ? (
-            <Button
-              variant="outline"
-              disabled={flow.busy}
-              onClick={
-                mode.kind === 'conflict' ? flow.refresh : () => void flow.loadResumePreview()
-              }
-            >
+            <Button variant="outline" disabled={flow.busy} onClick={flow.refresh}>
               {t('favorites.overwrite.refresh')}
             </Button>
           ) : null}
@@ -125,11 +117,9 @@ export function OverwriteDialog({
           {flow.phase !== 'results' ? (
             <Button disabled={!flow.canConfirm} onClick={() => void flow.confirm()}>
               {t(
-                mode.kind === 'conflict'
-                  ? 'favorites.overwrite.confirm'
-                  : 'favorites.overwrite.resumeButton',
+                flow.resuming ? 'favorites.overwrite.resumeButton' : 'favorites.overwrite.confirm',
                 {
-                  count: items.length,
+                  count: flow.items.length,
                 },
               )}
             </Button>

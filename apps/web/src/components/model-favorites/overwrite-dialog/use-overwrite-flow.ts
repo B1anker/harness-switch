@@ -2,6 +2,7 @@ import {
   ERROR_CODES,
   type FavoriteInput,
   type FavoritePlanItem,
+  type FavoritePlanRequest,
   type OverwriteAffected,
   type OverwriteRemap,
   pickProtocolForHarness,
@@ -25,6 +26,16 @@ export type OverwriteResult = {
 };
 
 const rowKey = (harness: string, profile: string) => `${harness}/${profile}`;
+const needsRetry = (result: OverwriteResult) =>
+  result.status === 'failed' || result.status === 'skipped';
+
+const STALE_CODES: ReadonlyArray<string> = [
+  ERROR_CODES.favoritePlanStale,
+  ERROR_CODES.favoritePlanExpired,
+  ERROR_CODES.favoriteRevisionConflict,
+];
+const isStale = (cause: unknown) =>
+  cause instanceof ApiError && STALE_CODES.includes(cause.code ?? '');
 
 /** A user decision (or the echo of a server-resolved one) for one affected row. */
 function remapOf(row: OverwriteAffected, overrides?: Partial<OverwriteRemap>): OverwriteRemap {
@@ -43,13 +54,12 @@ function remapOf(row: OverwriteAffected, overrides?: Partial<OverwriteRemap>): O
 /**
  * Drives the overwrite dialog: the read-only preview against the server approval
  * record, the confirm chain (PATCH, then plan+apply per previewed item), and the resume
- * loop for pending configurations. Nothing writes before the confirm; a stale preview
- * never writes at all.
+ * loop for pending configurations. Both previews are read-only.
  */
 export function useOverwriteFlow({
   favorite,
   mode,
-  pending = [],
+  pending,
   onClose,
   onDone,
 }: {
@@ -75,23 +85,29 @@ export function useOverwriteFlow({
   const [stale, setStale] = useState(false);
   const [results, setResults] = useState<OverwriteResult[]>([]);
   const [resumeItems, setResumeItems] = useState<FavoritePlanItem[]>([]);
+  const [remaining, setRemaining] = useState<FavoritePlanRequest['items'] | null>(null);
   const [attempt, setAttempt] = useState(0);
   // The template revision moves the moment the confirm's PATCH lands; the editor's
   // `favorite` prop still holds the pre-save object.
-  const [currentRevision, setCurrentRevision] = useState(favorite.revision);
+  const [savedRevision, setSavedRevision] = useState<number | null>(null);
   const run = useRef(0);
+  const currentRevision = savedRevision ?? favorite.revision;
+  const resuming = mode.kind === 'resume' || remaining !== null;
+  const items = resuming ? resumeItems : (preview?.items ?? []);
 
   useEffect(() => clearOverwrite, [clearOverwrite]);
 
-  const STALE_CODES: ReadonlyArray<string> = [
-    ERROR_CODES.favoritePlanStale,
-    ERROR_CODES.favoritePlanExpired,
-    ERROR_CODES.favoriteRevisionConflict,
-  ];
-  const isStale = (cause: unknown) =>
-    cause instanceof ApiError && STALE_CODES.includes(cause.code ?? '');
-
   const refresh = () => {
+    if (phase === 'results') {
+      const unfinished = new Set(
+        results.filter(needsRetry).map((result) => rowKey(result.harness, result.profile)),
+      );
+      setRemaining(
+        items.filter((item) => unfinished.has(rowKey(item.harness, item.profile))).map(selectionOf),
+      );
+      setResumeItems([]);
+      setPhase('preview');
+    }
     setStale(false);
     setError('');
     setAttempt((value) => value + 1);
@@ -101,7 +117,7 @@ export function useOverwriteFlow({
   // echo is rebuilt from the latest preview's affected rows so server-resolved auto
   // mappings travel with the confirm.
   useEffect(() => {
-    if (mode.kind !== 'conflict') {
+    if (mode.kind !== 'conflict' || resuming) {
       return;
     }
     const ticket = ++run.current;
@@ -133,51 +149,54 @@ export function useOverwriteFlow({
     // echo build must not retrigger the request that produced it. A newer effect run
     // takes a fresh ticket, which alone invalidates this one's late callbacks.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [mode.kind, favorite.id, favorite.revision, decisions, attempt]);
+  }, [mode.kind, resuming, favorite.id, favorite.revision, decisions, attempt]);
 
   // Resume: freshly preview every pending configuration, then wait for one confirm.
-  const loadResumePreview = useCallback(async () => {
-    const ticket = ++run.current;
+  useEffect(() => {
+    if (!resuming) {
+      return;
+    }
+    let cancelled = false;
     setBusy(true);
     setError('');
     setStale(false);
-    const items: FavoritePlanItem[] = [];
-    try {
-      for (const ref of pending) {
-        await planFavorite({
-          favoriteId: favorite.id,
-          expectedRevision: favorite.revision,
-          items: [resumeSelection(ref)],
-        });
-        const item = useAppStore
-          .getState()
-          .favoritePlan?.items.find((entry) => entry.profile === ref.profile);
-        if (item) {
-          items.push(item);
+    setResumeItems([]);
+    const load = async () => {
+      const previewed: FavoritePlanItem[] = [];
+      try {
+        for (const selection of remaining ?? pending?.map(resumeSelection) ?? []) {
+          await planFavorite({
+            favoriteId: favorite.id,
+            expectedRevision: currentRevision,
+            items: [selection],
+          });
+          if (cancelled) {
+            return;
+          }
+          const item = useAppStore.getState().favoritePlan?.items[0];
+          if (item?.harness === selection.harness && item.profile === selection.profile) {
+            previewed.push(item);
+          }
         }
-        if (run.current !== ticket) {
-          return;
+        setResumeItems(previewed);
+      } catch (cause) {
+        if (!cancelled) {
+          setError(lineText(t, errorLine(cause)));
+          setStale(isStale(cause));
+        }
+      } finally {
+        if (!cancelled) {
+          setBusy(false);
         }
       }
-      setResumeItems(items);
-    } catch (cause) {
-      if (run.current === ticket) {
-        setError(lineText(t, errorLine(cause)));
-        setStale(isStale(cause));
-      }
-    } finally {
-      if (run.current === ticket) {
-        setBusy(false);
-      }
-    }
+    };
+    void load();
+    return () => {
+      cancelled = true;
+    };
+    // Language changes do not invalidate the preview.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [favorite.id, favorite.revision, pending]);
-
-  useEffect(() => {
-    if (mode.kind === 'resume') {
-      void loadResumePreview();
-    }
-  }, [mode.kind, loadResumePreview]);
+  }, [resuming, favorite.id, currentRevision, pending, remaining, attempt]);
 
   /** One row's candidate replacements from the frozen draft. */
   const candidates = useCallback(
@@ -195,7 +214,7 @@ export function useOverwriteFlow({
   // The unique same-account compatible candidate may start selected; a cross-account
   // replacement is only ever an explicit choice.
   useEffect(() => {
-    if (mode.kind !== 'conflict' || !preview) {
+    if (mode.kind !== 'conflict' || resuming || !preview) {
       return;
     }
     const additions = new Map<string, OverwriteRemap>();
@@ -219,7 +238,7 @@ export function useOverwriteFlow({
     if (additions.size) {
       setDecisions((previous) => new Map([...previous, ...additions]));
     }
-  }, [preview, decisions, mode.kind, candidates]);
+  }, [preview, decisions, mode.kind, candidates, resuming]);
 
   const decide = (row: OverwriteAffected, connectionId: string) => {
     setDecisions((previous) => {
@@ -266,9 +285,10 @@ export function useOverwriteFlow({
     phase === 'preview' &&
     !busy &&
     !stale &&
-    (mode.kind === 'resume'
-      ? // Resume previews against the saved template; its freshness is what confirm re-plans re-bind.
-        pending.length > 0 && resumeItems.length === pending.length
+    (resuming
+      ? items.length > 0 &&
+        items.length === (remaining ?? pending)?.length &&
+        items.every((item) => item.projection.blockers.length === 0)
       : !!preview &&
         preview.blockers.length === 0 &&
         preview.affected.every((row) => row.connectionId));
@@ -288,7 +308,7 @@ export function useOverwriteFlow({
     const collected: OverwriteResult[] = [];
     try {
       let revision = currentRevision;
-      if (mode.kind === 'conflict' && preview && mode) {
+      if (!resuming && mode.kind === 'conflict' && preview) {
         const saved = await saveFavorite(mode.draft, favorite, {
           connectionRemaps: preview.affected.map((row) => {
             const decision = decisions.get(rowKey(row.harness, row.profile));
@@ -297,25 +317,24 @@ export function useOverwriteFlow({
           overwriteApprovalId: preview.id,
         });
         revision = saved.revision;
-        setCurrentRevision(revision);
+        setSavedRevision(revision);
       }
-      const items = mode.kind === 'conflict' ? (preview?.items ?? []) : resumeItems;
       let interrupted = false;
       for (const item of items) {
         if (interrupted) {
           collected.push({ harness: item.harness, profile: item.profile, status: 'skipped' });
           continue;
         }
-        const outcome = await applyItem(item, revision);
+        const outcome = await applyItem(item, revision, resuming);
         collected.push(outcome);
-        if (outcome.status === 'failed' && outcome.code === ERROR_CODES.favoritePlanStale) {
+        if (needsRetry(outcome) && STALE_CODES.includes(outcome.code ?? '')) {
           interrupted = true;
           setStale(true);
         }
       }
       setResults(collected);
       setPhase('results');
-      if (!collected.some((entry) => entry.status === 'failed' || entry.status === 'skipped')) {
+      if (!collected.some(needsRetry)) {
         onDone();
       }
     } catch (cause) {
@@ -336,37 +355,43 @@ export function useOverwriteFlow({
   const applyItem = async (
     item: FavoritePlanItem,
     expectedRevision: number,
+    checkDiff = false,
   ): Promise<OverwriteResult> => {
+    const { harness, profile } = item;
     try {
       await planFavorite({
         favoriteId: favorite.id,
         expectedRevision,
-        items: [
-          {
-            harness: item.harness,
-            connectionId: item.connectionId,
-            profile: item.profile,
-            existing: true,
-            mode: item.mode,
-            overwriteDiverged: item.overwriteDiverged,
-            ignorePreference: item.ignorePreference,
-            ...(item.allowAuthOverwrite ? { allowAuthOverwrite: true } : {}),
-          },
-        ],
+        items: [selectionOf(item)],
       });
+      if (checkDiff) {
+        // Sequential plans need fresh fingerprints, but a changed diff needs fresh consent.
+        const next = useAppStore.getState().favoritePlan?.items[0];
+        if (
+          next?.harness !== harness ||
+          next.profile !== profile ||
+          next.projection.blockers.length > 0 ||
+          JSON.stringify(next.diff) !== JSON.stringify(item.diff) ||
+          JSON.stringify(next.nativeFiles) !== JSON.stringify(item.nativeFiles)
+        ) {
+          return { harness, profile, status: 'failed', code: ERROR_CODES.favoritePlanStale };
+        }
+      }
       const operation = await applyFavorite(crypto.randomUUID());
-      const applied = operation?.items.find((entry) => entry.harness === item.harness);
+      const applied = operation?.items.find(
+        (entry) => entry.harness === harness && entry.profile === profile,
+      );
       const status = applied?.status ?? 'failed';
       return {
-        harness: item.harness,
-        profile: item.profile,
+        harness,
+        profile,
         status: status === 'applied' || status === 'unchanged' ? status : 'failed',
         code: applied?.code,
       };
     } catch (cause) {
       return {
-        harness: item.harness,
-        profile: item.profile,
+        harness,
+        profile,
         status: 'failed',
         code: cause instanceof ApiError ? cause.code : ERROR_CODES.requestFailed,
       };
@@ -374,7 +399,7 @@ export function useOverwriteFlow({
   };
 
   const retry = async (result: OverwriteResult) => {
-    const original = [...(preview?.items ?? []), ...resumeItems].find(
+    const original = items.find(
       (entry) => entry.harness === result.harness && entry.profile === result.profile,
     );
     if (!original) {
@@ -382,18 +407,18 @@ export function useOverwriteFlow({
     }
     setBusy(true);
     setError('');
-    const outcome = await applyItem(original, currentRevision);
+    const outcome = await applyItem(original, currentRevision, resuming);
     const next = results.map((entry) =>
       entry.harness === result.harness && entry.profile === result.profile
         ? { ...entry, status: outcome.status, code: outcome.code }
         : entry,
     );
     setResults(next);
-    if (outcome.status === 'failed' && outcome.code === ERROR_CODES.favoritePlanStale) {
+    if (needsRetry(outcome) && STALE_CODES.includes(outcome.code ?? '')) {
       setStale(true);
     }
     setBusy(false);
-    if (!next.some((entry) => entry.status === 'failed' || entry.status === 'skipped')) {
+    if (!next.some(needsRetry)) {
       onDone();
     }
   };
@@ -405,7 +430,8 @@ export function useOverwriteFlow({
     error,
     stale,
     results,
-    resumeItems,
+    resuming,
+    items,
     decisions,
     candidates,
     decide,
@@ -413,12 +439,24 @@ export function useOverwriteFlow({
     confirm,
     retry,
     refresh,
-    loadResumePreview,
     canConfirm,
     close: () => {
       clearOverwrite();
       onClose();
     },
+  };
+}
+
+function selectionOf(item: FavoritePlanItem): FavoritePlanRequest['items'][number] {
+  return {
+    harness: item.harness,
+    profile: item.profile,
+    connectionId: item.connectionId,
+    existing: true,
+    mode: item.mode,
+    overwriteDiverged: item.overwriteDiverged,
+    ignorePreference: item.ignorePreference,
+    ...(item.allowAuthOverwrite ? { allowAuthOverwrite: true } : {}),
   };
 }
 

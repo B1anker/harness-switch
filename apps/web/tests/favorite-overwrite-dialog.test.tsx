@@ -4,7 +4,12 @@ import { ERROR_CODES, type FavoritePlan } from '@seaveyon/harness-switch-shared'
 import { fireEvent, screen, waitFor } from '@testing-library/react';
 import { FavoriteEditor } from '@/components/model-favorites/editor';
 import { OverwriteDialog } from '@/components/model-favorites/overwrite-dialog';
-import { favoriteOverwritePreviewPath, favoritePath, favoritePlansPath } from '@/lib/api';
+import {
+  favoriteApplyPath,
+  favoriteOverwritePreviewPath,
+  favoritePath,
+  favoritePlansPath,
+} from '@/lib/api';
 import {
   favoriteFixture,
   overwritePreviewFixture,
@@ -227,6 +232,121 @@ test('a refused save shows the stale banner and keeps the dialog on the preview'
   await waitFor(() => expect(screen.getByText(/预览已过期/)).toBeInTheDocument());
   // The dialog returned to the preview phase: confirm is offered again.
   expect(screen.getByRole('button', { name: /确认覆盖/ })).toBeInTheDocument();
+});
+
+test('refresh after a stale apply previews and confirms only the unfinished configurations', async () => {
+  const favorite = conflictedFavorite();
+  const draft = conflictedDraft(favorite);
+  const saved = { ...favorite, ...draft, revision: favorite.revision + 1 };
+  const items: FavoritePlan['items'] = [
+    { ...favoritePlanItem(favorite), profile: 'finished', connectionId: keepId, mode: 'save' },
+    { ...favoritePlanItem(favorite), profile: 'stale', connectionId: keepId },
+    { ...favoritePlanItem(favorite, 'kimi'), profile: 'skipped', connectionId: keepId },
+  ];
+  const preview = overwritePreviewFixture(favorite, {
+    items,
+    affected: items.map(({ harness, profile }) => ({
+      harness,
+      profile,
+      connectionId: keepId,
+      resolution: 'chosen',
+    })),
+  });
+  const plans: FavoritePlanRequest[] = [];
+  const applies: string[] = [];
+  const itemsByApplyPath = new Map<string, FavoritePlan['items'][number]>();
+  let changed = false;
+  const capture = recordRequests((url, init) => {
+    if (url === favoriteOverwritePreviewPath(favorite.id)) {
+      return { data: preview };
+    }
+    if (url === favoritePath(favorite.id)) {
+      return { data: saved };
+    }
+    if (url === favoritePlansPath()) {
+      const request = JSON.parse(String(init.body)) as FavoritePlanRequest;
+      plans.push(request);
+      const item = items.find(({ profile }) => profile === request.items[0]!.profile)!;
+      const plan = {
+        ...planFixture(saved),
+        id: crypto.randomUUID(),
+        items: [
+          {
+            ...item,
+            diff: changed
+              ? [{ field: 'model', before: `${item.profile}-updated-before`, after: 'model-new' }]
+              : item.diff,
+          },
+        ],
+      };
+      itemsByApplyPath.set(favoriteApplyPath(plan.id), item);
+      return { data: plan };
+    }
+    const item = itemsByApplyPath.get(url);
+    if (!item) {
+      throw new Error(`unexpected ${url}`);
+    }
+    applies.push(item.profile);
+    if (item.profile === 'stale' && plans.length === 2) {
+      changed = true;
+      return status(409, { code: ERROR_CODES.favoritePlanStale });
+    }
+    return {
+      data: {
+        requestId: JSON.parse(String(init.body)).requestId,
+        items: [{ harness: item.harness, profile: item.profile, status: 'applied' }],
+      },
+    };
+  });
+  stubFetch(capture.handler);
+  stubStoreActions(['loadFavorites', 'loadHarnesses']);
+  let done = 0;
+  renderWithI18n(
+    <OverwriteDialog
+      favorite={favorite}
+      mode={{ kind: 'conflict', draft }}
+      onClose={() => undefined}
+      onDone={() => done++}
+    />,
+  );
+
+  const confirm = await screen.findByRole('button', { name: /确认覆盖/ });
+  await waitFor(() => expect(confirm).toBeEnabled());
+  fireEvent.click(confirm);
+  const refresh = await screen.findByRole('button', { name: '刷新预览' });
+  await waitFor(() => expect(refresh).toBeEnabled());
+  expect(done).toBe(0);
+  const appliesBeforeRefresh = [...applies];
+  expect(appliesBeforeRefresh).toEqual(['finished', 'stale', 'stale']);
+  fireEvent.click(refresh);
+
+  const resume = await screen.findByRole('button', { name: '继续更新（2）' });
+  await waitFor(() => expect(resume).toBeEnabled());
+  expect(screen.queryByText('finished')).toBeNull();
+  for (const diff of screen.getAllByRole('button', { name: '查看保存档案的变更' })) {
+    fireEvent.click(diff);
+  }
+  expect(screen.getByText('stale-updated-before')).toBeVisible();
+  expect(screen.getByText('skipped-updated-before')).toBeVisible();
+  expect(screen.queryByText('model-old')).toBeNull();
+  expect(applies).toEqual(appliesBeforeRefresh);
+  expect(plans.map((request) => request.items[0]!.profile)).toEqual([
+    'finished',
+    'stale',
+    'stale',
+    'skipped',
+  ]);
+
+  fireEvent.click(resume);
+  await waitFor(() => expect(done).toBe(1));
+  expect(applies.slice(appliesBeforeRefresh.length)).toEqual(['stale', 'skipped']);
+  expect(plans.every((request) => request.expectedRevision === saved.revision)).toBe(true);
+  expect(capture.requests.filter((request) => request.method === 'PATCH')).toHaveLength(1);
+  expect(
+    capture.requests.filter(
+      (request) => request.path === favoriteOverwritePreviewPath(favorite.id),
+    ),
+  ).toHaveLength(1);
 });
 
 test('preview blockers disable the confirm and surface the collection guidance', async () => {

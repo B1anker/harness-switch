@@ -230,11 +230,8 @@ export class ModelFavoriteApplyService implements IModelFavoriteApplyService {
    * mode — the native file previews. Shared by `plan` and the overwrite preview so both
    * report from the same inputs. Purely read-only.
    *
-   * `liveState` overrides the drift read, whose `profiles.list` repairs endpoints as a
-   * side effect; read-only callers pass a fixed value instead of tripping that write.
-   * `redactKeys` extends credential scrubbing (the overwrite preview also passes the
-   * outgoing account's key), and `redactCredentialFiles` whole-file redacts credential
-   * targets where an unattributable old key could hide.
+   * Overwrite previews also pass the credentials from other affected rows because a
+   * native file can retain entries for multiple profiles.
    */
   private computeItem(
     favorite: ModelFavorite,
@@ -242,7 +239,6 @@ export class ModelFavoriteApplyService implements IModelFavoriteApplyService {
     options: {
       liveState?: string;
       redactKeys?: string[];
-      redactCredentialFiles?: boolean;
     } = {},
   ): {
     public: FavoritePlanItem;
@@ -334,9 +330,10 @@ export class ModelFavoriteApplyService implements IModelFavoriteApplyService {
       const after = projection.set[field] ?? null;
       return before === after ? [] : [{ field, before, after }];
     });
+    const active = this.activation.getActive(selection.harness);
     if (
       selection.mode === 'save' &&
-      this.activation.getActive(selection.harness)?.name === name &&
+      active?.name === name &&
       (diff.length || prior?.baseUrl !== endpoint.baseUrl)
     ) {
       projection.blockers.push({ code: ERROR_CODES.favoriteActiveUpdateRequiresApply });
@@ -370,7 +367,18 @@ export class ModelFavoriteApplyService implements IModelFavoriteApplyService {
         });
       }
     }
-    const redactKeys = options.redactKeys ?? [profile.apiKey];
+    const redactKeys = [profile.apiKey, ...(options.redactKeys ?? [])];
+    if (writes.length) {
+      // A saved remap changes the link before it updates the profile or native files.
+      const activeProfile =
+        active && !active.official && active.name !== name
+          ? this.profiles.get(selection.harness, active.name)
+          : undefined;
+      const previousProviders = [prior?.providerId, activeProfile?.providerId].filter(
+        (id) => id !== provider.id,
+      );
+      redactKeys.push(...this.providerCredentials(previousProviders));
+    }
     const item: FavoritePlanItem = {
       preservedFields: Object.keys(prior?.extras ?? {}).filter(
         (key) => !Object.hasOwn(projection.projection.extras, key),
@@ -394,13 +402,13 @@ export class ModelFavoriteApplyService implements IModelFavoriteApplyService {
           write.format,
           current[write.key],
           redactKeys,
-          options.redactCredentialFiles === true && write.key === 'credentials',
+          write.key === 'credentials',
         ),
         after: favoriteNativePreview(
           write.format,
           write.content,
           redactKeys,
-          options.redactCredentialFiles === true && write.key === 'credentials',
+          write.key === 'credentials',
         ),
       })),
     };
@@ -465,7 +473,9 @@ export class ModelFavoriteApplyService implements IModelFavoriteApplyService {
     const toolModelEntries = this.resolveToolModelRemaps(synthesized, affected, blockers);
     // The outgoing account's key can still sit in the before-content or in preserved
     // fields, so scrub every leaving credential alongside each incoming one.
-    const outgoingKeys = this.outgoingCredentials(resolution.affected);
+    const outgoingKeys = this.providerCredentials(
+      resolution.affected.map((row) => row.from.providerId),
+    );
     const items: Array<{ public: FavoritePlanItem; fingerprint: string }> = [];
     for (const remap of resolution.remaps) {
       const row = affected.find(
@@ -486,15 +496,7 @@ export class ModelFavoriteApplyService implements IModelFavoriteApplyService {
           ignorePreference: remap.ignorePreference,
           allowAuthOverwrite: remap.allowAuthOverwrite,
         },
-        {
-          redactKeys: [
-            ...outgoingKeys,
-            this.vault.decrypt(
-              synthesized.connections.find((entry) => entry.id === remap.connectionId)!.providerId,
-            ),
-          ],
-          redactCredentialFiles: true,
-        },
+        { redactKeys: outgoingKeys },
       );
       items.push({
         public: computed.public,
@@ -668,16 +670,12 @@ export class ModelFavoriteApplyService implements IModelFavoriteApplyService {
     return hash(this.files.readOptional(this.environment.files.toolModels) ?? null);
   }
 
-  /** The credentials of the accounts the affected rows are leaving. */
-  private outgoingCredentials(affected: OverwritePreview['affected']): string[] {
+  private providerCredentials(providerIds: Array<string | undefined>): string[] {
     const keys: string[] = [];
-    const seen = new Set<string>();
-    for (const row of affected) {
-      const providerId = row.from.providerId;
-      if (!providerId || seen.has(providerId)) {
+    for (const providerId of new Set(providerIds)) {
+      if (!providerId) {
         continue;
       }
-      seen.add(providerId);
       try {
         keys.push(this.vault.decrypt(providerId));
       } catch {
