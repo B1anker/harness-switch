@@ -141,6 +141,24 @@ export function resolveOverwriteRemaps({
       allowAuthOverwrite: explicit?.allowAuthOverwrite,
     });
   }
+  const referenced = new Set(refs.map((ref) => ref.connectionId));
+  for (const previous of current.connections) {
+    if (
+      referenced.has(previous.id) ||
+      draft.connections.some((connection) => connection.id === previous.id)
+    ) {
+      continue;
+    }
+    const survivors = draft.connections.filter(
+      (connection) =>
+        connection.providerId === previous.providerId &&
+        connection.endpointKey === previous.endpointKey &&
+        connection.requestModelId === previous.requestModelId,
+    );
+    if (survivors.length === 1) {
+      absorb(survivors[0]!, previous, undefined, absorbed);
+    }
+  }
   // A decision without a stranded reference behind it would apply to a set the user
   // never saw previewed.
   if (unused.size) {
@@ -160,21 +178,22 @@ export function resolveOverwriteRemaps({
 /**
  * The equivalent-collapse protocol merge, mirroring the regular save path: the removed
  * copy's protocols fold onto the survivor so a linked tool keeps a supported protocol.
- * Only called for auto mappings — an explicit channel change keeps its own protocols.
+ * Only auto mappings and unreferenced copies absorb; an explicit channel change keeps its own protocols.
  */
 function absorb(
   candidate: FavoriteConnection,
   previous: FavoriteConnection | undefined,
-  harness: HarnessId,
+  harness: HarnessId | undefined,
   absorbed: Map<string, FavoriteConnection>,
 ): FavoriteConnection {
   if (!previous) {
     return candidate;
   }
   const base = absorbed.get(candidate.id) ?? candidate;
-  const missingHarnessProtocol = pickProtocolForHarness(base, harness)
-    ? []
-    : [FAVORITE_PROTOCOL_SUPPORT[harness][0]!];
+  const missingHarnessProtocol =
+    !harness || pickProtocolForHarness(base, harness)
+      ? []
+      : [FAVORITE_PROTOCOL_SUPPORT[harness][0]!];
   const merged = {
     ...base,
     ...syncConnectionProtocols([
