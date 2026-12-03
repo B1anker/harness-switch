@@ -10,16 +10,20 @@ concurrency:
   group: npm-release
   cancel-in-progress: false
 
+# contents: write covers the tag ref and the GitHub release created below;
+# id-token: write is what npm trusted publishing signs the tarball with.
 permissions:
   contents: write
   id-token: write
-  issues: write
-  pull-requests: write
 
 jobs:
   publish:
     runs-on: ubuntu-latest
     steps:
+      # persist-credentials stays on: the semantic-release dry-runs below end with
+      # a `git push --dry-run` probe against origin and need the checkout's
+      # credential. Nothing in this workflow pushes to main; rulesets keep that
+      # impossible even if a future step tried.
       - uses: actions/checkout@v4
         with:
           fetch-depth: 0
@@ -43,25 +47,34 @@ jobs:
       - run: bun run test
       - run: bun run build
 
-      # npm is published *before* semantic-release creates the tag and the GitHub
-      # release. If the registry publish fails, nothing was tagged yet and the
-      # next run can simply retry; if it succeeds but a later step fails, the
-      # publish step skips the already-published version, so the run stays
-      # idempotent instead of forking the npm version from the git tag.
+      # npm is published *before* the tag and the GitHub release. If the registry
+      # publish fails, nothing was tagged yet and the next run can simply retry; if
+      # a later step fails, the next run finds the version already on npm, checks
+      # its provenance commit, and only re-does the tag and the release.
+      # semantic-release is analytical here: the trimmed .releaserc keeps only the
+      # commit analyzer and the notes generator, so it cannot write anywhere.
+      # A computation error must fail the run — "no relevant changes" is the only
+      # sanctioned way to end with release=false.
       - name: Compute next version
         id: next
         run: |
-          output=$(bunx semantic-release --dry-run --no-ci 2>&1 || true)
+          status=0
+          output=$(bunx semantic-release --dry-run --no-ci 2>&1) || status=$?
           echo "$output"
+          if [ "$status" -ne 0 ]; then
+            echo "::error::semantic-release failed to compute the next version (exit $status)"
+            exit 1
+          fi
           version=$(printf '%s\n' "$output" | grep -oE 'The next release version is [0-9]+\.[0-9]+\.[0-9]+' | grep -oE '[0-9]+\.[0-9]+\.[0-9]+' | head -1)
           if [ -n "$version" ]; then
             echo "release=true" >> "$GITHUB_OUTPUT"
             echo "version=$version" >> "$GITHUB_OUTPUT"
-          else
+          elif printf '%s\n' "$output" | grep -q "There are no relevant changes"; then
             echo "release=false" >> "$GITHUB_OUTPUT"
+          else
+            echo "::error::semantic-release produced neither a version nor an explicit no-release decision, so this cannot be treated as a safe skip. If the log shows \"is behind the remote one\", main moved during this run and the newer commit's run will carry these changes."
+            exit 1
           fi
-        env:
-          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
 
       - name: Publish tarball before tagging
         if: steps.next.outputs.release == 'true'
@@ -70,15 +83,40 @@ jobs:
           bun ../../scripts/bump-version.ts "${{ steps.next.outputs.version }}"
           bun ../../scripts/npm-pack.ts
           if npm view "@seaveyon/harness-switch@${{ steps.next.outputs.version }}" version >/dev/null 2>&1; then
-            echo "version ${{ steps.next.outputs.version }} already published; skipping"
+            echo "version ${{ steps.next.outputs.version }} already on npm; checking the provenance commit before reusing it"
+            bun ../../scripts/npm-source-guard.ts "${{ steps.next.outputs.version }}" "$GITHUB_SHA"
           else
             npm publish ./*.tgz --access public
           fi
         env:
           NPM_CONFIG_PROVENANCE: true
 
-      - name: Create tag, changelog and GitHub release
+      # The tag is created pinned to this run's checked-out commit, so the release
+      # always describes the tarball that was published even if main moved on while
+      # the job ran. Both writes are idempotent: an existing tag is only accepted
+      # when it already points at this commit, and an existing release is kept.
+      - name: Tag the release commit and create the GitHub release
         if: steps.next.outputs.release == 'true'
-        run: bunx semantic-release
         env:
-          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          RELEASE_VERSION: ${{ steps.next.outputs.version }}
+        run: |
+          tag="v${RELEASE_VERSION}"
+          notes=$(mktemp)
+          bun scripts/release-notes.ts "${RELEASE_VERSION}" "$notes"
+          remote_shas=$(git ls-remote --tags origin "refs/tags/${tag}" "refs/tags/${tag}^{}" | cut -f1)
+          if [ -n "$remote_shas" ]; then
+            if ! printf '%s\n' "$remote_shas" | grep -qx "$GITHUB_SHA"; then
+              echo "::error::tag ${tag} already exists on origin at $(printf '%s\n' "$remote_shas" | head -1), not at this commit (${GITHUB_SHA}); refusing to reuse it"
+              exit 1
+            fi
+            echo "tag ${tag} already exists at this commit; keeping it"
+          else
+            gh api --method POST "repos/${GITHUB_REPOSITORY}/git/refs" -f "ref=refs/tags/${tag}" -f "sha=${GITHUB_SHA}" >/dev/null
+            echo "created tag ${tag} at ${GITHUB_SHA}"
+          fi
+          if gh release view "${tag}" --repo "${GITHUB_REPOSITORY}" >/dev/null 2>&1; then
+            echo "release ${tag} already exists; keeping it"
+          else
+            gh release create "${tag}" --repo "${GITHUB_REPOSITORY}" --verify-tag --title "${tag}" --notes-file "$notes"
+          fi

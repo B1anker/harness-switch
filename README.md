@@ -411,7 +411,7 @@ The web dev server listens on `http://127.0.0.1:5173` and proxies `/api` to the 
 
 ## Release
 
-Pushes to `main` run [semantic-release](https://semantic-release.gitbook.io/). It reads conventional commits, bumps `@seaveyon/harness-switch`, tags `v*`, and publishes to npm via Trusted Publishing. The tarball is published to the npm registry **before** the `v*` tag and GitHub release are created, so a failed registry publish never leaves a tag without a matching npm version, and a re-run skips versions that are already on the registry.
+Pushes to `main` run [semantic-release](https://semantic-release.gitbook.io/). It reads conventional commits and computes the next version from them; the version bump is applied only to the build workspace, never committed. The tarball is published to npm via Trusted Publishing **before** the `v*` tag and GitHub release are created, so a failed registry publish never leaves a tag without a matching npm version. The tag and the release are created on the commit the workflow checked out — release notes live on the GitHub Release, and `CHANGELOG.md` is no longer updated. If a version is already on the registry, the run reuses it only when npm's provenance shows it was published from that same commit; otherwise the run fails instead of pointing an old tarball's tag at new code, and re-running finishes the tag and release on that commit.
 
 | Commit | Version bump |
 |---|---|
