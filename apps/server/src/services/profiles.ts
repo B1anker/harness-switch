@@ -86,6 +86,8 @@ export interface IProfileService {
   fingerprint(harness: HarnessId, name: string): string;
   readonly _serviceBrand: undefined;
   list(harness: HarnessId): ProfilePublic[];
+  /** `list` without the endpoint-repair write-back; for read-only previews. */
+  peek(harness: HarnessId): ProfilePublic[];
   get(harness: HarnessId, name: string): ProfilePublic | undefined;
   upsert(harness: HarnessId, input: ProfileInput, isCreate: boolean): ProfilePublic;
   remove(harness: HarnessId, name: string): void;
@@ -129,6 +131,14 @@ export class ProfileService implements IProfileService {
     if (this.repairEndpointReferences(store, harness)) {
       this.files.writeJson(this.environment.files.profiles, store);
     }
+    return this.project(harness, store);
+  }
+
+  peek(harness: HarnessId): ProfilePublic[] {
+    return this.project(harness, this.read());
+  }
+
+  private project(harness: HarnessId, store: ProfileStore): ProfilePublic[] {
     return Object.entries(store[harness] ?? {}).map(([name, profile]) =>
       this.toPublic(harness, name, profile),
     );

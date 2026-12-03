@@ -70,6 +70,26 @@ export interface IToolModelsService {
    * surrounding liveWrite transaction — this only mutates the tool-models store.
    */
   remapFavoriteConnections(favoriteId: string, remaps: ReadonlyMap<string, string>): void;
+  /** Draft items sourcing the favorite, with the applied profile each one owns. Pure read. */
+  favoriteDraftItems(favoriteId: string): Array<{
+    harness: ToolModelsHarness;
+    itemId: string;
+    connectionId: string;
+    profile: string | undefined;
+  }>;
+  /**
+   * Per-item retargeting for the overwrite flow: each entry names the exact draft item,
+   * so a previewed decision can never leak onto a draft that was not previewed. Caller
+   * owns the surrounding liveWrite transaction.
+   */
+  remapFavoriteConnectionsScoped(
+    favoriteId: string,
+    entries: ReadonlyArray<{
+      harness: ToolModelsHarness;
+      itemId: string;
+      connectionId: string;
+    }>,
+  ): void;
 }
 export const IToolModelsService = createDecorator<IToolModelsService>('toolModelsService');
 
@@ -279,6 +299,71 @@ export class ToolModelsService implements IToolModelsService {
           return item;
         }
         const nextId = remaps.get(item.source.connectionId);
+        if (!nextId || nextId === item.source.connectionId) {
+          return item;
+        }
+        dirty = true;
+        return {
+          ...item,
+          source: { ...item.source, connectionId: nextId },
+        };
+      });
+      if (dirty) {
+        changed = true;
+        store.collections[harness] = {
+          ...state,
+          revision: state.revision + 1,
+          draft: { ...state.draft, items },
+        };
+      }
+    }
+    if (changed) {
+      this.files.writeJson(this.environment.files.toolModels, store);
+    }
+  }
+
+  favoriteDraftItems(favoriteId: string) {
+    const store = this.read();
+    return toolModelsHarnessSchema.options.flatMap((harness) => {
+      const state = store.collections[harness];
+      return (state?.draft.items ?? [])
+        .filter((item) => item.source.kind === 'favorite' && item.source.favoriteId === favoriteId)
+        .map((item) => ({
+          harness,
+          itemId: item.id,
+          connectionId: item.source.kind === 'favorite' ? item.source.connectionId : '',
+          profile: state?.applied.find((entry) => entry.id === item.id)?.profile,
+        }));
+    });
+  }
+
+  remapFavoriteConnectionsScoped(
+    favoriteId: string,
+    entries: ReadonlyArray<{
+      harness: ToolModelsHarness;
+      itemId: string;
+      connectionId: string;
+    }>,
+  ): void {
+    if (!entries.length) {
+      return;
+    }
+    const scoped = new Map(
+      entries.map((entry) => [`${entry.harness}/${entry.itemId}`, entry.connectionId] as const),
+    );
+    const store = this.read();
+    let changed = false;
+    for (const harness of toolModelsHarnessSchema.options) {
+      const state = store.collections[harness];
+      if (!state) {
+        continue;
+      }
+      let dirty = false;
+      const items = state.draft.items.map((item) => {
+        if (item.source.kind !== 'favorite' || item.source.favoriteId !== favoriteId) {
+          return item;
+        }
+        const nextId = scoped.get(`${harness}/${item.id}`);
         if (!nextId || nextId === item.source.connectionId) {
           return item;
         }

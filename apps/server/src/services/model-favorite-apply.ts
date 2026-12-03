@@ -1,15 +1,23 @@
 import { createHash, randomUUID } from 'node:crypto';
 import {
+  createFavoriteRequestSchema,
   ERROR_CODES,
+  type FavoriteInput,
   type FavoriteOperation,
   type FavoritePlan,
   type FavoritePlanItem,
   type FavoritePlanRequest,
   type FavoriteProjection,
   HARNESS_IDS,
+  type ModelFavorite,
   type ModelFavoriteLink,
+  type OverwritePreview,
+  type OverwritePreviewRequest,
+  type OverwriteRemap,
   type ProfilePublic,
+  pickProtocolForHarness,
   resolveFavorite,
+  type ToolModelsHarness,
   WARNING_CODES,
 } from '@seaveyon/harness-switch-shared';
 import { HttpError } from '../common/errors';
@@ -22,9 +30,11 @@ import { IFavoriteBackupService } from './favorite-backup';
 import { IFileService } from './files';
 import { IJournalService } from './journal';
 import { ILiveWriteService, type PlannedWrite } from './live-write';
+import { type OverwriteReference, resolveOverwriteRemaps } from './model-favorite-overwrite';
 import { favoriteNativePreview } from './model-favorite-preview';
 import { IModelFavoriteStore } from './model-favorite-store';
 import { IProfileService, type ProfileInput } from './profiles';
+import { IToolModelsService } from './tool-models';
 import { IVaultService } from './vault';
 
 type PreparedItem = {
@@ -42,6 +52,27 @@ type PreparedPlan = {
   favoriteId: string;
   items: PreparedItem[];
 };
+/**
+ * The server-side approval record behind an overwrite preview. It binds the resolved
+ * template, the full decision set and a per-item hash over everything the writes depend
+ * on (profile, credential, provider, active, native files), so the confirm can prove
+ * that what will be written is what the user previewed. Never sent to the client.
+ */
+type OverwriteRecord = {
+  id: string;
+  expiresAt: number;
+  session: string;
+  user: string;
+  favoriteId: string;
+  expectedRevision: number;
+  resolved: ModelFavorite;
+  remaps: OverwriteRemap[];
+  affected: OverwritePreview['affected'];
+  blockers: OverwritePreview['blockers'];
+  toolModelEntries: Array<{ harness: ToolModelsHarness; itemId: string; connectionId: string }>;
+  toolModelsHash: string;
+  items: Array<{ public: FavoritePlanItem; fingerprint: string }>;
+};
 export interface IModelFavoriteApplyService {
   readonly _serviceBrand: undefined;
   plan(request: FavoritePlanRequest, session: string): FavoritePlan;
@@ -53,6 +84,30 @@ export interface IModelFavoriteApplyService {
     needsUpdate: boolean;
     diverged: boolean;
   };
+  /** Read-only preview of a draft save over its linked profiles; creates the approval record. */
+  overwritePreview(
+    favoriteId: string,
+    request: OverwritePreviewRequest,
+    session: string,
+  ): OverwritePreview;
+  /**
+   * Re-checks the approval record against the live state before the first write of the
+   * confirm: revision, decision set, resolved template, per-item state and tool-models
+   * drafts must all still match what was previewed.
+   */
+  prepareOverwriteCommit(params: {
+    approvalId: string;
+    remaps: OverwriteRemap[] | undefined;
+    favoriteId: string;
+    expectedRevision: number | undefined;
+    next: FavoriteInput;
+    session: string;
+  }): {
+    resolved: ModelFavorite;
+    remaps: OverwriteRemap[];
+    toolModelEntries: OverwriteRecord['toolModelEntries'];
+  };
+  consumeOverwrite(approvalId: string): void;
 }
 export const IModelFavoriteApplyService = createDecorator<IModelFavoriteApplyService>(
   'modelFavoriteApplyService',
@@ -70,10 +125,12 @@ export const IModelFavoriteApplyService = createDecorator<IModelFavoriteApplySer
   IJournalService,
   IDriftService,
   IFavoriteBackupService,
+  IToolModelsService,
 )
 export class ModelFavoriteApplyService implements IModelFavoriteApplyService {
   declare readonly _serviceBrand: undefined;
   private readonly plans = new Map<string, PreparedPlan>();
+  private readonly overwrites = new Map<string, OverwriteRecord>();
   constructor(
     private readonly environment: IEnvironmentService,
     private readonly files: IFileService,
@@ -86,6 +143,7 @@ export class ModelFavoriteApplyService implements IModelFavoriteApplyService {
     private readonly journal: IJournalService,
     private readonly drift: IDriftService,
     private readonly backups: IFavoriteBackupService,
+    private readonly toolModels: IToolModelsService,
   ) {}
 
   state(profile: ProfilePublic) {
@@ -144,164 +202,11 @@ export class ModelFavoriteApplyService implements IModelFavoriteApplyService {
     const items = request.items
       .toSorted((a, b) => HARNESS_IDS.indexOf(a.harness) - HARNESS_IDS.indexOf(b.harness))
       .map((selection): PreparedItem => {
-        const connection = favorite.connections.find((item) => item.id === selection.connectionId);
-        if (!connection) {
-          throw failure(ERROR_CODES.favoriteEndpointMissing);
-        }
-        const provider = this.vault.get(connection.providerId);
-        const endpoint = provider.endpoints.find((item) => item.key === connection.endpointKey);
-        if (!endpoint) {
-          throw failure(ERROR_CODES.favoriteEndpointMissing);
-        }
-        const adapter = this.adapters.get(selection.harness);
-        let name = selection.profile ?? favorite.name.replace(/[\\/]/g, '-');
-        if (!selection.existing && !selection.profile) {
-          let suffix = 2;
-          const base = name;
-          while (this.profiles.get(selection.harness, name)) {
-            name = `${base.slice(0, 110)}-${suffix++}`;
-          }
-        }
-        const prior = this.profiles.get(selection.harness, name);
-        if (prior?.modelFavorite?.collectionOverrides) {
-          throw failure(ERROR_CODES.toolModelsConflict);
-        }
-        if (selection.existing ? prior?.modelFavorite?.favoriteId !== favorite.id : !!prior) {
-          throw failure(ERROR_CODES.favoriteInUse);
-        }
-        if (prior?.overriddenTargets.length) {
-          throw failure(ERROR_CODES.favoriteRawOverrideConflict);
-        }
-        const projection = adapter.projectFavorite(
-          favorite,
-          connection,
-          prior?.modelFavorite?.baseline,
-        );
-        if (prior && this.state(prior).diverged && !selection.overwriteDiverged) {
-          projection.blockers.push({ code: ERROR_CODES.favoriteProfileDiverged });
-        }
-        if (projection.notRepresented.includes('reasoningEffort') && !selection.ignorePreference) {
-          projection.blockers.push({ code: ERROR_CODES.favoritePreferenceNotRepresented });
-        }
-        const extras = { ...prior?.extras };
-        if (!prior && ['pi', 'dsh', 'codex', 'kimi'].includes(selection.harness)) {
-          extras.providerId = `hsw-mf-${randomUUID()}`;
-        }
-        for (const [key, value] of Object.entries(projection.projection.extras)) {
-          if (value === null) {
-            delete extras[key];
-          } else {
-            extras[key] = value;
-          }
-        }
-        for (const key of Object.keys(projection.rendererDefaults)) {
-          if (extras[key]) {
-            delete projection.rendererDefaults[key];
-          }
-        }
-        const profile: AdapterProfile = {
-          favoriteManaged: true,
-          name,
-          model: connection.requestModelId,
-          extras,
-          baseUrl: endpoint.baseUrl,
-          apiKey: this.vault.decrypt(provider.id),
-        };
-        adapter.validate?.(profile);
-        const input: ProfileInput = {
-          name,
-          model: profile.model,
-          extras,
-          baseUrl: profile.baseUrl,
-          providerId: provider.id,
-          providerEndpoint: endpoint.key,
-        };
-        const diff = projection.ownedFields.flatMap((field) => {
-          const before = field.startsWith('extras.')
-            ? (prior?.extras[field.slice(7)] ?? null)
-            : field === 'model'
-              ? (prior?.model ?? null)
-              : field === 'providerId'
-                ? (prior?.providerId ?? null)
-                : (prior?.providerEndpoint ?? null);
-          const after = projection.set[field] ?? null;
-          return before === after ? [] : [{ field, before, after }];
-        });
-        if (
-          selection.mode === 'save' &&
-          this.activation.getActive(selection.harness)?.name === name &&
-          (diff.length || prior?.baseUrl !== endpoint.baseUrl)
-        ) {
-          projection.blockers.push({ code: ERROR_CODES.favoriteActiveUpdateRequiresApply });
-        }
-        // auth.json migration needs the existing explicit login-cache confirmation UI.
-        if (
-          selection.mode === 'activate' &&
-          selection.harness === 'codex' &&
-          extras.authMode === 'openai_auth' &&
-          selection.allowAuthOverwrite !== true
-        ) {
-          projection.blockers.push({ code: ERROR_CODES.favoriteProjectionUnsupported });
-        }
-        const current = Object.fromEntries(
-          adapter.targets().map((target) => [target.key, this.files.readOptional(target.path)]),
-        );
-        if (
-          !prior &&
-          extras.providerId &&
-          Object.values(current).some((content) => content?.includes(extras.providerId!))
-        ) {
-          projection.blockers.push({ code: ERROR_CODES.favoriteInUse });
-        }
-        let writes: PlannedWrite[] = [];
-        if (selection.mode === 'activate' && projection.blockers.length === 0) {
-          try {
-            writes = this.activation.prepareFavorite(selection.harness, profile);
-          } catch (error) {
-            projection.blockers.push({
-              code: error instanceof HttpError ? error.code : ERROR_CODES.nativeConfigInvalid,
-            });
-          }
-        }
-        const item: FavoritePlanItem = {
-          preservedFields: Object.keys(prior?.extras ?? {}).filter(
-            (key) => !Object.hasOwn(projection.projection.extras, key),
-          ),
-          authMode:
-            extras.authMode ??
-            extras.authVar ??
-            adapter.fields.find((field) => field.key === 'authMode' || field.key === 'authVar')
-              ?.defaultValue ??
-            'apiKey',
-          liveState:
-            selection.mode === 'activate'
-              ? this.drift.inspect(selection.harness).status
-              : 'unknown',
-          ...selection,
-          profile: name,
-          projection,
-          resolved: resolveFavorite(favorite, connection),
-          diff,
-          nativeFiles: writes.map((write) => ({
-            key: write.key,
-            changed: current[write.key] !== write.content,
-            before: favoriteNativePreview(write.format, current[write.key], [profile.apiKey]),
-            after: favoriteNativePreview(write.format, write.content, [profile.apiKey]),
-          })),
-        };
+        const computed = this.computeItem(favorite, selection);
         return {
-          public: item,
-          input,
-          profile,
-          link: {
-            favoriteId: favorite.id,
-            connectionId: connection.id,
-            appliedRevision: favorite.revision,
-            projectionVersion: projection.projectionVersion,
-            baseline: projection.projection,
-          },
-          writes,
-          fingerprint: this.fingerprint(favorite.id, item),
+          ...computed,
+          writes: computed.writes,
+          fingerprint: this.fingerprint(favorite.id, computed.public),
         };
       });
     const plan: FavoritePlan = {
@@ -318,6 +223,488 @@ export class ModelFavoriteApplyService implements IModelFavoriteApplyService {
       favoriteId: favorite.id,
     });
     return plan;
+  }
+
+  /**
+   * One plan item's full computation: projection, blockers, diffs and — for activate
+   * mode — the native file previews. Shared by `plan` and the overwrite preview so both
+   * report from the same inputs. Purely read-only.
+   *
+   * `liveState` overrides the drift read, whose `profiles.list` repairs endpoints as a
+   * side effect; read-only callers pass a fixed value instead of tripping that write.
+   * `redactKeys` extends credential scrubbing (the overwrite preview also passes the
+   * outgoing account's key), and `redactCredentialFiles` whole-file redacts credential
+   * targets where an unattributable old key could hide.
+   */
+  private computeItem(
+    favorite: ModelFavorite,
+    selection: FavoritePlanRequest['items'][number],
+    options: {
+      liveState?: string;
+      redactKeys?: string[];
+      redactCredentialFiles?: boolean;
+    } = {},
+  ): {
+    public: FavoritePlanItem;
+    input: ProfileInput;
+    profile: AdapterProfile;
+    link: ModelFavoriteLink;
+    writes: PlannedWrite[];
+  } {
+    const connection = favorite.connections.find((item) => item.id === selection.connectionId);
+    if (!connection) {
+      throw failure(ERROR_CODES.favoriteEndpointMissing);
+    }
+    const provider = this.vault.get(connection.providerId);
+    const endpoint = provider.endpoints.find((item) => item.key === connection.endpointKey);
+    if (!endpoint) {
+      throw failure(ERROR_CODES.favoriteEndpointMissing);
+    }
+    const adapter = this.adapters.get(selection.harness);
+    let name = selection.profile ?? favorite.name.replace(/[\\/]/g, '-');
+    if (!selection.existing && !selection.profile) {
+      let suffix = 2;
+      const base = name;
+      while (this.profiles.get(selection.harness, name)) {
+        name = `${base.slice(0, 110)}-${suffix++}`;
+      }
+    }
+    const prior = this.profiles.get(selection.harness, name);
+    if (prior?.modelFavorite?.collectionOverrides) {
+      throw failure(ERROR_CODES.toolModelsConflict);
+    }
+    if (selection.existing ? prior?.modelFavorite?.favoriteId !== favorite.id : !!prior) {
+      throw failure(ERROR_CODES.favoriteInUse);
+    }
+    if (prior?.overriddenTargets.length) {
+      throw failure(ERROR_CODES.favoriteRawOverrideConflict);
+    }
+    const projection = adapter.projectFavorite(
+      favorite,
+      connection,
+      prior?.modelFavorite?.baseline,
+    );
+    if (prior && this.state(prior).diverged && !selection.overwriteDiverged) {
+      projection.blockers.push({ code: ERROR_CODES.favoriteProfileDiverged });
+    }
+    if (projection.notRepresented.includes('reasoningEffort') && !selection.ignorePreference) {
+      projection.blockers.push({ code: ERROR_CODES.favoritePreferenceNotRepresented });
+    }
+    const extras = { ...prior?.extras };
+    if (!prior && ['pi', 'dsh', 'codex', 'kimi'].includes(selection.harness)) {
+      extras.providerId = `hsw-mf-${randomUUID()}`;
+    }
+    for (const [key, value] of Object.entries(projection.projection.extras)) {
+      if (value === null) {
+        delete extras[key];
+      } else {
+        extras[key] = value;
+      }
+    }
+    for (const key of Object.keys(projection.rendererDefaults)) {
+      if (extras[key]) {
+        delete projection.rendererDefaults[key];
+      }
+    }
+    const profile: AdapterProfile = {
+      favoriteManaged: true,
+      name,
+      model: connection.requestModelId,
+      extras,
+      baseUrl: endpoint.baseUrl,
+      apiKey: this.vault.decrypt(provider.id),
+    };
+    adapter.validate?.(profile);
+    const input: ProfileInput = {
+      name,
+      model: profile.model,
+      extras,
+      baseUrl: profile.baseUrl,
+      providerId: provider.id,
+      providerEndpoint: endpoint.key,
+    };
+    const diff = projection.ownedFields.flatMap((field) => {
+      const before = field.startsWith('extras.')
+        ? (prior?.extras[field.slice(7)] ?? null)
+        : field === 'model'
+          ? (prior?.model ?? null)
+          : field === 'providerId'
+            ? (prior?.providerId ?? null)
+            : (prior?.providerEndpoint ?? null);
+      const after = projection.set[field] ?? null;
+      return before === after ? [] : [{ field, before, after }];
+    });
+    if (
+      selection.mode === 'save' &&
+      this.activation.getActive(selection.harness)?.name === name &&
+      (diff.length || prior?.baseUrl !== endpoint.baseUrl)
+    ) {
+      projection.blockers.push({ code: ERROR_CODES.favoriteActiveUpdateRequiresApply });
+    }
+    // auth.json migration needs the existing explicit login-cache confirmation UI.
+    if (
+      selection.mode === 'activate' &&
+      selection.harness === 'codex' &&
+      extras.authMode === 'openai_auth' &&
+      selection.allowAuthOverwrite !== true
+    ) {
+      projection.blockers.push({ code: ERROR_CODES.favoriteProjectionUnsupported });
+    }
+    const current = Object.fromEntries(
+      adapter.targets().map((target) => [target.key, this.files.readOptional(target.path)]),
+    );
+    if (
+      !prior &&
+      extras.providerId &&
+      Object.values(current).some((content) => content?.includes(extras.providerId!))
+    ) {
+      projection.blockers.push({ code: ERROR_CODES.favoriteInUse });
+    }
+    let writes: PlannedWrite[] = [];
+    if (selection.mode === 'activate' && projection.blockers.length === 0) {
+      try {
+        writes = this.activation.prepareFavorite(selection.harness, profile);
+      } catch (error) {
+        projection.blockers.push({
+          code: error instanceof HttpError ? error.code : ERROR_CODES.nativeConfigInvalid,
+        });
+      }
+    }
+    const redactKeys = options.redactKeys ?? [profile.apiKey];
+    const item: FavoritePlanItem = {
+      preservedFields: Object.keys(prior?.extras ?? {}).filter(
+        (key) => !Object.hasOwn(projection.projection.extras, key),
+      ),
+      authMode:
+        extras.authMode ??
+        extras.authVar ??
+        adapter.fields.find((field) => field.key === 'authMode' || field.key === 'authVar')
+          ?.defaultValue ??
+        'apiKey',
+      liveState: options.liveState ?? 'unknown',
+      ...selection,
+      profile: name,
+      projection,
+      resolved: resolveFavorite(favorite, connection),
+      diff,
+      nativeFiles: writes.map((write) => ({
+        key: write.key,
+        changed: current[write.key] !== write.content,
+        before: favoriteNativePreview(
+          write.format,
+          current[write.key],
+          redactKeys,
+          options.redactCredentialFiles === true && write.key === 'credentials',
+        ),
+        after: favoriteNativePreview(
+          write.format,
+          write.content,
+          redactKeys,
+          options.redactCredentialFiles === true && write.key === 'credentials',
+        ),
+      })),
+    };
+    return {
+      public: item,
+      input,
+      profile,
+      writes,
+      link: {
+        favoriteId: favorite.id,
+        connectionId: connection.id,
+        appliedRevision: favorite.revision,
+        projectionVersion: projection.projectionVersion,
+        baseline: projection.projection,
+      },
+    };
+  }
+
+  overwritePreview(
+    favoriteId: string,
+    request: OverwritePreviewRequest,
+    session: string,
+  ): OverwritePreview {
+    const favorite = this.favorites.get(favoriteId);
+    if (favorite.revision !== request.expectedRevision) {
+      throw failure(ERROR_CODES.favoriteRevisionConflict);
+    }
+    const resolution = resolveOverwriteRemaps({
+      current: favorite,
+      draft: request.draft,
+      refs: this.linkedReferences(favoriteId),
+      remaps: request.remaps,
+    });
+    if (resolution.problems.length) {
+      throw failure(resolution.problems[0]!.code);
+    }
+    const resolved = createFavoriteRequestSchema.parse(resolution.resolved);
+    const synthesized: ModelFavorite = {
+      ...resolved,
+      id: favorite.id,
+      revision: favorite.revision,
+      createdAt: favorite.createdAt,
+      updatedAt: favorite.updatedAt,
+    };
+    const affected = resolution.affected.map((row) => ({
+      ...row,
+      inUse: this.activation.getActive(row.harness)?.name === row.profile,
+    }));
+    const blockers: OverwritePreview['blockers'] = [];
+    // Collection-managed rows remap as metadata only (link + draft); an ACTIVE one,
+    // though, would keep its native file on the removed model because its field update
+    // belongs to the tool-models flow — that conflict blocks the whole order rather than
+    // being skipped, and nothing is written on a partially satisfiable plan.
+    for (const row of affected) {
+      if (row.collectionManaged && row.inUse) {
+        blockers.push({ code: ERROR_CODES.toolModelsConflict });
+      }
+      if (!row.connectionId) {
+        blockers.push({ code: ERROR_CODES.favoriteConnectionInUse });
+      }
+    }
+    const toolModelEntries = this.resolveToolModelRemaps(synthesized, affected, blockers);
+    // The outgoing account's key can still sit in the before-content or in preserved
+    // fields, so scrub every leaving credential alongside each incoming one.
+    const outgoingKeys = this.outgoingCredentials(resolution.affected);
+    const items: Array<{ public: FavoritePlanItem; fingerprint: string }> = [];
+    for (const remap of resolution.remaps) {
+      const row = affected.find(
+        (entry) => entry.harness === remap.harness && entry.profile === remap.profile,
+      );
+      if (!row || row.collectionManaged || !row.connectionId) {
+        continue;
+      }
+      const computed = this.computeItem(
+        synthesized,
+        {
+          harness: remap.harness,
+          connectionId: remap.connectionId,
+          profile: remap.profile,
+          existing: true,
+          mode: row.inUse ? 'activate' : 'save',
+          overwriteDiverged: remap.overwriteDiverged,
+          ignorePreference: remap.ignorePreference,
+          allowAuthOverwrite: remap.allowAuthOverwrite,
+        },
+        {
+          redactKeys: [
+            ...outgoingKeys,
+            this.vault.decrypt(
+              synthesized.connections.find((entry) => entry.id === remap.connectionId)!.providerId,
+            ),
+          ],
+          redactCredentialFiles: true,
+        },
+      );
+      items.push({
+        public: computed.public,
+        fingerprint: this.fingerprintOf(synthesized, computed.public),
+      });
+    }
+    for (const [id, record] of this.overwrites) {
+      if (record.expiresAt < Date.now()) {
+        this.overwrites.delete(id);
+      }
+    }
+    if (this.overwrites.size >= 1000) {
+      throw failure(ERROR_CODES.favoriteLimitReached);
+    }
+    const preview: OverwritePreview = {
+      id: randomUUID(),
+      expiresAt: new Date(Date.now() + 600000).toISOString(),
+      favoriteRevision: favorite.revision,
+      resolvedFavorite: synthesized,
+      affected,
+      items: items.map((item) => item.public),
+      blockers,
+    };
+    this.overwrites.set(preview.id, {
+      id: preview.id,
+      expiresAt: Date.parse(preview.expiresAt),
+      session,
+      user: this.environment.dataDir,
+      favoriteId,
+      expectedRevision: favorite.revision,
+      resolved: synthesized,
+      remaps: resolution.remaps,
+      affected,
+      blockers,
+      toolModelEntries,
+      toolModelsHash: this.toolModelsStateHash(),
+      items,
+    });
+    return preview;
+  }
+
+  prepareOverwriteCommit(params: {
+    approvalId: string;
+    remaps: OverwriteRemap[] | undefined;
+    favoriteId: string;
+    expectedRevision: number | undefined;
+    next: FavoriteInput;
+    session: string;
+  }): {
+    resolved: ModelFavorite;
+    remaps: OverwriteRemap[];
+    toolModelEntries: OverwriteRecord['toolModelEntries'];
+  } {
+    const record = this.overwrites.get(params.approvalId);
+    if (
+      !record ||
+      record.expiresAt < Date.now() ||
+      record.user !== this.environment.dataDir ||
+      record.session !== params.session ||
+      record.favoriteId !== params.favoriteId
+    ) {
+      throw failure(ERROR_CODES.favoritePlanExpired);
+    }
+    if (record.expectedRevision !== params.expectedRevision) {
+      throw failure(ERROR_CODES.favoritePlanStale);
+    }
+    if (!params.remaps) {
+      throw failure(ERROR_CODES.favoritePlanStale);
+    }
+    // A preview shown with an order-level blocker (an unresolvable row, an active
+    // collection configuration) is not confirmable — the echo of a blocked preview is
+    // refused instead of partially applied.
+    if (record.blockers.length) {
+      throw failure(record.blockers[0]!.code);
+    }
+    // One-to-one: re-derive the resolution from the submitted draft and compare it with
+    // what the preview bound. This rejects a remap aimed at a reference that no longer
+    // strands, a stranded reference without a previewed decision, and a draft that
+    // changed since — all as one stale preview, before any write happens. The affected
+    // rows fold in the active state, so a switch elsewhere voids the record too.
+    const resolution = resolveOverwriteRemaps({
+      current: this.favorites.get(params.favoriteId),
+      draft: params.next,
+      refs: this.linkedReferences(params.favoriteId),
+      remaps: params.remaps,
+    });
+    const stale =
+      resolution.problems.length ||
+      canon(
+        resolution.affected.map((row) => ({
+          ...row,
+          inUse: this.activation.getActive(row.harness)?.name === row.profile,
+        })),
+      ) !== canon(record.affected) ||
+      canon(resolution.remaps) !== canon(record.remaps) ||
+      // Both sides normalized to the request shape first: the stored resolved template
+      // carries record metadata the re-derived one does not.
+      canon(createFavoriteRequestSchema.parse(resolution.resolved)) !==
+        canon(createFavoriteRequestSchema.parse(record.resolved));
+    if (stale) {
+      throw failure(ERROR_CODES.favoritePlanStale);
+    }
+    for (const item of record.items) {
+      if (item.public.projection.blockers.length) {
+        throw failure(item.public.projection.blockers[0]!.code);
+      }
+      if (item.fingerprint !== this.fingerprintOf(record.resolved, item.public)) {
+        throw failure(ERROR_CODES.favoritePlanStale);
+      }
+    }
+    if (this.toolModelsStateHash() !== record.toolModelsHash) {
+      throw failure(ERROR_CODES.favoritePlanStale);
+    }
+    return {
+      resolved: record.resolved,
+      remaps: record.remaps,
+      toolModelEntries: record.toolModelEntries,
+    };
+  }
+
+  consumeOverwrite(approvalId: string): void {
+    this.overwrites.delete(approvalId);
+  }
+
+  /**
+   * The scoped tool-models remaps an overwrite confirm would perform. Every draft item
+   * sourcing a removed connection must map to the previewed decision of the profile that
+   * owns it; anything dangling, protocol-incompatible or colliding on the same rendered
+   * model lands in `problems`, which blocks the whole order before any write.
+   */
+  private resolveToolModelRemaps(
+    resolved: ModelFavorite,
+    affected: OverwritePreview['affected'],
+    problems: OverwritePreview['blockers'],
+  ): OverwriteRecord['toolModelEntries'] {
+    const entries: OverwriteRecord['toolModelEntries'] = [];
+    const identities = new Map<string, Set<string>>();
+    for (const draft of this.toolModels.favoriteDraftItems(resolved.id)) {
+      if (resolved.connections.some((connection) => connection.id === draft.connectionId)) {
+        continue;
+      }
+      const row = affected.find(
+        (entry) => entry.harness === draft.harness && entry.profile === draft.profile,
+      );
+      const target = row?.connectionId
+        ? resolved.connections.find((connection) => connection.id === row.connectionId)
+        : undefined;
+      if (!row?.connectionId || !target) {
+        problems.push({ code: ERROR_CODES.toolModelsConflict });
+        continue;
+      }
+      const protocol = pickProtocolForHarness(target, draft.harness);
+      if (!protocol) {
+        problems.push({ code: ERROR_CODES.favoriteProtocolUnsupported });
+        continue;
+      }
+      const identity = `${target.providerId}/${target.endpointKey}/${protocol}/${target.requestModelId}`;
+      const seen = identities.get(draft.harness) ?? new Set<string>();
+      if (seen.has(identity)) {
+        problems.push({ code: ERROR_CODES.toolModelsConflict });
+        continue;
+      }
+      seen.add(identity);
+      identities.set(draft.harness, seen);
+      entries.push({ harness: draft.harness, itemId: draft.itemId, connectionId: target.id });
+    }
+    return entries;
+  }
+
+  private toolModelsStateHash(): string {
+    return hash(this.files.readOptional(this.environment.files.toolModels) ?? null);
+  }
+
+  /** The credentials of the accounts the affected rows are leaving. */
+  private outgoingCredentials(affected: OverwritePreview['affected']): string[] {
+    const keys: string[] = [];
+    const seen = new Set<string>();
+    for (const row of affected) {
+      const providerId = row.from.providerId;
+      if (!providerId || seen.has(providerId)) {
+        continue;
+      }
+      seen.add(providerId);
+      try {
+        keys.push(this.vault.decrypt(providerId));
+      } catch {
+        // An already-removed provider has no key to scrub.
+      }
+    }
+    return keys;
+  }
+
+  /** Linked profiles read without the endpoint-repair write that `list` performs. */
+  private linkedReferences(favoriteId: string): OverwriteReference[] {
+    return HARNESS_IDS.flatMap((harness) =>
+      this.profiles.peek(harness).flatMap((profile) =>
+        profile.modelFavorite?.favoriteId === favoriteId
+          ? [
+              {
+                harness,
+                name: profile.name,
+                link: {
+                  connectionId: profile.modelFavorite.connectionId,
+                  collectionOverrides: profile.modelFavorite.collectionOverrides,
+                },
+              },
+            ]
+          : [],
+      ),
+    );
   }
 
   operation(requestId: string): FavoriteOperation {
@@ -504,7 +891,11 @@ export class ModelFavoriteApplyService implements IModelFavoriteApplyService {
   }
 
   private fingerprint(favoriteId: string, item: FavoritePlanItem): string {
-    const favorite = this.favorites.get(favoriteId);
+    return this.fingerprintOf(this.favorites.get(favoriteId), item);
+  }
+
+  /** Everything a plan item's writes depend on, against the template it will run with. */
+  private fingerprintOf(favorite: ModelFavorite, item: FavoritePlanItem): string {
     const connection = favorite.connections.find((entry) => entry.id === item.connectionId);
     return hash({
       favorite,
@@ -518,6 +909,19 @@ export class ModelFavoriteApplyService implements IModelFavoriteApplyService {
         .map((target) => [target.key, this.files.readOptional(target.path)]),
     });
   }
+}
+
+function canon(value: unknown): string {
+  if (Array.isArray(value)) {
+    return `[${value.map(canon).join(',')}]`;
+  }
+  if (value && typeof value === 'object') {
+    return `{${Object.entries(value as Record<string, unknown>)
+      .toSorted(([a], [b]) => (a < b ? -1 : 1))
+      .map(([key, entry]) => `${JSON.stringify(key)}:${canon(entry)}`)
+      .join(',')}}`;
+  }
+  return JSON.stringify(value) ?? 'null';
 }
 
 function hash(value: unknown): string {
