@@ -63,6 +63,8 @@ export interface IVaultService {
   remove(id: string): void;
   /** Resolves the current plaintext credential. Used by the activation path. */
   decrypt(id: string): string;
+  /** Current values to scrub from native previews, including retained providers. */
+  credentialsForRedaction(): string[];
   /** Profiles referencing this entry; used for the delete guard and rotation sweep. */
   references(id: string): VaultReference[];
 }
@@ -176,6 +178,12 @@ export class VaultService implements IVaultService {
       });
     }
     return plain;
+  }
+
+  credentialsForRedaction(): string[] {
+    return Object.values(this.read().entries)
+      .map((entry) => this.crypto.decrypt(entry.api_key))
+      .filter(Boolean);
   }
 
   references(id: string): VaultReference[] {

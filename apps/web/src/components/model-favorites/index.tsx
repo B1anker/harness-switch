@@ -24,8 +24,9 @@ import { NEW_TEMPLATE_FACTS } from './draft-facts';
 import { FavoriteEditor } from './editor';
 import { FavoriteManagement } from './management';
 import { FavoriteNextStep } from './next-step';
+import { OverwriteDialog } from './overwrite-dialog';
 import { FavoriteRelationships } from './relationships';
-import { favoriteUpdateItems } from './update-items';
+import { favoriteUpdateItems, type PendingRef } from './update-items';
 
 type EditingState =
   | { kind: 'new' }
@@ -62,6 +63,11 @@ export function ModelFavorites({
   const [editing, setEditing] = useState<EditingState | null>(null);
   const [creating, setCreating] = useState(startCreating);
   const [applying, setApplying] = useState<FavoritePlanRequest['items'] | null>(null);
+  /** The per-profile continue flow, for pending sets spanning one harness. */
+  const [resuming, setResuming] = useState<{
+    favorite: FavoriteListItem;
+    pending: PendingRef[];
+  } | null>(null);
   const [capturing, setCapturing] = useState(false);
   const startedEditing = useRef(false);
   useEffect(() => {
@@ -258,6 +264,10 @@ export function ModelFavorites({
                   clear();
                   setApplying(items);
                 }}
+                onResume={(pending) => {
+                  clear();
+                  setResuming({ favorite: selected, pending });
+                }}
               />
               <FavoriteRelationships
                 key={selected.id + '/' + selected.revision}
@@ -339,6 +349,15 @@ export function ModelFavorites({
             setApplying(null);
             setEditing({ kind: 'edit', favorite: selected });
           }}
+        />
+      ) : null}
+      {resuming ? (
+        <OverwriteDialog
+          favorite={resuming.favorite}
+          mode={{ kind: 'resume' }}
+          pending={resuming.pending}
+          onClose={() => setResuming(null)}
+          onDone={() => setResuming(null)}
         />
       ) : null}
     </main>

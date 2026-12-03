@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { type MessageParams } from './errors';
 import { HARNESS_IDS, type HarnessId } from './harnesses';
 
 export const favoriteProtocolSchema = z.enum([
@@ -341,6 +342,19 @@ export const favoriteStoreSchema = z
     (value) =>
       new Set(value.favorites.map((favorite) => favorite.id)).size === value.favorites.length,
   );
+/** One reference's overwrite decision: old-link identity, how it resolved, and the target. */
+export const overwriteRemapSchema = z.object({
+  harness: z.enum(HARNESS_IDS),
+  profile: z.string().trim().min(1).max(120),
+  fromConnectionId: z.uuid(),
+  resolution: z.enum(['auto', 'chosen']),
+  connectionId: z.uuid(),
+  overwriteDiverged: z.boolean().default(false),
+  ignorePreference: z.boolean().default(false),
+  allowAuthOverwrite: z.boolean().optional(),
+});
+export type OverwriteRemap = z.infer<typeof overwriteRemapSchema>;
+
 export const updateFavoriteRequestSchema = z.object({
   name: favoriteFields.shape.name.optional(),
   notes: z.string().max(4096).optional(),
@@ -350,11 +364,57 @@ export const updateFavoriteRequestSchema = z.object({
   defaultConnectionId: favoriteFields.shape.defaultConnectionId,
   toolBindings: favoriteFields.shape.toolBindings,
   expectedRevision: z.number().int().positive().optional(),
+  /**
+   * Overwrite flow only: one decision per still-linked profile whose connection the
+   * draft removes. Every entry must correspond to an affected reference resolved by a
+   * server-side preview record; anything else is rejected as a stale preview.
+   */
+  connectionRemaps: z.array(overwriteRemapSchema).max(200).optional(),
+  overwriteApprovalId: z.uuid().optional(),
 });
 export const favoriteRevisionRequestSchema = z.object({
   expectedRevision: z.number().int().positive().optional(),
 });
 export type UpdateFavoriteRequest = z.infer<typeof updateFavoriteRequestSchema>;
+
+export const overwritePreviewRequestSchema = z.object({
+  expectedRevision: z.number().int().positive(),
+  draft: createFavoriteRequestSchema,
+  remaps: z.array(overwriteRemapSchema).max(200).default([]),
+});
+export type OverwritePreviewRequest = z.infer<typeof overwritePreviewRequestSchema>;
+
+/** One still-linked configuration the draft would strand, as the preview reports it. */
+export type OverwriteAffected = {
+  harness: HarnessId;
+  profile: string;
+  inUse: boolean;
+  collectionManaged: boolean;
+  from: {
+    connectionId: string;
+    providerId: string;
+    endpointKey: string;
+    requestModelId: string;
+  };
+  resolution: 'auto' | 'chosen' | 'none';
+  connectionId?: string;
+};
+
+/**
+ * The read-only overwrite preview plus its server-side approval record binding. The
+ * record (never returned) holds the resolved template and per-item state hashes, so the
+ * confirm can prove nothing changed between what the user saw and what will be written.
+ */
+export type OverwritePreview = {
+  id: string;
+  expiresAt: string;
+  favoriteRevision: number;
+  resolvedFavorite: ModelFavorite;
+  affected: OverwriteAffected[];
+  items: FavoritePlanItem[];
+  /** Order-level problems (collection configs, dangling drafts) that block confirming. */
+  blockers: Array<{ code: string; data?: MessageParams }>;
+};
 const ownedExtraSchema = z.enum([
   'api',
   'providerType',

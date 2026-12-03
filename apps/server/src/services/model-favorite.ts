@@ -19,6 +19,7 @@ import { createDecorator, inject } from '../di';
 import { IAdapterRegistry } from './adapters';
 import { IFavoriteBackupService } from './favorite-backup';
 import { ILiveWriteService } from './live-write';
+import { IModelFavoriteApplyService } from './model-favorite-apply';
 import { IModelFavoriteStore } from './model-favorite-store';
 import { IProfileService } from './profiles';
 import { IToolModelsService } from './tool-models';
@@ -38,7 +39,8 @@ export interface IModelFavoriteService {
   list(): Array<ModelFavorite & { references: FavoriteReference[] }>;
   references(id: string): FavoriteReference[];
   create(input: FavoriteInput): ModelFavorite;
-  update(id: string, input: UpdateFavoriteRequest): ModelFavorite;
+  /** `session` ties the overwrite approval record to the caller; absent elsewhere. */
+  update(id: string, input: UpdateFavoriteRequest, session?: string): ModelFavorite;
   remove(id: string, revision: number | undefined): void;
   capture(input: FavoriteCapture): ModelFavorite;
   sourceFingerprint(harness: HarnessId, name: string): string;
@@ -55,6 +57,7 @@ export const IModelFavoriteService = createDecorator<IModelFavoriteService>('mod
   ILiveWriteService,
   IFavoriteBackupService,
   IToolModelsService,
+  IModelFavoriteApplyService,
 )
 export class ModelFavoriteService implements IModelFavoriteService {
   private readonly sourceSalt = randomUUID();
@@ -67,6 +70,7 @@ export class ModelFavoriteService implements IModelFavoriteService {
     private readonly liveWrite: ILiveWriteService,
     private readonly backups: IFavoriteBackupService,
     private readonly toolModels: IToolModelsService,
+    private readonly apply: IModelFavoriteApplyService,
   ) {}
 
   list() {
@@ -96,11 +100,14 @@ export class ModelFavoriteService implements IModelFavoriteService {
     });
   }
 
-  update(id: string, input: UpdateFavoriteRequest): ModelFavorite {
+  update(id: string, input: UpdateFavoriteRequest, session?: string): ModelFavorite {
     this.store.assertRevision(id, input.expectedRevision);
     const current = this.store.get(id);
     let next = createFavoriteRequestSchema.parse({ ...current, ...input });
     this.validateConnections(next);
+    if (input.overwriteApprovalId || input.connectionRemaps?.length) {
+      return this.updateOverwrite(id, current, next, input, session);
+    }
     // Protocol copies (cpa / cpa · codex) collapse into one connection: absorb the
     // removed copy's protocols onto the survivor, then retarget linked profiles and
     // tool-models drafts. Accumulate across remaps so a later Chat absorb does not
@@ -231,6 +238,69 @@ export class ModelFavoriteService implements IModelFavoriteService {
       action: 'delete',
       name: this.store.get(id).name,
     });
+  }
+
+  /**
+   * The overwrite confirm: the preview record proves the decisions and the live state
+   * match what was shown, then the template, the link retargets and the scoped
+   * tool-models draft retargets commit in one transaction. Field updates to the linked
+   * profiles are NOT part of this — they follow through the normal plan/apply chain,
+   * where each configuration applies atomically with its own receipt.
+   */
+  private updateOverwrite(
+    id: string,
+    current: ModelFavorite,
+    next: FavoriteInput,
+    input: UpdateFavoriteRequest,
+    session: string | undefined,
+  ): ModelFavorite {
+    if (!session || !input.overwriteApprovalId) {
+      throw new HttpError(409, ERROR_CODES.favoritePlanStale, {
+        code: ERROR_CODES.favoritePlanStale,
+      });
+    }
+    const prepared = this.apply.prepareOverwriteCommit({
+      approvalId: input.overwriteApprovalId,
+      remaps: input.connectionRemaps,
+      favoriteId: id,
+      expectedRevision: input.expectedRevision,
+      next,
+      session,
+    });
+    const updated = this.backups.protect(
+      'change',
+      () =>
+        this.liveWrite.transaction(
+          {
+            kind: 'favorite-apply',
+            harness: prepared.remaps[0]?.harness ?? 'claude',
+            profile: current.name,
+            writes: [],
+            metadata: [
+              'favorites',
+              'profiles',
+              ...(prepared.toolModelEntries.length ? (['toolModels'] as const) : []),
+            ],
+          },
+          () => {
+            const saved = this.store.update(id, prepared.resolved, input.expectedRevision);
+            for (const remap of prepared.remaps) {
+              const link = this.profiles.get(remap.harness, remap.profile)?.modelFavorite;
+              if (link) {
+                this.profiles.setFavoriteLink(remap.harness, remap.profile, {
+                  ...link,
+                  connectionId: remap.connectionId,
+                });
+              }
+            }
+            this.toolModels.remapFavoriteConnectionsScoped(id, prepared.toolModelEntries);
+            return saved;
+          },
+        ),
+      { action: 'update', name: current.name },
+    );
+    this.apply.consumeOverwrite(input.overwriteApprovalId);
+    return updated;
   }
 
   sourceFingerprint(harness: HarnessId, name: string): string {

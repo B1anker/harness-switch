@@ -1433,6 +1433,34 @@
         "none": "清空",
         "invert": "反选"
       }
+    },
+    "overwrite": {
+      "title": "覆盖引用的配置",
+      "intro": "以下配置引用了将被移除的渠道。确认后将改用选定的替代渠道并保持关联本模板；差异即为最终写入内容。",
+      "computing": "正在计算差异…",
+      "affectedTitle": "受影响的配置",
+      "configColumn": "配置",
+      "stateColumn": "状态",
+      "replacementColumn": "替换为",
+      "inUse": "正在使用",
+      "idle": "未使用",
+      "autoMapped": "已自动映射（同账号同模型）",
+      "uniqueCandidate": "唯一兼容渠道，已预选",
+      "pickPrompt": "选择替代渠道",
+      "noCandidate": "无兼容渠道",
+      "noCandidateHint": "{{profile}} 没有兼容替代，请回到草稿为它补选渠道。",
+      "templateDiff": "模板变更",
+      "confirm": "确认覆盖",
+      "stale": "预览已过期或状态已变化，请刷新后重试。",
+      "refresh": "刷新预览",
+      "collectionHint": "该配置由工具模型托管，字段更新需走工具模型流程；本轮会阻止整单覆盖。",
+      "blockedTitle": "存在无法解决的阻塞项，覆盖不会写入任何内容。",
+      "retry": "重试该项",
+      "resumeTitle": "继续更新受影响的配置",
+      "resumeIntro": "以下配置尚未更新到当前模板。请先核对差异，再逐项应用。",
+      "resumeButton": "继续更新（{{count}}）",
+      "resumeEmpty": "没有待更新的配置。",
+      "backToDraft": "回到草稿"
     }
   },
   "favorite": {

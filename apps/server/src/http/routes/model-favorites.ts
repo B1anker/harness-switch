@@ -9,6 +9,7 @@ import {
   favoriteRevisionRequestSchema,
   HARNESS_IDS,
   harnessIdSchema,
+  overwritePreviewRequestSchema,
   updateFavoriteRequestSchema,
 } from '@seaveyon/harness-switch-shared';
 import { Hono } from 'hono';
@@ -32,6 +33,7 @@ export function createModelFavoriteRoutes(services: InstantiationService): Hono 
   const adapters = services.get(IAdapterRegistry);
   const profiles = services.get(IProfileService);
   const backups = services.get(IFavoriteBackupService);
+  const environment = services.get(IEnvironmentService);
   app.get('/backups', (c) => c.json({ code: FAVORITE_CODES.result, data: backups.list() }));
   app.post('/backups', (c) => c.json({ code: FAVORITE_CODES.result, data: backups.create() }, 201));
   app.get('/backups/:backupId/preview', (c) =>
@@ -100,7 +102,21 @@ export function createModelFavoriteRoutes(services: InstantiationService): Hono 
   app.patch('/:id', async (c) =>
     c.json({
       code: FAVORITE_CODES.result,
-      data: favorites.update(param(c, 'id'), await readJsonBody(c, updateFavoriteRequestSchema)),
+      data: favorites.update(
+        param(c, 'id'),
+        await readJsonBody(c, updateFavoriteRequestSchema),
+        getCookie(c, environment.cookieName),
+      ),
+    }),
+  );
+  app.post('/:id/overwrite-preview', async (c) =>
+    c.json({
+      code: FAVORITE_CODES.result,
+      data: apply.overwritePreview(
+        param(c, 'id'),
+        await readJsonBody(c, overwritePreviewRequestSchema),
+        getCookie(c, environment.cookieName)!,
+      ),
     }),
   );
   app.delete('/:id', async (c) => {

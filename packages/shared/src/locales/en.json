@@ -1433,6 +1433,34 @@
         "none": "Clear",
         "invert": "Invert"
       }
+    },
+    "overwrite": {
+      "title": "Overwrite linked configurations",
+      "intro": "The configurations below reference channels this save removes. Confirming switches them to the selected replacement and keeps them linked to this template; the shown diffs are exactly what will be written.",
+      "computing": "Computing differences…",
+      "affectedTitle": "Affected configurations",
+      "configColumn": "Configuration",
+      "stateColumn": "State",
+      "replacementColumn": "Replacement",
+      "inUse": "in use",
+      "idle": "not active",
+      "autoMapped": "auto-mapped (same account and model)",
+      "uniqueCandidate": "only compatible option, preselected",
+      "pickPrompt": "Choose a replacement",
+      "noCandidate": "No compatible channel",
+      "noCandidateHint": "{{profile}} has no compatible replacement. Go back to the draft and pick a channel for it.",
+      "templateDiff": "Template changes",
+      "confirm": "Confirm overwrite",
+      "stale": "The preview is stale or the state has changed. Refresh and try again.",
+      "refresh": "Refresh preview",
+      "collectionHint": "This configuration is managed by the tool-models flow; its field updates belong there, and for now it blocks the whole overwrite.",
+      "blockedTitle": "There are unresolved blockers. Nothing will be written.",
+      "retry": "Retry this item",
+      "resumeTitle": "Continue updating affected configurations",
+      "resumeIntro": "The configurations below are not on the current template yet. Review the diffs, then apply them one by one.",
+      "resumeButton": "Continue ({{count}})",
+      "resumeEmpty": "Nothing left to update.",
+      "backToDraft": "Back to draft"
     }
   },
   "favorite": {

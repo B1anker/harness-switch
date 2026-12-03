@@ -4,18 +4,21 @@ import { useTranslation } from '@/lib/i18n';
 import { useAppStore } from '@/stores/app-store';
 import type { FavoriteListItem } from '@/stores/slices/model-favorites';
 import { IgnoreUpdates } from './ignore-updates';
-import { favoriteUpdateItems } from './update-items';
+import { favoritePendingRefs, favoriteUpdateItems, type PendingRef } from './update-items';
 
 export function FavoriteNextStep({
   favorite,
   onConfigure,
   onConnect,
   onApply,
+  onResume,
 }: {
   favorite: FavoriteListItem;
   onConfigure(): void;
   onConnect(): void;
   onApply(items: FavoritePlanRequest['items']): void;
+  /** The per-profile continue flow, for pending sets the per-harness dialog cannot express. */
+  onResume?(pending: PendingRef[]): void;
 }) {
   const { t } = useTranslation();
   const harnesses = useAppStore((state) => state.harnesses);
@@ -71,13 +74,27 @@ export function FavoriteNextStep({
         </Button>
       ) : null}
       {updates.length ? (
-        <Button
-          variant="outline"
-          className="h-auto max-w-full whitespace-normal py-2"
-          onClick={() => onApply(updates)}
-        >
-          {t('favorites.onboarding.reviewUpdates', { count: updates.length })}
-        </Button>
+        updates.length < favoritePendingRefs(favorite, harnesses).length && onResume ? (
+          // Pending references the per-harness apply dialog would silently drop go to
+          // the per-profile continue flow instead.
+          <Button
+            variant="outline"
+            className="h-auto max-w-full whitespace-normal py-2"
+            onClick={() => onResume(favoritePendingRefs(favorite, harnesses))}
+          >
+            {t('favorites.overwrite.resumeButton', {
+              count: favoritePendingRefs(favorite, harnesses).length,
+            })}
+          </Button>
+        ) : (
+          <Button
+            variant="outline"
+            className="h-auto max-w-full whitespace-normal py-2"
+            onClick={() => onApply(updates)}
+          >
+            {t('favorites.onboarding.reviewUpdates', { count: updates.length })}
+          </Button>
+        )
       ) : null}
       {updateCount ? <IgnoreUpdates favorite={favorite} /> : null}
     </div>

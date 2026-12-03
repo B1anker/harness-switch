@@ -1,5 +1,6 @@
 import {
   createFavoriteRequestSchema,
+  ERROR_CODES,
   type FavoriteInput,
   type ModelFacts,
   type ModelFavorite,
@@ -10,12 +11,14 @@ import { ProviderVaultDialog } from '@/components/provider-vault-dialog';
 import { Button } from '@/components/ui/button';
 import { Dialog, DialogContent } from '@/components/ui/dialog';
 import { TabPanel } from '@/components/ui/tabs';
+import { ApiError } from '@/lib/api';
 import { isCrossFieldIssue, locateFavoriteIssues } from '@/lib/favorite-validation';
 import { useTranslation } from '@/lib/i18n';
 import { errorLine, lineText } from '@/lib/messages';
 import { useAppStore } from '@/stores/app-store';
 import type { FavoriteListItem } from '@/stores/slices/model-favorites';
 import { DiscardDraftDialog } from '../discard-draft-dialog';
+import { OverwriteDialog } from '../overwrite-dialog';
 import { FavoriteCapabilities } from './capabilities';
 import { FavoriteConnections } from './connections';
 import { EditorHeader } from './header';
@@ -91,6 +94,11 @@ export function FavoriteEditor({
   const [busy, setBusy] = useState(false);
   const [submitted, setSubmitted] = useState(false);
   const [discardOpen, setDiscardOpen] = useState(false);
+  /**
+   * The frozen payload whose save hit the still-referenced conflict. The overwrite
+   * dialog previews exactly this payload; the live draft keeps editing underneath.
+   */
+  const [conflict, setConflict] = useState<FavoriteInput | null>(null);
   const requestClose = () => {
     if (busy || vaultTarget !== undefined) {
       return;
@@ -206,7 +214,17 @@ export function FavoriteEditor({
       onClose();
       void probeSaved(saved);
     } catch (cause) {
-      setError(lineText(t, errorLine(cause)));
+      if (
+        favorite &&
+        cause instanceof ApiError &&
+        cause.code === ERROR_CODES.favoriteConnectionInUse
+      ) {
+        // The save refused without writing; offer the overwrite preview on top of the
+        // kept draft instead of dead-ending in an error line.
+        setConflict(result.data);
+      } else {
+        setError(lineText(t, errorLine(cause)));
+      }
     } finally {
       setBusy(false);
     }
@@ -298,6 +316,17 @@ export function FavoriteEditor({
           }
         }}
       />
+      {conflict && favorite ? (
+        <OverwriteDialog
+          favorite={favorite}
+          mode={{ kind: 'conflict', draft: conflict }}
+          onClose={() => setConflict(null)}
+          onDone={() => {
+            setConflict(null);
+            onClose();
+          }}
+        />
+      ) : null}
       <DiscardDraftDialog open={discardOpen} onOpenChange={setDiscardOpen} onDiscard={onClose} />
     </>
   );
