@@ -11,6 +11,38 @@ beforeEach(() => {
 });
 afterEach(() => sandbox.dispose());
 
+test('a default sandbox ignores inherited native config locations and restores their values', () => {
+  const inherited = {
+    CODEX_HOME: sandbox.root('codex'),
+    KIMI_CODE_HOME: sandbox.root('kimi'),
+    PI_CODING_AGENT_DIR: sandbox.root('pi'),
+    DSH_HOME: sandbox.root('dsh'),
+    DSH_PROFILE: 'custom',
+  };
+  for (const [name, value] of Object.entries(inherited)) {
+    sandbox.setEnv(name, value);
+  }
+
+  const isolated = createSandbox('hsw-isolated');
+  try {
+    const environment = new EnvironmentService();
+    expect(environment.harnessHomes).toEqual({
+      claude: isolated.home('.claude'),
+      codex: isolated.home('.codex'),
+      kimiCode: isolated.home('.kimi-code'),
+      piAgent: isolated.home('.pi', 'agent'),
+      dsh: isolated.home('.dsh'),
+    });
+    expect(environment.dshProfile).toBe('desktop');
+  } finally {
+    isolated.dispose();
+  }
+
+  for (const [name, value] of Object.entries(inherited)) {
+    expect(process.env[name]).toBe(value);
+  }
+});
+
 describe('dsh profile', () => {
   test('is the desktop profile unless DSH_PROFILE names another', () => {
     expect(new EnvironmentService().dshProfile).toBe('desktop');
