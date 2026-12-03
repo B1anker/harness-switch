@@ -55,9 +55,25 @@ jobs:
       # commit analyzer and the notes generator, so it cannot write anywhere.
       # A computation error must fail the run — "no relevant changes" is the only
       # sanctioned way to end with release=false.
+      # A checkout can legitimately be behind origin/main when merges land back to
+      # back: this run's job fetched before the next merge, and that newer run
+      # publishes everything this one would have. That case is an explicit, green
+      # skip. Anything else off (diverged history, git errors) still fails.
       - name: Compute next version
         id: next
         run: |
+          git fetch origin main
+          head_sha=$(git rev-parse HEAD)
+          main_sha=$(git rev-parse origin/main)
+          if [ "$head_sha" != "$main_sha" ]; then
+            if git merge-base --is-ancestor HEAD origin/main; then
+              echo "::warning::commit ${head_sha} has been superseded by ${main_sha} on main; this run releases nothing and the newer commit's run carries these changes"
+              echo "release=false" >> "$GITHUB_OUTPUT"
+              exit 0
+            fi
+            echo "::error::HEAD ${head_sha} is not origin/main (${main_sha}) and not one of its ancestors; refusing to release from a diverged checkout"
+            exit 1
+          fi
           status=0
           output=$(bunx semantic-release --dry-run --no-ci 2>&1) || status=$?
           echo "$output"
@@ -72,7 +88,7 @@ jobs:
           elif printf '%s\n' "$output" | grep -q "There are no relevant changes"; then
             echo "release=false" >> "$GITHUB_OUTPUT"
           else
-            echo "::error::semantic-release produced neither a version nor an explicit no-release decision, so this cannot be treated as a safe skip. If the log shows \"is behind the remote one\", main moved during this run and the newer commit's run will carry these changes."
+            echo "::error::semantic-release produced neither a version nor an explicit no-release decision, so this cannot be treated as a safe skip."
             exit 1
           fi
 
