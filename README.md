@@ -252,7 +252,7 @@ The service defaults to loopback only. Do **not** expose the management port dir
 
 API keys are encrypted with AES-256-GCM in `~/.harness-switch/profiles.json`; the local encryption key lives in `~/.harness-switch/aes-256-gcm.key`. Those files, the generated password, and `env.sh` are stored with permissions set to `0600` on POSIX systems. When writing a harness's own configuration file, existing permissions are preserved and newly created files start at `0600`.
 
-Web sessions live in `~/.harness-switch/sessions.json` (also `0600`) so restarting the service does not log you out. Only a SHA-256 digest of each session token is stored, so the file cannot be replayed as a cookie, and the table is tied to a fingerprint of the password that issued it: replacing `web_password` invalidates every existing session.
+Web sessions live in `~/.harness-switch/sessions.json` (also `0600`) so restarting the service does not log you out. A session expires after an idle window — `HSW_SESSION_TTL_HOURS`, 48 hours by default — of no signed-in requests; each authenticated request extends it again. Only a SHA-256 digest of each session token is stored, so the file cannot be replayed as a cookie, and the table is tied to a fingerprint of the password that issued it: replacing `web_password` invalidates every existing session.
 
 Two places deliberately expose a key to an authenticated session: the raw config preview and the generated files themselves must contain the credential to be useful. Profile listings never echo it.
 
@@ -269,7 +269,7 @@ This protects against accidental plaintext disclosure in profile storage, but do
 | `HSW_HOME_DIR` | `$HOME` | Service owner's home override, mainly for tests and containers. |
 | `HSW_USERS` | auto-discovered | Comma-separated allowlist such as `root,alice`. The service owner is always manageable. |
 | `HSW_UPDATE_CHECK` | `1` | Set to `0` to skip npm registry update checks. The local development command sets this automatically. |
-| `HSW_SESSION_TTL_HOURS` | `24` | How long a Web login stays valid. Sessions survive a service restart. |
+| `HSW_SESSION_TTL_HOURS` | `48` | Idle window for a Web login: a session expires after this many hours without a signed-in request, and any signed-in request extends it again. Sessions survive a service restart. |
 | `HSW_BACKUP_RETAIN` | `10` | Number of snapshots to keep. |
 | `HSW_JOURNAL_RETAIN` | `50` | Number of operation receipts to keep. |
 | `HSW_PUBLIC_DIR` | auto | Optional override for the built frontend directory. |

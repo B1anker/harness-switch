@@ -6,6 +6,11 @@ import { IEnvironmentService } from './environment';
 import { IFileService } from './files';
 import { ILogService } from './log';
 
+/**
+ * `expires` is always last-issue-or-renew time plus the idle window, so the time since a
+ * session was last used is the window minus what is left of it — no separate renewal
+ * stamp, and stores written by the old absolute-expiry build load unchanged.
+ */
 type Session = {
   expires: number;
   username: string;
@@ -37,6 +42,13 @@ export interface IAuthService {
   login(password: string): string | null;
   logout(token: string | undefined): void;
   isAuthenticated(token: string | undefined): boolean;
+  /**
+   * Sliding expiry: once at least 1% of the idle window has passed since the session was
+   * last issued or renewed, pushes its expiry out to now + window, persists, and returns
+   * the fresh Max-Age in seconds for the Set-Cookie. Returns 0 otherwise — the common
+   * per-request case, so steady traffic does not rewrite the store on every call.
+   */
+  touch(token: string | undefined): number;
   userForToken(token: string | undefined): string | undefined;
   selectUser(token: string | undefined, username: string): void;
   /**
@@ -45,10 +57,11 @@ export interface IAuthService {
    */
   lockout(): LockoutState | undefined;
   /**
-   * Replaces the stored password and invalidates every session but the caller's.
-   * Returns false when `currentPassword` does not match.
+   * Replaces the stored password and invalidates every session but the caller's, which
+   * keeps its original expiry. Returns that session's remaining seconds, for the cookie
+   * re-issue to align with, or 0 when `currentPassword` does not match.
    */
-  changePassword(currentPassword: string, newPassword: string, token: string | undefined): boolean;
+  changePassword(currentPassword: string, newPassword: string, token: string | undefined): number;
 }
 
 /** The shortest password the manager will accept on rotation. Shared with the web form. */
@@ -66,6 +79,13 @@ export const MIN_PASSWORD_LENGTH = LIMITS.minPassword;
  */
 const MAX_FAILED_ATTEMPTS = 5;
 const LOCKOUT_MS = 60_000;
+
+/**
+ * Share of the idle window after which an authenticated request renews it: often enough
+ * that a session in daytime use never drifts toward its edge, rare enough that the store
+ * is not rewritten per request. At 48 hours this is one write roughly every 29 minutes.
+ */
+const RENEW_FRACTION = 0.01;
 
 export const IAuthService = createDecorator<IAuthService>('authService');
 
@@ -129,9 +149,9 @@ export class AuthService implements IAuthService {
     return this.issue();
   }
 
-  changePassword(currentPassword: string, newPassword: string, token: string | undefined): boolean {
+  changePassword(currentPassword: string, newPassword: string, token: string | undefined): number {
     if (!this.crypto.timingSafeEqual(currentPassword, this.ensurePassword())) {
-      return false;
+      return 0;
     }
     const survivor = token ? this.load().get(digest('session', token)) : undefined;
     this.files.writeSecure(this.environment.managerFiles.password, `${newPassword}\n`);
@@ -146,7 +166,26 @@ export class AuthService implements IAuthService {
     }
     this.sessions = sessions;
     this.persist();
-    return true;
+    return Math.max(0, (survivor?.expires ?? 0) - Date.now()) / 1000;
+  }
+
+  touch(token: string | undefined): number {
+    if (!token) {
+      return 0;
+    }
+    const session = this.load().get(digest('session', token));
+    if (!session) {
+      return 0;
+    }
+    // A session from the old absolute-expiry build carries a 24h stamp against the
+    // larger window, so its first request lands far past the fraction and migrates it.
+    const ttl = this.environment.sessionTtlMs;
+    if (ttl - (session.expires - Date.now()) < ttl * RENEW_FRACTION) {
+      return 0;
+    }
+    session.expires = Date.now() + ttl;
+    this.persist();
+    return ttl / 1000;
   }
 
   private issue(): string {

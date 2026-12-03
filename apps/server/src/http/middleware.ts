@@ -7,6 +7,7 @@ import { IAuthService } from '../services/auth';
 import { IEnvironmentService } from '../services/environment';
 import { IFavoriteBackupService } from '../services/favorite-backup';
 import { IUserService } from '../services/users';
+import { setSessionCookie } from './session-cookie';
 
 export function createOriginGuard(): MiddlewareHandler {
   return async (c, next) => {
@@ -36,6 +37,13 @@ export function createAuthGuard(services: InstantiationService): MiddlewareHandl
       throw new HttpError(401, 'authentication required', {
         code: ERROR_CODES.authenticationRequired,
       });
+    }
+    // The one renewal point: every guarded request passes through here, so use is what
+    // keeps a session alive. The re-issued cookie carries the extended server-side
+    // expiry to the browser; the persisted extension already survives a restart.
+    const renewedMaxAge = auth.touch(token);
+    if (renewedMaxAge > 0 && token) {
+      setSessionCookie(c, environment, token, renewedMaxAge);
     }
     const username = auth.userForToken(token) ?? environment.defaultUser.username;
     const user = users.require(username);

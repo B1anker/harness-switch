@@ -251,7 +251,7 @@ JSON 错误会尽可能保留 HTTP 状态码和稳定的服务端错误码。每
 
 API Key 以 AES-256-GCM 加密保存在 `~/.harness-switch/profiles.json` 中；本机加密密钥位于 `~/.harness-switch/aes-256-gcm.key`。在 POSIX 系统上，这些文件、生成的密码以及 `env.sh` 的权限均为 `0600`。写入 Harness 自身的配置文件时会保留其原有权限，新建文件则以 `0600` 起始。
 
-Web 会话保存在 `~/.harness-switch/sessions.json`（同样是 `0600`），因此重启服务不会让你退出登录。文件中只保存每个会话 token 的 SHA-256 摘要，所以它无法被当作 cookie 重放；同时整张会话表绑定了签发它的那个密码的指纹：替换 `web_password` 会使所有既有会话失效。
+Web 会话保存在 `~/.harness-switch/sessions.json`（同样是 `0600`），因此重启服务不会让你退出登录。会话按空闲窗口过期（`HSW_SESSION_TTL_HOURS`，默认 48 小时）：连续 48 小时没有已登录的请求才失效，期间任何已登录请求都会把有效期再次延长。文件中只保存每个会话 token 的 SHA-256 摘要，所以它无法被当作 cookie 重放；同时整张会话表绑定了签发它的那个密码的指纹：替换 `web_password` 会使所有既有会话失效。
 
 有两处会有意地向已认证的会话暴露密钥：原始配置预览，以及生成的文件本身 —— 它们必须包含凭据才有意义。配置列表则从不回显密钥。
 
@@ -268,7 +268,7 @@ Web 会话保存在 `~/.harness-switch/sessions.json`（同样是 `0600`），�
 | `HSW_HOME_DIR` | `$HOME` | 启动服务用户的 Home 覆盖值，主要用于测试和容器部署。 |
 | `HSW_USERS` | 自动发现 | 逗号分隔的本地用户名允许名单，例如 `root,alice`。启动服务的用户始终可管理。 |
 | `HSW_UPDATE_CHECK` | `1` | 设为 `0` 可跳过 npm registry 更新检测；本地开发命令会自动设置。 |
-| `HSW_SESSION_TTL_HOURS` | `24` | Web 登录的有效时长（小时）。会话可以跨服务重启保留。 |
+| `HSW_SESSION_TTL_HOURS` | `48` | Web 登录的空闲窗口（小时）：连续这么久没有已登录请求才会过期，期间任何已登录请求都会续期。会话可以跨服务重启保留。 |
 | `HSW_BACKUP_RETAIN` | `10` | 保留的快照数量。 |
 | `HSW_JOURNAL_RETAIN` | `50` | 保留的操作收据数量。 |
 | `HSW_PUBLIC_DIR` | 自动 | 可选，覆盖前端构建产物目录。 |
