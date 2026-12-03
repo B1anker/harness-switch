@@ -399,7 +399,7 @@ bun run pack:check
 
 ## 发布
 
-推送到 `main` 会触发 [semantic-release](https://semantic-release.gitbook.io/)。它会读取 conventional commits，提升 `@seaveyon/harness-switch` 的版本号，打上 `v*` 标签，并通过 Trusted Publishing 发布到 npm。
+推送到 `main` 会触发 [semantic-release](https://semantic-release.gitbook.io/)。它会读取 conventional commits 并据此计算下一个版本号；版本提升只发生在构建工作区里，不会产生提交。tarball 先通过 Trusted Publishing 发布到 npm，**然后**才创建 `v*` 标签和 GitHub Release，因此发布失败不会留下没有对应 npm 版本的标签。标签和 Release 建在工作流检出的那个提交上——发布说明放在 GitHub Release 上，`CHANGELOG.md` 不再更新。如果版本已在 registry 上，只有当 npm 的 provenance 显示它来自同一个提交时才会复用；否则运行会直接失败，而不是给旧包打上指向新代码的标签。已经带有版本标签的提交重跑时进入续跑：版本和说明从本地标签重新推导，npm 来源重新校验，缺失的标签或 Release 会被补齐——即使 main 已经前进。被更新的 main 提交取代的运行会自己跳过，由更新的运行发布这些改动。来源校验防的是打错标签，不是恶意发布者——npm 的 attestation 在这里没有做密码学验证。
 
 | 提交类型 | 版本变化 |
 |---|---|

@@ -10,16 +10,20 @@ concurrency:
   group: npm-release
   cancel-in-progress: false
 
+# contents: write covers the tag ref and the GitHub release created below;
+# id-token: write is what npm trusted publishing signs the tarball with.
 permissions:
   contents: write
   id-token: write
-  issues: write
-  pull-requests: write
 
 jobs:
   publish:
     runs-on: ubuntu-latest
     steps:
+      # persist-credentials stays on: the semantic-release dry-runs below end with
+      # a `git push --dry-run` probe against origin and need the checkout's
+      # credential. Nothing in this workflow pushes to main; rulesets keep that
+      # impossible even if a future step tried.
       - uses: actions/checkout@v4
         with:
           fetch-depth: 0
@@ -43,42 +47,90 @@ jobs:
       - run: bun run test
       - run: bun run build
 
-      # npm is published *before* semantic-release creates the tag and the GitHub
-      # release. If the registry publish fails, nothing was tagged yet and the
-      # next run can simply retry; if it succeeds but a later step fails, the
-      # publish step skips the already-published version, so the run stays
-      # idempotent instead of forking the npm version from the git tag.
+      # npm is published *before* the tag and the GitHub release. If the registry
+      # publish fails, nothing was tagged yet and the next run can simply retry; if
+      # a later step fails, the next run resumes from the version tag on HEAD: the
+      # version and notes are re-derived locally, npm is only re-verified, and the
+      # missing tag/Release is repaired — safe even when main has moved on, which
+      # is why the resume check comes before the superseded skip.
+      # scripts/compute-release.ts owns the whole run-mode decision and prints
+      # exactly the version on stdout: a version tag pointing at HEAD is a resume
+      # run; behind origin/main without a tag is the back-to-back-merge green skip
+      # (the newer commit's run carries those changes); diverged history or git
+      # errors fail. No log text is ever parsed.
       - name: Compute next version
         id: next
         run: |
-          output=$(bunx semantic-release --dry-run --no-ci 2>&1 || true)
-          echo "$output"
-          version=$(printf '%s\n' "$output" | grep -oE 'The next release version is [0-9]+\.[0-9]+\.[0-9]+' | grep -oE '[0-9]+\.[0-9]+\.[0-9]+' | head -1)
+          git fetch origin main
+          status=0
+          notes=$(mktemp)
+          version=$(bun scripts/compute-release.ts "$notes") || status=$?
+          if [ "$status" -ne 0 ]; then
+            echo "::error::computing the next release failed (exit $status); see the log above"
+            exit 1
+          fi
           if [ -n "$version" ]; then
             echo "release=true" >> "$GITHUB_OUTPUT"
             echo "version=$version" >> "$GITHUB_OUTPUT"
+            echo "notes=$notes" >> "$GITHUB_OUTPUT"
           else
             echo "release=false" >> "$GITHUB_OUTPUT"
           fi
-        env:
-          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
 
+      # A resume run never publishes: the tarball must already be on npm, and its
+      # provenance has to come from exactly this commit before anything else runs.
       - name: Publish tarball before tagging
         if: steps.next.outputs.release == 'true'
         working-directory: apps/server
         run: |
-          bun ../../scripts/bump-version.ts "${{ steps.next.outputs.version }}"
-          bun ../../scripts/npm-pack.ts
-          if npm view "@seaveyon/harness-switch@${{ steps.next.outputs.version }}" version >/dev/null 2>&1; then
-            echo "version ${{ steps.next.outputs.version }} already published; skipping"
+          if [ "${RESUME}" = "true" ]; then
+            echo "resume run for ${{ steps.next.outputs.version }}; verifying the npm source instead of publishing"
+            bun ../../scripts/npm-source-guard.ts "${{ steps.next.outputs.version }}" "$GITHUB_SHA"
           else
-            npm publish ./*.tgz --access public
+            bun ../../scripts/bump-version.ts "${{ steps.next.outputs.version }}"
+            bun ../../scripts/npm-pack.ts
+            if npm view "@seaveyon/harness-switch@${{ steps.next.outputs.version }}" version >/dev/null 2>&1; then
+              echo "version ${{ steps.next.outputs.version }} already on npm; checking the provenance commit before reusing it"
+              bun ../../scripts/npm-source-guard.ts "${{ steps.next.outputs.version }}" "$GITHUB_SHA"
+            else
+              npm publish ./*.tgz --access public
+            fi
           fi
         env:
           NPM_CONFIG_PROVENANCE: true
+          RESUME: ${{ steps.next.outputs.resume }}
 
-      - name: Create tag, changelog and GitHub release
+      # The tag is created pinned to this run's checked-out commit, so the release
+      # always describes the tarball that was published even if main moved on while
+      # the job ran. Version and notes come from the compute step, so they cannot
+      # drift from the tarball. Both writes are idempotent: an existing tag is only
+      # accepted when it already points at this commit, and an existing release is
+      # kept.
+      - name: Tag the release commit and create the GitHub release
         if: steps.next.outputs.release == 'true'
-        run: bunx semantic-release
         env:
-          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          RELEASE_VERSION: ${{ steps.next.outputs.version }}
+          RELEASE_NOTES: ${{ steps.next.outputs.notes }}
+        run: |
+          tag="v${RELEASE_VERSION}"
+          if [ ! -f "$RELEASE_NOTES" ]; then
+            echo "::error::release notes file ${RELEASE_NOTES} from the compute step is missing"
+            exit 1
+          fi
+          remote_shas=$(git ls-remote --tags origin "refs/tags/${tag}" "refs/tags/${tag}^{}" | cut -f1)
+          if [ -n "$remote_shas" ]; then
+            if ! printf '%s\n' "$remote_shas" | grep -qx "$GITHUB_SHA"; then
+              echo "::error::tag ${tag} already exists on origin at $(printf '%s\n' "$remote_shas" | head -1), not at this commit (${GITHUB_SHA}); refusing to reuse it"
+              exit 1
+            fi
+            echo "tag ${tag} already exists at this commit; keeping it"
+          else
+            gh api --method POST "repos/${GITHUB_REPOSITORY}/git/refs" -f "ref=refs/tags/${tag}" -f "sha=${GITHUB_SHA}" >/dev/null
+            echo "created tag ${tag} at ${GITHUB_SHA}"
+          fi
+          if gh release view "${tag}" --repo "${GITHUB_REPOSITORY}" >/dev/null 2>&1; then
+            echo "release ${tag} already exists; keeping it"
+          else
+            gh release create "${tag}" --repo "${GITHUB_REPOSITORY}" --verify-tag --title "${tag}" --notes-file "$RELEASE_NOTES"
+          fi
