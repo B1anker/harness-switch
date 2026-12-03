@@ -52,9 +52,10 @@ jobs:
       # a later step fails, the next run finds the version already on npm, checks
       # its provenance commit, and only re-does the tag and the release.
       # semantic-release is analytical here: the trimmed .releaserc keeps only the
-      # commit analyzer and the notes generator, so it cannot write anywhere.
-      # A computation error must fail the run — "no relevant changes" is the only
-      # sanctioned way to end with release=false.
+      # commit analyzer and the notes generator, so it cannot write anywhere, and
+      # scripts/compute-release.ts turns its result into a version on stdout —
+      # no release-note text is ever parsed from a log. A computation error fails
+      # the run; "nothing to release" is the only sanctioned green skip.
       # A checkout can legitimately be behind origin/main when merges land back to
       # back: this run's job fetched before the next merge, and that newer run
       # publishes everything this one would have. That case is an explicit, green
@@ -75,21 +76,21 @@ jobs:
             exit 1
           fi
           status=0
-          output=$(bunx semantic-release --dry-run --no-ci 2>&1) || status=$?
-          echo "$output"
+          # The script prints exactly the version on stdout when there is
+          # something to release (notes go to the temp file), exactly nothing
+          # when there is not, and exits non-zero when the computation fails.
+          notes=$(mktemp)
+          version=$(bun scripts/compute-release.ts "$notes") || status=$?
           if [ "$status" -ne 0 ]; then
-            echo "::error::semantic-release failed to compute the next version (exit $status)"
+            echo "::error::computing the next release failed (exit $status); see the log above"
             exit 1
           fi
-          version=$(printf '%s\n' "$output" | grep -oE 'The next release version is [0-9]+\.[0-9]+\.[0-9]+' | grep -oE '[0-9]+\.[0-9]+\.[0-9]+' | head -1)
           if [ -n "$version" ]; then
             echo "release=true" >> "$GITHUB_OUTPUT"
             echo "version=$version" >> "$GITHUB_OUTPUT"
-          elif printf '%s\n' "$output" | grep -q "There are no relevant changes"; then
-            echo "release=false" >> "$GITHUB_OUTPUT"
+            echo "notes=$notes" >> "$GITHUB_OUTPUT"
           else
-            echo "::error::semantic-release produced neither a version nor an explicit no-release decision, so this cannot be treated as a safe skip."
-            exit 1
+            echo "release=false" >> "$GITHUB_OUTPUT"
           fi
 
       - name: Publish tarball before tagging
@@ -109,17 +110,22 @@ jobs:
 
       # The tag is created pinned to this run's checked-out commit, so the release
       # always describes the tarball that was published even if main moved on while
-      # the job ran. Both writes are idempotent: an existing tag is only accepted
-      # when it already points at this commit, and an existing release is kept.
+      # the job ran. Version and notes come from the compute step, so they cannot
+      # drift from the tarball. Both writes are idempotent: an existing tag is only
+      # accepted when it already points at this commit, and an existing release is
+      # kept.
       - name: Tag the release commit and create the GitHub release
         if: steps.next.outputs.release == 'true'
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           RELEASE_VERSION: ${{ steps.next.outputs.version }}
+          RELEASE_NOTES: ${{ steps.next.outputs.notes }}
         run: |
           tag="v${RELEASE_VERSION}"
-          notes=$(mktemp)
-          bun scripts/release-notes.ts "${RELEASE_VERSION}" "$notes"
+          if [ ! -f "$RELEASE_NOTES" ]; then
+            echo "::error::release notes file ${RELEASE_NOTES} from the compute step is missing"
+            exit 1
+          fi
           remote_shas=$(git ls-remote --tags origin "refs/tags/${tag}" "refs/tags/${tag}^{}" | cut -f1)
           if [ -n "$remote_shas" ]; then
             if ! printf '%s\n' "$remote_shas" | grep -qx "$GITHUB_SHA"; then
@@ -134,5 +140,5 @@ jobs:
           if gh release view "${tag}" --repo "${GITHUB_REPOSITORY}" >/dev/null 2>&1; then
             echo "release ${tag} already exists; keeping it"
           else
-            gh release create "${tag}" --repo "${GITHUB_REPOSITORY}" --verify-tag --title "${tag}" --notes-file "$notes"
+            gh release create "${tag}" --repo "${GITHUB_REPOSITORY}" --verify-tag --title "${tag}" --notes-file "$RELEASE_NOTES"
           fi
