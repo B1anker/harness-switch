@@ -56,6 +56,8 @@ export class PiAdapter extends BaseAdapter implements HarnessAdapter {
   readonly envNote = 'API key 直接写入 models.json，无需环境变量；运行时仍可用 --model 覆盖。';
   readonly envNoteCode = 'harness.field.pi.envNote';
   readonly officialNeedsCurrent = true;
+  /** `/login` keeps its credentials in auth.json; losing it is losing the login. */
+  readonly officialCredentialKey = AUTH;
   protected readonly requires = ['model', 'apiKey'] as const;
 
   official(current: CurrentFiles): OfficialCapability {
@@ -129,6 +131,7 @@ export class PiAdapter extends BaseAdapter implements HarnessAdapter {
         label: 'models.json',
         path: join(this.environment.harnessHomes.piAgent, 'models.json'),
         format: 'json',
+        optional: true,
       },
       {
         key: SETTINGS,
@@ -142,6 +145,7 @@ export class PiAdapter extends BaseAdapter implements HarnessAdapter {
         labelCode: 'harness.field.pi.target.auth',
         path: join(this.environment.harnessHomes.piAgent, 'auth.json'),
         format: 'json',
+        optional: true,
       },
     ];
   }

@@ -519,6 +519,7 @@
       "driftMismatch_one": "{{count}} file does not match the active profile ({{status}})",
       "driftMismatch_other": "{{count}} files do not match the active profile ({{status}})",
       "driftInSync": "The live files match the active profile",
+      "officialCredentialMissing": "The official login’s credential file {{target}} is missing ({{path}}) — the tool is logged out",
       "probeNoProfile": "No active profile; connectivity probe skipped",
       "probeOfficialLogin": "{{harness}} is on its built-in account login; no custom endpoint to probe",
       "probeMissingCredential": "Profile {{profile}} has no base URL or API key; cannot probe",

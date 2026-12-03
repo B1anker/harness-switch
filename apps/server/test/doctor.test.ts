@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, test } from 'bun:test';
-import { chmodSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { chmodSync, mkdirSync, readFileSync, unlinkSync, writeFileSync } from 'node:fs';
 import type { DoctorCheck, DoctorResponse } from '@seaveyon/harness-switch-shared';
 import { DOCTOR_CODES, PROBE_CODES } from '@seaveyon/harness-switch-shared';
 import type { InstantiationService } from '../src/di';
@@ -143,6 +143,25 @@ describe('doctor', () => {
     expect(check?.code).toBe(DOCTOR_CODES.fileMissing);
   });
 
+  test('an absent optional target draws no warning, a present one is still checked', async () => {
+    fakeBin('codex');
+    const report = await doctor().run({ harness: 'codex' });
+    // No model catalog configured and no auth.json-mode login: both files are
+    // legitimately absent, and doctor has no business nagging about either.
+    expect(checksOf(report, 'codex', 'codex.files.modelCatalog')).toEqual([]);
+    expect(checksOf(report, 'codex', 'codex.files.auth')).toEqual([]);
+
+    // Once an optional file exists it goes through the ordinary checks again. The
+    // exact verdict differs by platform (Windows has no 0600, so it reads permissive):
+    // what must hold everywhere is that the file is checked and not called missing.
+    mkdirSync(sandbox.home('.codex'), { recursive: true });
+    writeFileSync(sandbox.home('.codex', 'harness-switch-models.json'), '{}', { mode: 0o600 });
+    const withCatalog = await doctor().run({ harness: 'codex' });
+    const existing = checksOf(withCatalog, 'codex', 'codex.files.modelCatalog')[0];
+    expect(existing).toBeDefined();
+    expect(existing?.code).not.toBe(DOCTOR_CODES.fileMissing);
+  });
+
   test.skipIf(!POSIX)(
     'flags group/other-readable config files as permission warnings',
     async () => {
@@ -212,6 +231,38 @@ describe('doctor', () => {
       }
     },
   );
+
+  test('an official login that loses its credential file is reported', async () => {
+    fakeBin('pi');
+    mkdirSync(sandbox.home('.pi', 'agent'), { recursive: true });
+    writeFileSync(sandbox.home('.pi', 'agent', 'auth.json'), '{"acme":{"type":"oauth"}}');
+    services.get(IActivationService).activateOfficial('pi');
+
+    // Logged in and the file present: nothing to report.
+    const healthy = await doctor().run({ harness: 'pi' });
+    expect(checksOf(healthy, 'pi', 'pi.officialCredential')).toEqual([]);
+
+    // The login rests entirely on auth.json; deleting it is logging out, which
+    // neither the optional-target skip nor drift (official mode only inspects files
+    // the official renderer touches) would surface on its own.
+    unlinkSync(sandbox.home('.pi', 'agent', 'auth.json'));
+    const report = await doctor().run({ harness: 'pi' });
+    const check = checksOf(report, 'pi', 'pi.officialCredential')[0];
+    expect(check?.status).toBe('warn');
+    expect(check?.code).toBe(DOCTOR_CODES.officialCredentialMissing);
+    expect(check?.data?.path).toBe(sandbox.home('.pi', 'agent', 'auth.json'));
+  });
+
+  test('codex on the official route with no login cache yet is told the same way', async () => {
+    fakeBin('codex');
+    services.get(IActivationService).activateOfficial('codex');
+    const report = await doctor().run({ harness: 'codex' });
+    const check = checksOf(report, 'codex', 'codex.officialCredential')[0];
+    expect(check?.status).toBe('warn');
+    expect(check?.code).toBe(DOCTOR_CODES.officialCredentialMissing);
+    // Named-profile modes keep the file optional: no official route, no check.
+    expect(checksOf(report, 'codex', 'codex.files.auth')).toEqual([]);
+  });
 
   test('reports drift against the active profile', async () => {
     fakeBin('claude');
