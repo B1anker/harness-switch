@@ -4,9 +4,12 @@ import type {
   DriftFileState,
   DriftSummary,
   FavoritePlan,
+  FavoritePlanItem,
   FavoriteProjectionResult,
   FieldSpec,
   HarnessSummary,
+  OverwriteAffected,
+  OverwritePreview,
   ProfilePublic,
   ProviderPublic,
 } from '@seaveyon/harness-switch-shared';
@@ -248,5 +251,40 @@ export function favoriteFixture(name: string, model: string): FavoriteListItem {
     createdAt: '2026-09-05T00:00:00Z',
     updatedAt: '2026-09-05T00:00:00Z',
     references: [],
+  };
+}
+
+/** One affected row plus its item, as the overwrite preview endpoint reports them. */
+export function overwritePreviewFixture(
+  favorite: FavoriteListItem,
+  overrides: {
+    affected?: Array<Partial<OverwriteAffected> & Pick<OverwriteAffected, 'harness' | 'profile'>>;
+    items?: FavoritePlanItem[];
+    blockers?: OverwritePreview['blockers'];
+  } = {},
+): OverwritePreview {
+  const from = favorite.connections[favorite.connections.length - 1]!;
+  const affected: OverwriteAffected[] = (
+    overrides.affected ?? [{ harness: 'pi', profile: favorite.name }]
+  ).map((row) => ({
+    inUse: false,
+    collectionManaged: false,
+    from: {
+      connectionId: from.id,
+      providerId: from.providerId,
+      endpointKey: from.endpointKey,
+      requestModelId: from.requestModelId,
+    },
+    resolution: 'none',
+    ...row,
+  }));
+  return {
+    id: '00000000-0000-4000-8000-000000000020',
+    expiresAt: '2026-09-05T00:10:00Z',
+    favoriteRevision: favorite.revision,
+    resolvedFavorite: favorite,
+    affected,
+    items: overrides.items ?? [],
+    blockers: overrides.blockers ?? [],
   };
 }

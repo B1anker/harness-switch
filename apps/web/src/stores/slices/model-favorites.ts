@@ -8,6 +8,9 @@ import type {
   FavoriteProjectionResult,
   HarnessId,
   ModelFavorite,
+  OverwritePreview,
+  OverwritePreviewRequest,
+  OverwriteRemap,
   ProbeResult,
   UpdateFavoriteRequest,
 } from '@seaveyon/harness-switch-shared';
@@ -19,6 +22,7 @@ import {
   favoriteBackupPreviewPath,
   favoriteBackupsPath,
   favoriteIgnoreUpdatesPath,
+  favoriteOverwritePreviewPath,
   favoritePath,
   favoritePlansPath,
   favoriteSourcePath,
@@ -67,8 +71,16 @@ export type FavoriteSlice = {
   favoritePlan: FavoritePlan | null;
   favoriteOperation: FavoriteOperation | null;
   favoriteOperationHistory: FavoriteOperation[];
+  /** The current overwrite preview and its server-side approval record binding. */
+  overwritePreview: OverwritePreview | null;
   loadFavorites(): Promise<void>;
-  saveFavorite(input: FavoriteInput, existing?: ModelFavorite): Promise<ModelFavorite>;
+  saveFavorite(
+    input: FavoriteInput,
+    existing?: ModelFavorite,
+    overwrite?: { connectionRemaps: OverwriteRemap[]; overwriteApprovalId: string },
+  ): Promise<ModelFavorite>;
+  planOverwrite(favoriteId: string, request: OverwritePreviewRequest): Promise<void>;
+  clearOverwritePreview(): void;
   deleteFavorite(favorite: ModelFavorite): Promise<void>;
   captureFavorite(
     harness: HarnessId,
@@ -175,6 +187,7 @@ export const createFavoriteSlice: Slice<FavoriteSlice> = (set, get) => {
     favoritePlan: null,
     favoriteOperation: null,
     favoriteOperationHistory: [],
+    overwritePreview: null,
     loadFavorites: async () => {
       if (get().favoritesLoading) {
         return;
@@ -185,9 +198,9 @@ export const createFavoriteSlice: Slice<FavoriteSlice> = (set, get) => {
         return user === get().currentUser ? result.data : get().favorites;
       });
     },
-    saveFavorite: async (input, existing) => {
+    saveFavorite: async (input, existing, overwrite) => {
       const body: FavoriteInput | UpdateFavoriteRequest = existing
-        ? { ...input, expectedRevision: existing.revision }
+        ? { ...input, expectedRevision: existing.revision, ...overwrite }
         : input;
       const result = await api<{ data: ModelFavorite }>(
         existing ? favoritePath(existing.id) : favoritesPath(),
@@ -198,6 +211,22 @@ export const createFavoriteSlice: Slice<FavoriteSlice> = (set, get) => {
       );
       await get().loadFavorites();
       return result.data;
+    },
+    planOverwrite: async (favoriteId, request) => {
+      const sequence = ++planRequest;
+      const user = get().currentUser;
+      set({ overwritePreview: null });
+      const result = await api<{ data: OverwritePreview }>(
+        favoriteOverwritePreviewPath(favoriteId),
+        { method: 'POST', body: JSON.stringify(request) },
+      );
+      if (user === get().currentUser && sequence === planRequest) {
+        set({ overwritePreview: result.data });
+      }
+    },
+    clearOverwritePreview: () => {
+      planRequest++;
+      set({ overwritePreview: null });
     },
     deleteFavorite: async (favorite) => {
       await api(favoritePath(favorite.id), {
