@@ -229,17 +229,10 @@ export class ModelFavoriteApplyService implements IModelFavoriteApplyService {
    * One plan item's full computation: projection, blockers, diffs and — for activate
    * mode — the native file previews. Shared by `plan` and the overwrite preview so both
    * report from the same inputs. Purely read-only.
-   *
-   * Overwrite previews also pass the credentials from other affected rows because a
-   * native file can retain entries for multiple profiles.
    */
   private computeItem(
     favorite: ModelFavorite,
     selection: FavoritePlanRequest['items'][number],
-    options: {
-      liveState?: string;
-      redactKeys?: string[];
-    } = {},
   ): {
     public: FavoritePlanItem;
     input: ProfileInput;
@@ -330,10 +323,9 @@ export class ModelFavoriteApplyService implements IModelFavoriteApplyService {
       const after = projection.set[field] ?? null;
       return before === after ? [] : [{ field, before, after }];
     });
-    const active = this.activation.getActive(selection.harness);
     if (
       selection.mode === 'save' &&
-      active?.name === name &&
+      this.activation.getActive(selection.harness)?.name === name &&
       (diff.length || prior?.baseUrl !== endpoint.baseUrl)
     ) {
       projection.blockers.push({ code: ERROR_CODES.favoriteActiveUpdateRequiresApply });
@@ -367,18 +359,11 @@ export class ModelFavoriteApplyService implements IModelFavoriteApplyService {
         });
       }
     }
-    const redactKeys = [profile.apiKey, ...(options.redactKeys ?? [])];
-    if (writes.length) {
-      // A saved remap changes the link before it updates the profile or native files.
-      const activeProfile =
-        active && !active.official && active.name !== name
-          ? this.profiles.get(selection.harness, active.name)
-          : undefined;
-      const previousProviders = [prior?.providerId, activeProfile?.providerId].filter(
-        (id) => id !== provider.id,
-      );
-      redactKeys.push(...this.providerCredentials(previousProviders));
-    }
+    // Native files can retain other profiles' entries. Use the same redaction for
+    // overwrite previews and follow-up plans even after those profiles are remapped.
+    const redactKeys = writes.length
+      ? [profile.apiKey, ...this.vault.credentialsForRedaction()]
+      : [];
     const item: FavoritePlanItem = {
       preservedFields: Object.keys(prior?.extras ?? {}).filter(
         (key) => !Object.hasOwn(projection.projection.extras, key),
@@ -389,7 +374,7 @@ export class ModelFavoriteApplyService implements IModelFavoriteApplyService {
         adapter.fields.find((field) => field.key === 'authMode' || field.key === 'authVar')
           ?.defaultValue ??
         'apiKey',
-      liveState: options.liveState ?? 'unknown',
+      liveState: 'unknown',
       ...selection,
       profile: name,
       projection,
@@ -471,11 +456,6 @@ export class ModelFavoriteApplyService implements IModelFavoriteApplyService {
       }
     }
     const toolModelEntries = this.resolveToolModelRemaps(synthesized, affected, blockers);
-    // The outgoing account's key can still sit in the before-content or in preserved
-    // fields, so scrub every leaving credential alongside each incoming one.
-    const outgoingKeys = this.providerCredentials(
-      resolution.affected.map((row) => row.from.providerId),
-    );
     const items: Array<{ public: FavoritePlanItem; fingerprint: string }> = [];
     for (const remap of resolution.remaps) {
       const row = affected.find(
@@ -484,20 +464,16 @@ export class ModelFavoriteApplyService implements IModelFavoriteApplyService {
       if (!row || row.collectionManaged || !row.connectionId) {
         continue;
       }
-      const computed = this.computeItem(
-        synthesized,
-        {
-          harness: remap.harness,
-          connectionId: remap.connectionId,
-          profile: remap.profile,
-          existing: true,
-          mode: row.inUse ? 'activate' : 'save',
-          overwriteDiverged: remap.overwriteDiverged,
-          ignorePreference: remap.ignorePreference,
-          allowAuthOverwrite: remap.allowAuthOverwrite,
-        },
-        { redactKeys: outgoingKeys },
-      );
+      const computed = this.computeItem(synthesized, {
+        harness: remap.harness,
+        connectionId: remap.connectionId,
+        profile: remap.profile,
+        existing: true,
+        mode: row.inUse ? 'activate' : 'save',
+        overwriteDiverged: remap.overwriteDiverged,
+        ignorePreference: remap.ignorePreference,
+        allowAuthOverwrite: remap.allowAuthOverwrite,
+      });
       items.push({
         public: computed.public,
         fingerprint: this.fingerprintOf(synthesized, computed.public),
@@ -668,21 +644,6 @@ export class ModelFavoriteApplyService implements IModelFavoriteApplyService {
 
   private toolModelsStateHash(): string {
     return hash(this.files.readOptional(this.environment.files.toolModels) ?? null);
-  }
-
-  private providerCredentials(providerIds: Array<string | undefined>): string[] {
-    const keys: string[] = [];
-    for (const providerId of new Set(providerIds)) {
-      if (!providerId) {
-        continue;
-      }
-      try {
-        keys.push(this.vault.decrypt(providerId));
-      } catch {
-        // An already-removed provider has no key to scrub.
-      }
-    }
-    return keys;
   }
 
   /** Linked profiles read without the endpoint-repair write that `list` performs. */

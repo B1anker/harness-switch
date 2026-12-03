@@ -22,13 +22,20 @@ beforeEach(() => {
 });
 afterEach(() => sandbox.dispose());
 
-async function setup() {
+async function setup({ extraAccount = false } = {}) {
   const app = await createTestApp();
   const { provider } = await app.postJson<{ provider: { id: string } }>('/api/providers', {
     name: 'channel',
     apiKey: 'first-account-secret',
     endpoints: [{ key: 'api', baseUrl: 'https://example.com' }],
   });
+  const extra = extraAccount
+    ? await app.postJson<{ provider: { id: string } }>('/api/providers', {
+        name: 'another old account',
+        apiKey: 'another-old-account-secret',
+        endpoints: [{ key: 'api', baseUrl: 'https://example.org' }],
+      })
+    : null;
   const keepId = randomUUID();
   const removeId = randomUUID();
   const { data: favorite } = await app.postJson<{ data: ModelFavorite }>('/api/model-favorites', {
@@ -51,6 +58,7 @@ async function setup() {
         protocol: 'anthropic-messages',
         requestModelId: 'model-old',
       },
+      ...(extra ? [replacement(randomUUID(), extra.provider.id)] : []),
     ],
   });
   const draft = (connections: unknown[]) => ({
@@ -410,9 +418,7 @@ test('confirm remaps the link and the saved template; the follow-up plan matches
   );
   // Same inputs as the preview, so the confirm-time plan is the previewed plan.
   expect(plan.items[0]!.diff).toEqual(result.items[0]!.diff);
-  expect(plan.items[0]!.nativeFiles.map((file) => [file.key, file.changed])).toEqual(
-    result.items[0]!.nativeFiles.map((file) => [file.key, file.changed]),
-  );
+  expect(plan.items[0]!.nativeFiles).toEqual(result.items[0]!.nativeFiles);
   apply.apply(plan.id, randomUUID(), app.cookie);
   const applied = profiles.get('pi', 'daily')!;
   expect(applied.model).toBe('model-new');
@@ -652,8 +658,10 @@ test('a tool-models draft sourcing a removed channel without a previewed decisio
   );
 });
 
-test('the overwrite and resume previews redact both accounts without writing configs', async () => {
-  const { app, favorite, removeId, link, preview, draft } = await setup();
+test('the overwrite and follow-up previews redact all affected accounts and show the same diffs', async () => {
+  const { app, favorite, removeId, link, preview, draft } = await setup({ extraAccount: true });
+  const extraConnection = favorite.connections[2]!;
+  await link('pi', 'secondary', extraConnection.id);
   await link('pi', 'daily', removeId, 'activate');
   const { provider: other } = await app.postJson<{ provider: { id: string } }>('/api/providers', {
     name: 'elsewhere',
@@ -663,28 +671,30 @@ test('the overwrite and resume previews redact both accounts without writing con
   const targetId = randomUUID();
   const connections = [favorite.connections[0], replacement(targetId, other.id)];
   const remaps = [
-    {
-      harness: 'pi',
-      profile: 'daily',
-      fromConnectionId: removeId,
-      resolution: 'chosen',
-      connectionId: targetId,
-      overwriteDiverged: false,
-      ignorePreference: false,
-    },
-  ];
+    { profile: 'daily', fromConnectionId: removeId },
+    { profile: 'secondary', fromConnectionId: extraConnection.id },
+  ].map((row) => ({
+    ...row,
+    harness: 'pi',
+    resolution: 'chosen',
+    connectionId: targetId,
+    overwriteDiverged: false,
+    ignorePreference: false,
+  }));
   const files = app.services.get(IFileService);
   const environment = app.services.get(IEnvironmentService);
   const nativeModels = sandbox.home('.pi', 'agent', 'models.json');
   files.writeJson(nativeModels, {
     ...JSON.parse(files.readText(nativeModels)),
-    // An arbitrary field name exercises value-based scrubbing of the previous key.
+    // An additive native file can retain credentials from more than the active profile.
     preservedSample: 'first-account-secret',
+    anotherSample: 'another-old-account-secret',
   });
   const result = await preview(connections, remaps);
   const serialized = JSON.stringify(result);
   expect(serialized.includes('first-account-secret')).toBe(false);
   expect(serialized.includes('second-account-secret')).toBe(false);
+  expect(serialized.includes('another-old-account-secret')).toBe(false);
 
   const response = await app.patch(`/api/model-favorites/${favorite.id}`, {
     expectedRevision: favorite.revision,
@@ -696,19 +706,24 @@ test('the overwrite and resume previews redact both accounts without writing con
   const { data: saved } = (await response.json()) as { data: ModelFavorite };
   const paths = [nativeModels, environment.files.profiles, environment.files.favorites];
   const before = paths.map((path) => files.readText(path));
-  const { data: resume } = await app.postJson<{ data: FavoritePlan }>('/api/model-favorite-plans', {
+  const { data: plan } = await app.postJson<{ data: FavoritePlan }>('/api/model-favorite-plans', {
     favoriteId: saved.id,
     expectedRevision: saved.revision,
     items: [
       { harness: 'pi', profile: 'daily', connectionId: targetId, existing: true, mode: 'activate' },
     ],
   });
-  expect(resume.items[0]!.nativeFiles.find((file) => file.key === 'models')?.before).toContain(
-    '"preservedSample": "[redacted]"',
+  const planJson = JSON.stringify(plan);
+  expect(planJson.includes('first-account-secret')).toBe(false);
+  expect(planJson.includes('second-account-secret')).toBe(false);
+  expect(planJson.includes('another-old-account-secret')).toBe(false);
+  const shown = result.items.find((item) => item.profile === 'daily')!;
+  expect(plan.items[0]!.diff).toEqual(shown.diff);
+  expect(JSON.stringify(plan.items[0]!.nativeFiles) === JSON.stringify(shown.nativeFiles)).toBe(
+    true,
   );
-  const resumeJson = JSON.stringify(resume);
-  expect(resumeJson.includes('first-account-secret')).toBe(false);
-  expect(resumeJson.includes('second-account-secret')).toBe(false);
+  const models = plan.items[0]!.nativeFiles.find((file) => file.key === 'models');
+  expect(models?.before?.includes('"anotherSample": "[redacted]"')).toBe(true);
   expect(paths.every((path, index) => files.readText(path) === before[index])).toBe(true);
 });
 

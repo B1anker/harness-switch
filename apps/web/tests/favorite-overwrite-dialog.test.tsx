@@ -154,7 +154,7 @@ test('confirm sends the previewed decisions and then plan+apply per configuratio
       const body = JSON.parse(String(init.body)) as FavoritePlanRequest;
       expect(body.expectedRevision).toBe(2);
       expect(body.items[0]).toMatchObject({ profile: 'daily', connectionId: targetId });
-      return { data: planFixture(favorite) };
+      return { data: { ...planFixture({ ...favorite, revision: 2 }), items: preview.items } };
     }
     return {
       data: {
@@ -188,6 +188,113 @@ test('confirm sends the previewed decisions and then plan+apply per configuratio
   ).toBe(1);
   expect(done.called).toBe(1);
 });
+
+test.each([['after save'], ['on retry']] as const)(
+  'a changed plan %s requires a new preview before applying',
+  async (stage) => {
+    const favorite = conflictedFavorite();
+    const draft = conflictedDraft(favorite);
+    const saved = { ...favorite, ...draft, revision: favorite.revision + 1 };
+    const items = [
+      { ...favoritePlanItem(favorite), profile: 'daily' },
+      { ...favoritePlanItem(favorite, 'kimi'), profile: 'second' },
+    ];
+    const preview = overwritePreviewFixture(favorite, {
+      affected: items.map(({ harness, profile }) => ({
+        harness,
+        profile,
+        connectionId: keepId,
+        resolution: 'chosen',
+      })),
+      items,
+    });
+    const planned: string[] = [];
+    const applied: string[] = [];
+    const itemsByApplyPath = new Map<string, (typeof items)[number]>();
+    const capture = recordRequests((url, init) => {
+      if (url === favoriteOverwritePreviewPath(favorite.id)) {
+        return { data: preview };
+      }
+      if (url === favoritePath(favorite.id) && init.method === 'PATCH') {
+        return { data: saved };
+      }
+      if (url === favoritePlansPath()) {
+        const request = JSON.parse(String(init.body)) as FavoritePlanRequest;
+        expect(request.expectedRevision).toBe(saved.revision);
+        const item = items.find(({ profile }) => profile === request.items[0]!.profile)!;
+        planned.push(item.profile);
+        const plan: FavoritePlan = {
+          ...planFixture(saved),
+          id: crypto.randomUUID(),
+          items: [item],
+        };
+        if (item.profile === 'daily') {
+          if (stage === 'after save') {
+            plan.items = [
+              { ...item, diff: [{ ...item.diff[0]!, before: 'model-changed-after-save' }] },
+            ];
+          } else if (applied.includes(item.profile)) {
+            plan.items = [
+              {
+                ...item,
+                nativeFiles: [{ key: 'settings', changed: true, before: '{}', after: '{"new":1}' }],
+              },
+            ];
+          }
+        }
+        itemsByApplyPath.set(favoriteApplyPath(plan.id), item);
+        return { data: plan };
+      }
+      const item = itemsByApplyPath.get(url);
+      if (!item) {
+        throw new Error(`unexpected ${url}`);
+      }
+      applied.push(item.profile);
+      const failed = stage === 'on retry' && applied.length === 1;
+      return {
+        data: {
+          requestId: JSON.parse(String(init.body)).requestId,
+          items: [
+            {
+              harness: item.harness,
+              profile: item.profile,
+              status: failed ? 'failed' : 'applied',
+              code: failed ? ERROR_CODES.requestFailed : undefined,
+            },
+          ],
+        },
+      };
+    });
+    stubFetch(capture.handler);
+    stubStoreActions(['loadFavorites', 'loadHarnesses']);
+    renderWithI18n(
+      <OverwriteDialog
+        favorite={favorite}
+        mode={{ kind: 'conflict', draft }}
+        onClose={() => undefined}
+        onDone={() => undefined}
+      />,
+    );
+
+    const confirm = await screen.findByRole('button', { name: '确认覆盖' });
+    await waitFor(() => expect(confirm).toBeEnabled());
+    fireEvent.click(confirm);
+    if (stage === 'on retry') {
+      const retry = await screen.findByRole('button', { name: '重试该项' });
+      await waitFor(() => expect(retry).toBeEnabled());
+      fireEvent.click(retry);
+      await waitFor(() => expect(planned).toEqual(['daily', 'second', 'daily']));
+      expect(applied).toEqual(['daily', 'second']);
+    } else {
+      await screen.findByLabelText('查看结果');
+      expect(applied).toEqual([]);
+      expect(planned).toEqual(['daily']);
+      expect(screen.getByText('未执行')).toBeInTheDocument();
+    }
+    expect(await screen.findByRole('button', { name: '刷新预览' })).toBeEnabled();
+    expect(capture.requests.filter((request) => request.method === 'PATCH')).toHaveLength(1);
+  },
+);
 
 test('a refused save shows the stale banner and keeps the dialog on the preview', async () => {
   const favorite = conflictedFavorite();

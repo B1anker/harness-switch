@@ -325,7 +325,7 @@ export function useOverwriteFlow({
           collected.push({ harness: item.harness, profile: item.profile, status: 'skipped' });
           continue;
         }
-        const outcome = await applyItem(item, revision, resuming);
+        const outcome = await applyItem(item, revision);
         collected.push(outcome);
         if (needsRetry(outcome) && STALE_CODES.includes(outcome.code ?? '')) {
           interrupted = true;
@@ -355,7 +355,6 @@ export function useOverwriteFlow({
   const applyItem = async (
     item: FavoritePlanItem,
     expectedRevision: number,
-    checkDiff = false,
   ): Promise<OverwriteResult> => {
     const { harness, profile } = item;
     try {
@@ -364,18 +363,16 @@ export function useOverwriteFlow({
         expectedRevision,
         items: [selectionOf(item)],
       });
-      if (checkDiff) {
-        // Sequential plans need fresh fingerprints, but a changed diff needs fresh consent.
-        const next = useAppStore.getState().favoritePlan?.items[0];
-        if (
-          next?.harness !== harness ||
-          next.profile !== profile ||
-          next.projection.blockers.length > 0 ||
-          JSON.stringify(next.diff) !== JSON.stringify(item.diff) ||
-          JSON.stringify(next.nativeFiles) !== JSON.stringify(item.nativeFiles)
-        ) {
-          return { harness, profile, status: 'failed', code: ERROR_CODES.favoritePlanStale };
-        }
+      // Sequential plans need fresh fingerprints, but a changed diff needs fresh consent.
+      const next = useAppStore.getState().favoritePlan?.items[0];
+      if (
+        next?.harness !== harness ||
+        next.profile !== profile ||
+        next.projection.blockers.length > 0 ||
+        JSON.stringify(next.diff) !== JSON.stringify(item.diff) ||
+        JSON.stringify(next.nativeFiles) !== JSON.stringify(item.nativeFiles)
+      ) {
+        return { harness, profile, status: 'failed', code: ERROR_CODES.favoritePlanStale };
       }
       const operation = await applyFavorite(crypto.randomUUID());
       const applied = operation?.items.find(
@@ -407,7 +404,7 @@ export function useOverwriteFlow({
     }
     setBusy(true);
     setError('');
-    const outcome = await applyItem(original, currentRevision, resuming);
+    const outcome = await applyItem(original, currentRevision);
     const next = results.map((entry) =>
       entry.harness === result.harness && entry.profile === result.profile
         ? { ...entry, status: outcome.status, code: outcome.code }
