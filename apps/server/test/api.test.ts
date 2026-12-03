@@ -24,9 +24,38 @@ import {
 
 let sandbox: Sandbox;
 
+const HOUR = 60 * 60 * 1000;
+/** The idle window in seconds once `HSW_SESSION_TTL_HOURS` is the default 48. */
+const WINDOW_SECONDS = 48 * 60 * 60;
+
 /** A restarted app carrying the session cookie the pre-restart app handed out. */
 function afterRestart(context: TestApp): TestApp {
   return asSession(restartApp(), context.cookie);
+}
+
+/**
+ * Rewinds every stored session's expiry by `ms`, standing in for a clock jump. Expiry is
+ * always last-write + window, so rewinding `ms` is exactly `ms` of idleness.
+ */
+async function rewindSessions(ms: number): Promise<void> {
+  const file = sandbox.data('sessions.json');
+  const store = JSON.parse(await readFile(file, 'utf8')) as {
+    sessions: Record<string, { expires: number }>;
+  };
+  for (const session of Object.values(store.sessions)) {
+    session.expires -= ms;
+  }
+  await writeFile(file, JSON.stringify(store), { mode: 0o600 });
+}
+
+/** The single session record's expiry from the on-disk store. */
+async function storedExpiry(): Promise<number> {
+  const store = JSON.parse(await readFile(sandbox.data('sessions.json'), 'utf8')) as {
+    sessions: Record<string, { expires: number }>;
+  };
+  const [session] = Object.values(store.sessions);
+  expect(session).toBeDefined();
+  return session!.expires;
 }
 
 beforeEach(() => {
@@ -296,6 +325,103 @@ describe('rest api', () => {
 
     // A store it could not read must not lock the operator out of logging in again.
     expect(await loginAgain({ ...restarted, password: context.password })).not.toBe('');
+  });
+
+  test('requests inside the renewal fraction neither extend the session nor rewrite the store', async () => {
+    // 36s window, so the 1% threshold is 360ms — far above the gap between these requests.
+    sandbox.setEnv('HSW_SESSION_TTL_HOURS', '0.01');
+    const context = await createTestApp();
+    const before = await storedExpiry();
+
+    const fresh = await context.get('/api/harnesses');
+    expect(fresh.status).toBe(200);
+    expect(fresh.headers.get('set-cookie')).toBeNull();
+    expect(await storedExpiry()).toBe(before);
+  });
+
+  test('steady use renews the session inside one process', async () => {
+    // Same 36s window: after 400ms idle the next request is due for renewal.
+    sandbox.setEnv('HSW_SESSION_TTL_HOURS', '0.01');
+    const context = await createTestApp();
+    await new Promise((resolve) => setTimeout(resolve, 400));
+
+    const renewed = await context.get('/api/harnesses');
+    expect(renewed.status).toBe(200);
+    expect(renewed.headers.get('set-cookie')).toContain('Max-Age=36');
+    expect(await storedExpiry()).toBeGreaterThan(Date.now() + 30_000);
+  });
+
+  test('continuous use outlives the idle window itself', async () => {
+    const context = await createTestApp();
+    // 12 uses, four idle hours apart: two full windows of elapsed time, and never a gap
+    // near the 48h limit, so the session must never lapse.
+    for (let step = 0; step < 12; step += 1) {
+      await rewindSessions(4 * HOUR);
+      const response = await asSession(restartApp(), context.cookie).get('/api/harnesses');
+      expect(response.status).toBe(200);
+    }
+  });
+
+  test('an idle session past the window is rejected', async () => {
+    const context = await createTestApp();
+    await rewindSessions(48 * HOUR + 60_000);
+
+    expect((await afterRestart(context).get('/api/auth/session')).status).toBe(401);
+  });
+
+  test('a renewed session and its extended expiry survive a restart', async () => {
+    const context = await createTestApp();
+    await rewindSessions(HOUR);
+    const renewed = await asSession(restartApp(), context.cookie).get('/api/harnesses');
+    expect(renewed.status).toBe(200);
+    expect(renewed.headers.get('set-cookie')).toContain(`Max-Age=${WINDOW_SECONDS}`);
+    const extended = await storedExpiry();
+    expect(extended).toBeGreaterThan(Date.now() + 47 * HOUR);
+
+    // The extension was written through, not just into the old process: another restart
+    // accepts the same cookie, and the store keeps the extended expiry untouched.
+    const again = await asSession(restartApp(), context.cookie).get('/api/harnesses');
+    expect(again.status).toBe(200);
+    expect(again.headers.get('set-cookie')).toBeNull();
+    expect(await storedExpiry()).toBe(extended);
+  });
+
+  test('a session from the old absolute-expiry build migrates on its first request', async () => {
+    const context = await createTestApp();
+    const file = sandbox.data('sessions.json');
+    const store = JSON.parse(await readFile(file, 'utf8')) as {
+      sessions: Record<string, { expires: number }>;
+    };
+    for (const session of Object.values(store.sessions)) {
+      // What the previous build wrote: issue time + 24h, never extended since.
+      session.expires = Date.now() + 12 * HOUR;
+    }
+    await writeFile(file, JSON.stringify(store), { mode: 0o600 });
+
+    const migrated = await afterRestart(context).get('/api/harnesses');
+    expect(migrated.status).toBe(200);
+    expect(migrated.headers.get('set-cookie')).toContain(`Max-Age=${WINDOW_SECONDS}`);
+    expect(await storedExpiry()).toBeGreaterThan(Date.now() + 47 * HOUR);
+  });
+
+  test('rotating the password ends other sessions and re-issues the caller an aligned cookie', async () => {
+    const context = await createTestApp();
+    const other = await loginAgain(context);
+    expect((await asSession(context, other).get('/api/auth/session')).status).toBe(200);
+
+    const response = await context.post('/api/auth/password', {
+      currentPassword: context.password,
+      newPassword: 'rotated-password',
+    });
+    expect(response.status).toBe(200);
+    expect((await asSession(context, other).get('/api/auth/session')).status).toBe(401);
+    expect((await context.get('/api/auth/session')).status).toBe(200);
+
+    // The survivor keeps its original expiry, and the cookie re-issue carries that
+    // remaining time rather than a fresh window.
+    const maxAge = Number(/Max-Age=(\d+)/.exec(response.headers.get('set-cookie') ?? '')?.[1] ?? 0);
+    const remaining = ((await storedExpiry()) - Date.now()) / 1000;
+    expect(Math.abs(remaining - maxAge)).toBeLessThan(5);
   });
 
   test('denies a state-changing request from another origin', async () => {

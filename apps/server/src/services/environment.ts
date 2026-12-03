@@ -79,6 +79,7 @@ export class EnvironmentService implements IEnvironmentService {
   readonly host = process.env.HOST || '127.0.0.1';
   readonly port = Number(process.env.PORT || 8787);
   readonly publicDir = process.env.HSW_PUBLIC_DIR || resolvePublicDir();
+  /** Idle window: a session dies only after this long without an authenticated request. */
   readonly sessionTtlMs = resolveSessionTtlMs();
   readonly cookieName = 'hsw_session';
   readonly backupRetainCount = Math.max(1, Number(process.env.HSW_BACKUP_RETAIN || 10));
@@ -204,10 +205,10 @@ function resolveDefaultUser(): LocalUser {
   };
 }
 
-/** Falls back to a day when the override is missing or not a positive number. */
+/** Falls back to a two-day idle window when the override is missing or not a positive number. */
 function resolveSessionTtlMs(): number {
-  const hours = Number(process.env.HSW_SESSION_TTL_HOURS || 24);
-  return (Number.isFinite(hours) && hours > 0 ? hours : 24) * 60 * 60 * 1000;
+  const hours = Number(process.env.HSW_SESSION_TTL_HOURS || 48);
+  return (Number.isFinite(hours) && hours > 0 ? hours : 48) * 60 * 60 * 1000;
 }
 
 function resolvePublicDir(): string {
