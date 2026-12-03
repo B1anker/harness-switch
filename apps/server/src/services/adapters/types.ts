@@ -106,6 +106,14 @@ export interface HarnessAdapter {
   official?(current: CurrentFiles): OfficialCapability | undefined;
   /** Set only when official-route detection needs to inspect native config files. */
   readonly officialNeedsCurrent?: boolean;
+  /**
+   * Target holding the official login's own credential, when that login keeps one in a
+   * file this manager never writes. While the official route is active, that file going
+   * missing means logged out — doctor requires it then, even though the target is
+   * otherwise optional; drift cannot catch it because official mode only inspects files
+   * the official renderer touches.
+   */
+  readonly officialCredentialKey?: string;
 
   /**
    * Additive mode only: drop this profile's provider entry from the live files, used

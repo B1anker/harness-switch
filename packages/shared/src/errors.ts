@@ -258,6 +258,7 @@ export const DOCTOR_CODES = {
   driftInvalid: 'doctor.check.driftInvalid',
   driftMismatch: 'doctor.check.driftMismatch',
   driftInSync: 'doctor.check.driftInSync',
+  officialCredentialMissing: 'doctor.check.officialCredentialMissing',
   probeNoProfile: 'doctor.check.probeNoProfile',
   probeOfficialLogin: 'doctor.check.probeOfficialLogin',
   probeMissingCredential: 'doctor.check.probeMissingCredential',

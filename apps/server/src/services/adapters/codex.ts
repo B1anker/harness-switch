@@ -60,6 +60,8 @@ export class CodexAdapter extends BaseAdapter implements HarnessAdapter {
   readonly id = 'codex' as const;
   readonly mode: HarnessMode = 'replace';
   readonly envVarNames = [DEFAULT_ENV_KEY];
+  /** ChatGPT OAuth lives in auth.json, which codex CLI owns; gone means logged out. */
+  readonly officialCredentialKey = AUTH;
   readonly envNote = '仅「环境变量」认证模式需要 env.sh，其余模式的凭据自包含在 config.toml 里。';
   readonly envNoteCode = 'harness.field.codex.envNote';
 
@@ -139,12 +141,14 @@ export class CodexAdapter extends BaseAdapter implements HarnessAdapter {
         labelCode: 'harness.field.codex.target.auth',
         path: join(this.environment.harnessHomes.codex, 'auth.json'),
         format: 'json',
+        optional: true,
       },
       {
         key: CATALOG,
         label: 'harness-switch-models.json',
         path: join(this.environment.harnessHomes.codex, 'harness-switch-models.json'),
         format: 'json',
+        optional: true,
       },
     ];
   }

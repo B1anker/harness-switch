@@ -64,6 +64,12 @@ export type TargetSpec = {
    * beyond the file name — a bare `config.toml` reads the same in every language.
    */
   labelCode?: string;
+  /**
+   * A file this manager writes only for some configurations (or only reads for
+   * detection), so absence is a healthy state. Doctor skips the missing-file warning
+   * for it; a file that does exist is still checked for permissions and parseability.
+   */
+  optional?: boolean;
 };
 
 export type ProfilePublic = {

@@ -519,6 +519,7 @@
       "driftMismatch_one": "{{count}} 个文件与激活配置不一致（{{status}}）",
       "driftMismatch_other": "{{count}} 个文件与激活配置不一致（{{status}}）",
       "driftInSync": "live 文件与激活配置一致",
+      "officialCredentialMissing": "官方登录的凭据文件 {{target}} 不存在（{{path}}），工具已退出登录",
       "probeNoProfile": "未激活任何配置，跳过连通性探测",
       "probeOfficialLogin": "{{harness}} 处于官方账号登录状态，无自定义端点可探测",
       "probeMissingCredential": "配置 {{profile}} 缺少 Base URL 或 API Key，无法探测",

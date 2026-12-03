@@ -136,7 +136,11 @@ export class DoctorService implements IDoctorService {
       const exists = this.files.exists(path);
       const fileParams = { target: target.label, path };
       if (!exists) {
-        checks.push(warn(`${harness}.files.${target.key}`, DOCTOR_CODES.fileMissing, fileParams));
+        // An optional target is written only for some configurations; absence is the
+        // healthy state (Codex's model catalog, an auth file outside auth.json mode).
+        if (!target.optional) {
+          checks.push(warn(`${harness}.files.${target.key}`, DOCTOR_CODES.fileMissing, fileParams));
+        }
         continue;
       }
       if (!this.isReadable(path)) {
@@ -238,6 +242,25 @@ export class DoctorService implements IDoctorService {
       );
     } else {
       checks.push(ok(`${harness}.drift`, DOCTOR_CODES.driftInSync));
+    }
+
+    // Official login keeps its credential in a file this manager never writes (Pi's
+    // auth.json, Codex's login cache). While that route is active, losing the file logs
+    // the tool out — the file loop above treats the target as optional, and drift in
+    // official mode only inspects files the official renderer touches, so neither
+    // reports it. An official route that was never logged in is told the same way.
+    const active = this.activation.getActive(harness);
+    const credentialTarget =
+      active?.official === true
+        ? targets.find((item) => item.key === this.adapters.get(harness).officialCredentialKey)
+        : undefined;
+    if (credentialTarget && !this.files.exists(credentialTarget.path)) {
+      checks.push(
+        warn(`${harness}.officialCredential`, DOCTOR_CODES.officialCredentialMissing, {
+          target: credentialTarget.label,
+          path: credentialTarget.path,
+        }),
+      );
     }
 
     // Connectivity probe: a real request against the active profile's base URL with
