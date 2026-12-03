@@ -449,6 +449,49 @@ describe('rest api', () => {
     );
   });
 
+  test('a rejected rotation near the window edge still renews the cookie', async () => {
+    const context = await createTestApp();
+
+    // The session sits 60s from expiry when the rotation is rejected: the attempt is
+    // still use, so the 403 must carry the renewed cookie alongside the server-side
+    // extension — a browser holding the old edge would drop it and log the operator out
+    // while the server session lives on.
+    await rewindSessions(48 * HOUR - 60_000);
+    const rejected = await asSession(restartApp(), context.cookie).post('/api/auth/password', {
+      currentPassword: 'not-the-password',
+      newPassword: 'rotated-password',
+    });
+    expect(rejected.status).toBe(403);
+    expect(rejected.headers.get('set-cookie')).toContain(`Max-Age=${WINDOW_SECONDS}`);
+    expect(await storedExpiry()).toBeGreaterThan(Date.now() + 47 * HOUR);
+    // A rejected rotation also leaves the stored password alone.
+    expect((await readFile(sandbox.data('web_password'), 'utf8')).trim()).toBe(context.password);
+  });
+
+  test('rotation attempts that fail before validation still renew the cookie', async () => {
+    const context = await createTestApp();
+    await rewindSessions(48 * HOUR - 60_000);
+    const session = asSession(restartApp(), context.cookie);
+
+    // Unparsable JSON: the renewal precedes the body being read at all.
+    const invalid = await session.request('/api/auth/password', {
+      method: 'POST',
+      body: 'not-json',
+    });
+    expect(invalid.status).toBe(400);
+    expect(invalid.headers.get('set-cookie')).toContain(`Max-Age=${WINDOW_SECONDS}`);
+
+    // A body that parses but fails the route's own checks fails after the renewal, too.
+    // The first attempt consumed the renewal, so rewind to the edge once more.
+    await rewindSessions(48 * HOUR - 60_000);
+    const short = await asSession(restartApp(), context.cookie).post('/api/auth/password', {
+      currentPassword: context.password,
+      newPassword: 'short',
+    });
+    expect(short.status).toBe(400);
+    expect(short.headers.get('set-cookie')).toContain(`Max-Age=${WINDOW_SECONDS}`);
+  });
+
   test('denies a state-changing request from another origin', async () => {
     const context = await createTestApp();
     const response = await context.request('/api/harnesses/claude/profiles', {

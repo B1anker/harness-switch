@@ -87,7 +87,13 @@ export function createAuthRoutes(services: InstantiationService): Hono {
         code: ERROR_CODES.authenticationRequired,
       });
     }
-    auth.touch(token);
+    // Renew before any of the failure paths below, and carry the result on the cookie
+    // right away: a rejected rotation is still use, and a browser whose cookie dies
+    // mid-attempt would log the operator out while the server session lives on.
+    const renewedMaxAge = auth.touch(token);
+    if (renewedMaxAge > 0 && token) {
+      setSessionCookie(c, environment, token, renewedMaxAge);
+    }
     const body = await readJsonBody(c, changePasswordRequestSchema);
     if (body.newPassword.length < MIN_PASSWORD_LENGTH) {
       throw new HttpError(400, 'password too short', {
@@ -106,10 +112,12 @@ export function createAuthRoutes(services: InstantiationService): Hono {
       });
     }
     audit.record(AUDIT_EVENTS.passwordChanged);
-    // The rotation kept this session alive; the re-issued cookie carries whatever the
-    // session now has — the renewed window after touch, or the remaining time when the
-    // renewal fraction had not yet elapsed.
-    setSessionCookie(c, environment, token!, remainingSeconds);
+    // When touch already renewed, its cookie above carries the fresh window. Otherwise
+    // the rotation kept the session at its original expiry, and the re-issue aligns
+    // with that remaining time rather than a fresh window.
+    if (renewedMaxAge <= 0) {
+      setSessionCookie(c, environment, token!, remainingSeconds);
+    }
     return c.json({ ok: true });
   });
 
