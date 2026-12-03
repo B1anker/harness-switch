@@ -1,5 +1,5 @@
 import { expect, test } from '@rstest/core';
-import { fireEvent, render, screen, within } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react';
 import { DashboardPage } from '@/pages/dashboard-page';
 import {
   favoriteFixture,
@@ -292,4 +292,62 @@ test('templates open from the tool page and lead back to it', () => {
 
   fireEvent.click(screen.getByRole('button', { name: '返回 Claude Code' }));
   expect(screen.getByRole('heading', { name: 'Claude Code 配置与切换' })).toBeInTheDocument();
+});
+
+test('reopens on a stored non-first agent after a reload', () => {
+  setDashboardState();
+  localStorage.setItem('hs-harness', 'codex');
+
+  render(<DashboardPage />);
+
+  expect(screen.getByRole('tab', { name: /Codex/ })).toHaveAttribute('aria-selected', 'true');
+  expect(screen.getByRole('tab', { name: /Claude Code/ })).toHaveAttribute(
+    'aria-selected',
+    'false',
+  );
+});
+
+test('a stored choice survives an async harness list without being reset to the first item', () => {
+  // The list has not arrived yet: the stored id resolves to nothing and the page shows
+  // the empty state instead of adopting the first item.
+  setStoreState({ harnesses: [] });
+  localStorage.setItem('hs-harness', 'codex');
+  render(<DashboardPage />);
+  expect(screen.queryByRole('tab', { name: /Codex/ })).toBeNull();
+
+  // The list arrives; the stored choice wins over the first item.
+  act(() => {
+    setDashboardState();
+  });
+  expect(screen.getByRole('tab', { name: /Codex/ })).toHaveAttribute('aria-selected', 'true');
+});
+
+test('choosing an agent persists it by harness id', () => {
+  setDashboardState();
+
+  render(<DashboardPage />);
+  fireEvent.click(screen.getByRole('tab', { name: /Codex/ }));
+
+  expect(localStorage.getItem('hs-harness')).toBe('codex');
+  expect(screen.getByRole('tab', { name: /Codex/ })).toHaveAttribute('aria-selected', 'true');
+});
+
+test('falls back to the first agent when the stored agent no longer exists', () => {
+  setDashboardState();
+  localStorage.setItem('hs-harness', 'dsh');
+
+  render(<DashboardPage />);
+
+  expect(screen.getByRole('tab', { name: /Claude Code/ })).toHaveAttribute('aria-selected', 'true');
+});
+
+test('defaults to the first agent when nothing was saved or the value is unknown', () => {
+  setDashboardState();
+  render(<DashboardPage />);
+  expect(screen.getByRole('tab', { name: /Claude Code/ })).toHaveAttribute('aria-selected', 'true');
+
+  cleanup();
+  localStorage.setItem('hs-harness', 'not-a-harness');
+  render(<DashboardPage />);
+  expect(screen.getByRole('tab', { name: /Claude Code/ })).toHaveAttribute('aria-selected', 'true');
 });

@@ -43,6 +43,7 @@ import { Workspace } from '@/components/workspace';
 import { ConfigurationSwitcher } from '@/components/workspace/configuration-switcher';
 import { useI18n, useTranslation } from '@/lib/i18n';
 import { lineText, specText } from '@/lib/messages';
+import { readStoredHarness, storeHarness } from '@/lib/selected-harness';
 import { useAppStore } from '@/stores/app-store';
 
 type Editing = {
@@ -66,8 +67,21 @@ export function DashboardPage() {
   const [editing, setEditing] = useState<Editing | null>(null);
   const [transferOpen, setTransferOpen] = useState(false);
   const [vaultOpen, setVaultOpen] = useState(false);
-  const [selectedHarnessId, setSelectedHarnessId] = useState<HarnessId>('claude');
+  const [selectedHarnessId, setSelectedHarnessId] = useState<HarnessId>(
+    () => readStoredHarness() ?? 'claude',
+  );
   const [templateEntry, setTemplateEntry] = useState<TemplateEntry>({ id: '', create: false });
+
+  /**
+   * Selection is a preference: every change persists, so a reload restores the same
+   * agent. While the list is still loading the stored id simply resolves to nothing and
+   * the view falls back — the stored choice itself is never overwritten by the first item.
+   */
+  function selectHarness(id: HarnessId): void {
+    setSelectedHarnessId(id);
+    storeHarness(id);
+  }
+
   const editingHarness = harnesses.find((item) => item.id === editing?.harnessId);
   const selectedHarness = harnesses.find((item) => item.id === selectedHarnessId) ?? harnesses[0];
   const mainTab = view === 'history' ? 'history' : 'workspace';
@@ -134,9 +148,9 @@ export function DashboardPage() {
           <Workspace
             key={currentUser}
             selectedHarnessId={selectedHarnessId}
-            onSelectHarness={setSelectedHarnessId}
+            onSelectHarness={selectHarness}
             onConfigure={(id) => {
-              setSelectedHarnessId(id);
+              selectHarness(id);
               setView('tools');
             }}
             onHistory={() => setView('history')}
@@ -168,7 +182,7 @@ export function DashboardPage() {
               <HarnessTabs
                 harnesses={harnesses}
                 value={selectedHarness?.id}
-                onChange={setSelectedHarnessId}
+                onChange={selectHarness}
               />
             </div>
             {selectedHarness ? (
