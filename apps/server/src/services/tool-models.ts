@@ -7,6 +7,7 @@ import {
   type HarnessId,
   type ModelFavoriteLink,
   type OverwritePreview,
+  type ProfilePublic,
   pickProtocolForHarness,
   type ToolModelItem,
   type ToolModelsHarness,
@@ -67,19 +68,20 @@ export type CollectionModelProfile = DecryptedProfile & {
   providerId: string;
   providerEndpoint: string;
 };
-export type CollectionProfile = Omit<CollectionModelProfile, 'toolModelId'> & {
-  /** Stable Harness × template binding identity. */
-  toolModelId: string;
-  toolModelItemId: string;
-  toolModelOptions: Array<{
-    id: string;
-    name: string;
-    model: string;
-    baseUrl: string;
-    providerId: string;
-    providerEndpoint: string;
-  }>;
-};
+export type CollectionProfile = Omit<CollectionModelProfile, 'toolModelId'> &
+  Pick<ProfilePublic, 'harness' | 'notes' | 'overriddenTargets' | 'updatedAt'> & {
+    /** Stable Harness × template binding identity. */
+    toolModelId: string;
+    toolModelItemId: string;
+    toolModelOptions: Array<{
+      id: string;
+      name: string;
+      model: string;
+      baseUrl: string;
+      providerId: string;
+      providerEndpoint: string;
+    }>;
+  };
 type Plan = {
   user: string;
   session: string;
@@ -122,13 +124,19 @@ export interface IToolModelsService {
     connectionId: string;
     profile: string | undefined;
   }>;
+  /** The active/default model that each Harness binding must preserve during an overwrite. */
+  favoriteBindingItems(favoriteId: string): ReturnType<IToolModelsService['favoriteDraftItems']>;
   checkFavoriteRemaps(
     favoriteId: string,
     resolved: FavoriteInput,
     entries: ToolModelRemap[],
   ): OverwritePreview['blockers'];
-  /** Per-item retargeting for the overwrite flow, inside the caller's transaction. */
-  remapFavoriteConnectionsScoped(favoriteId: string, entries: readonly ToolModelRemap[]): void;
+  /** Retarget selected models and prune options removed from the template, transactionally. */
+  remapFavoriteConnectionsScoped(
+    favoriteId: string,
+    resolved: FavoriteInput,
+    entries: readonly ToolModelRemap[],
+  ): void;
 }
 export const IToolModelsService = createDecorator<IToolModelsService>('toolModelsService');
 
@@ -461,7 +469,11 @@ export class ToolModelsService implements IToolModelsService {
       return [
         {
           ...this.asCollectionModel(selected),
+          harness,
           name,
+          notes: '',
+          overriddenTargets: [],
+          updatedAt: '',
           toolModelId: favoriteId,
           toolModelItemId: selected.item.id,
           toolModelOptions: entries.map((model) => ({
@@ -493,6 +505,18 @@ export class ToolModelsService implements IToolModelsService {
     });
   }
 
+  favoriteBindingItems(favoriteId: string) {
+    const store = this.read();
+    const items = this.favoriteDraftItems(favoriteId);
+    return toolModelsHarnessSchema.options.flatMap((harness) => {
+      const active = this.activation.get(harness);
+      const activeItemId =
+        active?.tool_model_id === favoriteId ? active.tool_model_item_id : undefined;
+      const selectedId = activeItemId ?? store.collections[harness]?.draft.defaultItemId;
+      return items.filter((item) => item.harness === harness && item.itemId === selectedId);
+    });
+  }
+
   checkFavoriteRemaps(
     favoriteId: string,
     resolved: FavoriteInput,
@@ -516,11 +540,18 @@ export class ToolModelsService implements IToolModelsService {
         const before = favorites
           .get(source.favoriteId)
           ?.connections.find((entry) => entry.id === source.connectionId);
-        const connectionId = remaps.get(`${harness}/${item.id}`) ?? source.connectionId;
+        const key = `${harness}/${item.id}`;
+        const remapped = remaps.has(key);
+        const connectionId = remaps.get(key) ?? source.connectionId;
         const connection = affected
           ? resolved.connections.find((entry) => entry.id === connectionId)
           : before;
         const protocol = connection && pickProtocolForHarness(connection, harness);
+        // Non-default options follow the template: an unavailable channel removes the
+        // option instead of creating an independent overwrite decision for that model.
+        if (affected && !remapped && (!connection || !protocol)) {
+          continue;
+        }
         const subject = {
           harness,
           model: before ? `${before.label} · ${before.requestModelId}` : source.connectionId,
@@ -561,10 +592,11 @@ export class ToolModelsService implements IToolModelsService {
     return problems;
   }
 
-  remapFavoriteConnectionsScoped(favoriteId: string, entries: readonly ToolModelRemap[]): void {
-    if (!entries.length) {
-      return;
-    }
+  remapFavoriteConnectionsScoped(
+    favoriteId: string,
+    resolved: FavoriteInput,
+    entries: readonly ToolModelRemap[],
+  ): void {
     const scoped = new Map(
       entries.map((entry) => [`${entry.harness}/${entry.itemId}`, entry.connectionId] as const),
     );
@@ -576,23 +608,34 @@ export class ToolModelsService implements IToolModelsService {
         continue;
       }
       let dirty = false;
-      const items = state.draft.items.map((item) => {
+      const items = state.draft.items.flatMap((item) => {
         if (item.source.kind !== 'favorite' || item.source.favoriteId !== favoriteId) {
-          return item;
+          return [item];
         }
-        const nextId = scoped.get(`${harness}/${item.id}`);
-        if (!nextId || nextId === item.source.connectionId) {
-          return item;
+        const key = `${harness}/${item.id}` as const;
+        const remapped = scoped.has(key);
+        const nextId = scoped.get(key) ?? item.source.connectionId;
+        const connection = resolved.connections.find((entry) => entry.id === nextId);
+        const supported = connection && pickProtocolForHarness(connection, harness);
+        if (!remapped && !supported) {
+          dirty = true;
+          return [];
+        }
+        if (!supported || nextId === item.source.connectionId) {
+          return [item];
         }
         dirty = true;
-        return { ...item, source: { ...item.source, connectionId: nextId } };
+        return [{ ...item, source: { ...item.source, connectionId: nextId } }];
       });
       if (dirty) {
         changed = true;
+        const defaultItemId = items.some((item) => item.id === state.draft.defaultItemId)
+          ? state.draft.defaultItemId
+          : null;
         store.collections[harness] = {
           ...state,
           revision: state.revision + 1,
-          draft: { ...state.draft, items },
+          draft: { ...state.draft, items, defaultItemId },
         };
       }
     }

@@ -16,6 +16,7 @@ import {
   type OverwriteRemap,
   overwriteReferenceKey,
   type ProfilePublic,
+  pickProtocolForHarness,
   resolveFavorite,
   WARNING_CODES,
 } from '@seaveyon/harness-switch-shared';
@@ -69,6 +70,7 @@ type OverwriteRecord = {
   affected: OverwritePreview['affected'];
   blockers: OverwritePreview['blockers'];
   toolModelEntries: ToolModelRemap[];
+  toolModelsTouched: boolean;
   managedProfilesHash: string;
   toolModelsHash: string;
   items: Array<{ public: FavoritePlanItem; fingerprint: string }>;
@@ -106,6 +108,7 @@ export interface IModelFavoriteApplyService {
     resolved: ModelFavorite;
     remaps: OverwriteRemap[];
     toolModelEntries: OverwriteRecord['toolModelEntries'];
+    toolModelsTouched: boolean;
   };
   prepareRegularUpdate(
     favorite: ModelFavorite,
@@ -114,6 +117,7 @@ export interface IModelFavoriteApplyService {
     resolved: FavoriteInput;
     remaps: OverwriteRemap[];
     toolModelEntries: ToolModelRemap[];
+    toolModelsTouched: boolean;
   };
   consumeOverwrite(approvalId: string): void;
 }
@@ -429,11 +433,8 @@ export class ModelFavoriteApplyService implements IModelFavoriteApplyService {
     if (favorite.revision !== request.expectedRevision) {
       throw failure(ERROR_CODES.favoriteRevisionConflict);
     }
-    const { resolution, affected, blockers, toolModelEntries } = this.resolveOverwrite(
-      favorite,
-      request.draft,
-      request.remaps,
-    );
+    const { resolution, affected, blockers, toolModelEntries, toolModelsTouched } =
+      this.resolveOverwrite(favorite, request.draft, request.remaps);
     const synthesized: ModelFavorite = { ...favorite, ...resolution.resolved };
     const items: Array<{ public: FavoritePlanItem; fingerprint: string }> = [];
     for (const remap of resolution.remaps) {
@@ -494,6 +495,7 @@ export class ModelFavoriteApplyService implements IModelFavoriteApplyService {
       affected,
       blockers,
       toolModelEntries,
+      toolModelsTouched,
       toolModelsHash: this.toolModelsStateHash(),
       managedProfilesHash: this.managedProfilesHash(affected),
       items,
@@ -512,6 +514,7 @@ export class ModelFavoriteApplyService implements IModelFavoriteApplyService {
     resolved: ModelFavorite;
     remaps: OverwriteRemap[];
     toolModelEntries: OverwriteRecord['toolModelEntries'];
+    toolModelsTouched: boolean;
   } {
     const record = this.overwrites.get(params.approvalId);
     if (
@@ -538,15 +541,13 @@ export class ModelFavoriteApplyService implements IModelFavoriteApplyService {
     ) {
       throw failure(ERROR_CODES.favoritePlanStale);
     }
-    const { resolution, affected, blockers, toolModelEntries } = this.resolveOverwrite(
-      this.favorites.get(params.favoriteId),
-      params.next,
-      params.remaps,
-    );
+    const { resolution, affected, blockers, toolModelEntries, toolModelsTouched } =
+      this.resolveOverwrite(this.favorites.get(params.favoriteId), params.next, params.remaps);
     if (
       blockers.length ||
       canon(affected) !== canon(record.affected) ||
       canon(toolModelEntries) !== canon(record.toolModelEntries) ||
+      toolModelsTouched !== record.toolModelsTouched ||
       canon(resolution.remaps) !== canon(record.remaps) ||
       canon(resolution.resolved) !== canon(createFavoriteRequestSchema.parse(record.resolved))
     ) {
@@ -564,6 +565,7 @@ export class ModelFavoriteApplyService implements IModelFavoriteApplyService {
       resolved: record.resolved,
       remaps: record.remaps,
       toolModelEntries: record.toolModelEntries,
+      toolModelsTouched: record.toolModelsTouched,
     };
   }
 
@@ -572,18 +574,20 @@ export class ModelFavoriteApplyService implements IModelFavoriteApplyService {
   }
 
   prepareRegularUpdate(favorite: ModelFavorite, draft: FavoriteInput) {
-    const { resolution, affected, blockers, toolModelEntries } = this.resolveOverwrite(
-      favorite,
-      draft,
-      [],
-    );
+    const { resolution, affected, blockers, toolModelEntries, toolModelsTouched } =
+      this.resolveOverwrite(favorite, draft, []);
     if (
       blockers.length ||
       affected.some((row) => row.collectionManaged && row.profile !== undefined)
     ) {
       throw failure(ERROR_CODES.favoriteConnectionInUse);
     }
-    return { resolved: resolution.resolved, remaps: resolution.remaps, toolModelEntries };
+    return {
+      resolved: resolution.resolved,
+      remaps: resolution.remaps,
+      toolModelEntries,
+      toolModelsTouched,
+    };
   }
 
   private resolveOverwrite(
@@ -591,11 +595,12 @@ export class ModelFavoriteApplyService implements IModelFavoriteApplyService {
     draft: FavoriteInput,
     remaps: OverwriteRemap[],
   ) {
-    // Collection items have exactly one owner: tool-models. Legacy generated profiles
-    // are internal projections and never become a second overwrite reference.
+    // A Harness binding has one overwrite decision: the model it currently starts.
+    // Other model options follow the template and disappear when their channel is removed.
+    const draftItems = this.toolModels.favoriteDraftItems(favorite.id);
     const refs: OverwriteReference[] = [
       ...this.linkedReferences(favorite.id),
-      ...this.toolModels.favoriteDraftItems(favorite.id).map((item) => ({
+      ...this.toolModels.favoriteBindingItems(favorite.id).map((item) => ({
         harness: item.harness,
         itemId: item.itemId,
         collectionId: item.favoriteId,
@@ -618,14 +623,6 @@ export class ModelFavoriteApplyService implements IModelFavoriteApplyService {
       };
     });
     const choices = new Map(affected.map((row) => [overwriteReferenceKey(row), row.connectionId]));
-    const toolModelEntries = this.toolModels
-      .favoriteDraftItems(favorite.id)
-      .flatMap((item): ToolModelRemap[] => {
-        const connectionId = choices.get(
-          overwriteReferenceKey({ harness: item.harness, itemId: item.itemId }),
-        );
-        return connectionId ? [{ harness: item.harness, itemId: item.itemId, connectionId }] : [];
-      });
     const blockers: OverwritePreview['blockers'] = affected.flatMap((row) =>
       row.connectionId
         ? []
@@ -638,17 +635,62 @@ export class ModelFavoriteApplyService implements IModelFavoriteApplyService {
             },
           ],
     );
+    let toolModelEntries: ToolModelRemap[] = [];
+    let toolModelsTouched = false;
     if (!resolved.success) {
       blockers.push({ code: ERROR_CODES.favoriteConnectionInUse });
     } else {
       resolution.resolved = resolved.data;
+      for (const item of draftItems) {
+        const key = overwriteReferenceKey({ harness: item.harness, itemId: item.itemId });
+        if (choices.get(key)) {
+          continue;
+        }
+        const retained = resolved.data.connections.find((entry) => entry.id === item.connectionId);
+        if (retained && pickProtocolForHarness(retained, item.harness)) {
+          continue;
+        }
+        const previous = favorite.connections.find((entry) => entry.id === item.connectionId);
+        const equivalents = previous
+          ? resolved.data.connections.filter(
+              (entry) =>
+                entry.id !== previous.id &&
+                entry.providerId === previous.providerId &&
+                entry.endpointKey === previous.endpointKey &&
+                entry.requestModelId === previous.requestModelId &&
+                pickProtocolForHarness(entry, item.harness),
+            )
+          : [];
+        // Protocol-copy collapse remains automatic for every model option, even though
+        // only the active/default model is allowed to create an overwrite row.
+        if (equivalents.length === 1) {
+          choices.set(key, equivalents[0]!.id);
+        }
+      }
+      toolModelEntries = draftItems.flatMap((item): ToolModelRemap[] => {
+        const connectionId = choices.get(
+          overwriteReferenceKey({ harness: item.harness, itemId: item.itemId }),
+        );
+        return connectionId ? [{ harness: item.harness, itemId: item.itemId, connectionId }] : [];
+      });
+      toolModelsTouched = draftItems.some((item) => {
+        const nextId =
+          choices.get(overwriteReferenceKey({ harness: item.harness, itemId: item.itemId })) ??
+          item.connectionId;
+        const connection = resolved.data.connections.find((entry) => entry.id === nextId);
+        return (
+          nextId !== item.connectionId ||
+          !connection ||
+          !pickProtocolForHarness(connection, item.harness)
+        );
+      });
       if (blockers.length === 0) {
         blockers.push(
           ...this.toolModels.checkFavoriteRemaps(favorite.id, resolved.data, toolModelEntries),
         );
       }
     }
-    return { resolution, affected, blockers, toolModelEntries };
+    return { resolution, affected, blockers, toolModelEntries, toolModelsTouched };
   }
 
   private managedProfilesHash(affected: OverwritePreview['affected']): string {

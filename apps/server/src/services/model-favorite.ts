@@ -176,7 +176,7 @@ export class ModelFavoriteService implements IModelFavoriteService {
             metadata: [
               'favorites',
               'profiles',
-              ...(prepared.toolModelEntries.length ? (['toolModels'] as const) : []),
+              ...(prepared.toolModelsTouched ? (['toolModels'] as const) : []),
             ],
           },
           () => {
@@ -193,7 +193,11 @@ export class ModelFavoriteService implements IModelFavoriteService {
                 });
               }
             }
-            this.toolModels.remapFavoriteConnectionsScoped(current.id, prepared.toolModelEntries);
+            this.toolModels.remapFavoriteConnectionsScoped(
+              current.id,
+              prepared.resolved,
+              prepared.toolModelEntries,
+            );
             return saved;
           },
         ),

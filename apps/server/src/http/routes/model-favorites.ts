@@ -22,6 +22,7 @@ import { IModelFavoriteService } from '../../services/model-favorite';
 import { IModelFavoriteApplyService } from '../../services/model-favorite-apply';
 import { IModelFavoriteStore } from '../../services/model-favorite-store';
 import { IProfileService } from '../../services/profiles';
+import { IToolModelsService } from '../../services/tool-models';
 import { param } from '../params';
 import { readJsonBody, readOptionalJsonBody } from '../validate';
 
@@ -32,6 +33,7 @@ export function createModelFavoriteRoutes(services: InstantiationService): Hono 
   const apply = services.get(IModelFavoriteApplyService);
   const adapters = services.get(IAdapterRegistry);
   const profiles = services.get(IProfileService);
+  const toolModels = services.get(IToolModelsService);
   const backups = services.get(IFavoriteBackupService);
   const environment = services.get(IEnvironmentService);
   app.get('/backups', (c) => c.json({ code: FAVORITE_CODES.result, data: backups.list() }));
@@ -51,7 +53,12 @@ export function createModelFavoriteRoutes(services: InstantiationService): Hono 
         ...favorite,
         references: favorite.references.map((ref) => ({
           ...ref,
-          ...apply.state(profiles.get(ref.harness, ref.name)!),
+          ...apply.state(
+            // Collection bindings are virtual profiles; only ordinary linked profiles
+            // exist in the profile store.
+            profiles.get(ref.harness, ref.name) ??
+              toolModels.collectionProfile(ref.harness, { name: ref.name })!,
+          ),
         })),
       })),
     }),
