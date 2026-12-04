@@ -21,7 +21,13 @@ import { IProfileService } from './profiles';
 import { IToolModelsService } from './tool-models';
 import { IVaultService } from './vault';
 
-export type FavoriteReference = { harness: HarnessId; name: string; link: ModelFavoriteLink };
+export type FavoriteReference = {
+  harness: HarnessId;
+  name: string;
+  link: ModelFavoriteLink;
+  itemId?: string;
+  modelItemId?: string;
+};
 export type FavoriteCapture = {
   harness: HarnessId;
   name: string;
@@ -84,13 +90,19 @@ export class ModelFavoriteService implements IModelFavoriteService {
             ? [{ harness, name: profile.name, link: profile.modelFavorite }]
             : [],
         ),
-      ...this.toolModels
-        .collectionProfiles(harness)
-        .flatMap((profile) =>
-          profile.modelFavorite.favoriteId === id
-            ? [{ harness, name: profile.name, link: profile.modelFavorite }]
-            : [],
-        ),
+      ...this.toolModels.collectionProfiles(harness).flatMap((profile) =>
+        profile.modelFavorite.favoriteId === id
+          ? [
+              {
+                harness,
+                name: profile.name,
+                link: profile.modelFavorite,
+                itemId: profile.toolModelId,
+                modelItemId: profile.toolModelItemId,
+              },
+            ]
+          : [],
+      ),
     ]);
   }
 
@@ -342,6 +354,9 @@ export class ModelFavoriteService implements IModelFavoriteService {
     }
     this.backups.protect('change', () => {
       for (const ref of this.references(id)) {
+        if (ref.itemId) {
+          continue;
+        }
         this.profiles.setFavoriteLink(ref.harness, ref.name, {
           ...ref.link,
           ignoredRevision: revision,

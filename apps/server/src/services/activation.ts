@@ -150,9 +150,10 @@ export class ActivationService implements IActivationService {
     if (stored.official) {
       return undefined;
     }
-    const legacyItemId = stored.tool_model_id
-      ? undefined
-      : this.toolModels.collectionItemId(harness, stored.name);
+    const legacyItemId =
+      stored.tool_model_id || this.profiles.get(harness, stored.name)
+        ? undefined
+        : this.toolModels.collectionItemId(harness, stored.name);
     const itemId = stored.tool_model_id ?? legacyItemId;
     if (!itemId) {
       return undefined;
@@ -188,7 +189,10 @@ export class ActivationService implements IActivationService {
 
   activate(harness: HarnessId, name: string, modelItemId?: string): ActivationResult {
     const adapter = this.adapters.get(harness);
-    const collection = this.toolModels.collectionProfile(harness, { name, modelItemId });
+    const collection =
+      modelItemId || !this.profiles.get(harness, name)
+        ? this.toolModels.collectionProfile(harness, { name, modelItemId })
+        : undefined;
     const profile = collection ?? this.profiles.decrypt(harness, name);
     adapter.validate?.(profile);
 
@@ -303,7 +307,10 @@ export class ActivationService implements IActivationService {
 
   preview(harness: HarnessId, name: string, modelItemId?: string): PreviewTarget[] {
     const adapter = this.adapters.get(harness);
-    const collection = this.toolModels.collectionProfile(harness, { name, modelItemId });
+    const collection =
+      modelItemId || !this.profiles.get(harness, name)
+        ? this.toolModels.collectionProfile(harness, { name, modelItemId })
+        : undefined;
     const profile = collection ?? this.profiles.decrypt(harness, name);
     const targets = adapter.targets();
     const current = this.readCurrent(targets);
@@ -474,7 +481,9 @@ export class ActivationService implements IActivationService {
     const adapter = this.adapters.get(harness);
     const collection = bindingId
       ? this.toolModels.collectionProfile(harness, { itemId: bindingId, modelItemId })
-      : this.toolModels.collectionProfile(harness, { name, modelItemId });
+      : modelItemId || !this.profiles.get(harness, name)
+        ? this.toolModels.collectionProfile(harness, { name, modelItemId })
+        : undefined;
     const profile = collection ?? this.profiles.decrypt(harness, name);
     const targets = adapter.targets();
     let current = this.readCurrent(targets);

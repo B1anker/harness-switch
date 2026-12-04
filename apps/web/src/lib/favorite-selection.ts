@@ -26,12 +26,21 @@ export function favoriteSelection(
 ): FavoritePlanRequest['items'][number] {
   const connections = compatibleConnections(favorite, harness.id, targets);
   const linked = harness.profiles.filter(
-    (profile) => profile.modelFavorite?.favoriteId === favorite.id,
+    (profile) =>
+      profile.modelFavorite?.favoriteId === favorite.id &&
+      !profile.toolModelId &&
+      !profile.modelFavorite.collectionOverrides,
   );
   const current = linked.find(
     (profile) => !harness.active?.official && profile.name === harness.active?.name,
   );
-  const existing = current ?? (linked.length === 1 ? linked[0] : undefined);
+  const sameName = harness.profiles.find(
+    (profile) =>
+      profile.name === favorite.name.replace(/[\\/]/g, '-') &&
+      !profile.modelFavorite &&
+      !profile.toolModelId,
+  );
+  const existing = current ?? (linked.length === 1 ? linked[0] : sameName);
   const remembered = existing?.modelFavorite?.connectionId;
   const preferred =
     favorite.toolBindings?.[harness.id]?.defaultModelId ?? favorite.defaultConnectionId;

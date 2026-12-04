@@ -453,14 +453,7 @@ export class ToolModelsService implements IToolModelsService {
       const baseName = favorite.name.replace(/[\\/]/g, '-').slice(0, 120);
       let name = baseName;
       let suffix = 2;
-      while (true) {
-        const prior = this.profiles.get(harness, name);
-        const ownedLegacy =
-          prior?.modelFavorite?.collectionOverrides !== undefined &&
-          prior.modelFavorite.favoriteId === favoriteId;
-        if (!names.has(name) && (!prior || ownedLegacy)) {
-          break;
-        }
+      while (names.has(name)) {
         const tail = ` · ${suffix++}`;
         name = `${baseName.slice(0, 120 - tail.length)}${tail}`;
       }

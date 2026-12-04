@@ -54,10 +54,12 @@ export function createModelFavoriteRoutes(services: InstantiationService): Hono 
         references: favorite.references.map((ref) => ({
           ...ref,
           ...apply.state(
-            // Collection bindings are virtual profiles; only ordinary linked profiles
-            // exist in the profile store.
-            profiles.get(ref.harness, ref.name) ??
-              toolModels.collectionProfile(ref.harness, { name: ref.name })!,
+            ref.itemId
+              ? toolModels.collectionProfile(ref.harness, {
+                  itemId: ref.itemId,
+                  modelItemId: ref.modelItemId,
+                })!
+              : profiles.get(ref.harness, ref.name)!,
           ),
         })),
       })),

@@ -262,19 +262,15 @@ export class ModelFavoriteApplyService implements IModelFavoriteApplyService {
       throw failure(ERROR_CODES.favoriteEndpointMissing);
     }
     const adapter = this.adapters.get(selection.harness);
-    let name = selection.profile ?? favorite.name.replace(/[\\/]/g, '-');
-    if (!selection.existing && !selection.profile) {
-      let suffix = 2;
-      const base = name;
-      while (this.profiles.get(selection.harness, name)) {
-        name = `${base.slice(0, 110)}-${suffix++}`;
-      }
-    }
+    const name = selection.profile ?? favorite.name.replace(/[\\/]/g, '-');
     const prior = this.profiles.get(selection.harness, name);
-    if (prior?.modelFavorite?.collectionOverrides) {
+    if (prior?.modelFavorite?.collectionOverrides || prior?.toolModelId) {
       throw failure(ERROR_CODES.toolModelsConflict);
     }
-    if (selection.existing ? prior?.modelFavorite?.favoriteId !== favorite.id : !!prior) {
+    // An unlinked same-name profile is the template's target, not a naming conflict.
+    const existing =
+      !!prior && (!prior.modelFavorite || prior.modelFavorite.favoriteId === favorite.id);
+    if ((selection.existing && !prior) || (prior && !existing)) {
       throw failure(ERROR_CODES.favoriteInUse);
     }
     if (prior?.overriddenTargets.length) {
@@ -388,6 +384,7 @@ export class ModelFavoriteApplyService implements IModelFavoriteApplyService {
         'apiKey',
       liveState: 'unknown',
       ...selection,
+      existing,
       profile: name,
       projection,
       resolved: resolveFavorite(favorite, connection),

@@ -16,6 +16,7 @@ import { IEnvironmentService } from '../src/services/environment';
 import { IFavoriteBackupService } from '../src/services/favorite-backup';
 import { IFileService } from '../src/services/files';
 import { IJournalService } from '../src/services/journal';
+import { IModelFavoriteService } from '../src/services/model-favorite';
 import { IProfileService } from '../src/services/profiles';
 import { IToolModelsService } from '../src/services/tool-models';
 import { asSession, createSandbox, createTestApp, loginAgain, type Sandbox } from './support';
@@ -544,6 +545,126 @@ test('one template binding activates another model without changing configuratio
   );
   expect(overview.items.find((item) => item.id === 'dsh')?.profiles).toHaveLength(1);
   expect((await app.post(`${path}?itemId=not-a-uuid`, {})).status).toBe(400);
+});
+
+test('ordinary profiles and template bindings can share a name without activation ambiguity', async () => {
+  const { app, favorites, request, apply, models, adapter } = await setup('dsh');
+  const itemId = request.draft.items[0]!.id;
+  request.draft.defaultItemId = itemId;
+  await apply();
+  const profiles = app.services.get(IProfileService);
+  profiles.upsert(
+    'dsh',
+    {
+      name: 'model-0',
+      model: 'external-model',
+      baseUrl: 'https://elsewhere.example',
+      apiKey: 'external-secret',
+    },
+    true,
+  );
+
+  expect(models.collectionProfiles('dsh').map((profile) => profile.name)).toEqual([
+    'model-0',
+    'model-1',
+  ]);
+  const overview = await app.json<{
+    items: Array<{ id: string; profiles: Array<{ name: string; toolModelItemId?: string }> }>;
+  }>('/api/harnesses');
+  const listed = overview.items.find((item) => item.id === 'dsh')?.profiles;
+  expect(listed).toHaveLength(3);
+  expect(listed?.filter((profile) => profile.name === 'model-0')).toHaveLength(2);
+
+  const activation = app.services.get(IActivationService);
+  const activeModel = (targets: Array<{ key: string; content: string }>) =>
+    adapter.detect!(Object.fromEntries(targets.map((target) => [target.key, target.content]))).find(
+      (profile) => profile.active,
+    )?.model;
+  expect(activeModel(activation.preview('dsh', 'model-0'))).toBe('external-model');
+  expect(activeModel(activation.preview('dsh', 'model-0', itemId))).toBe('request-0');
+
+  activation.activate('dsh', 'model-0');
+  expect(activation.getActive('dsh')).toMatchObject({
+    name: 'model-0',
+    model: 'external-model',
+  });
+  expect(activation.getActive('dsh')?.toolModelId).toBeUndefined();
+  expect(activation.decryptActive('dsh')?.model).toBe('external-model');
+
+  activation.activate('dsh', 'model-0', itemId);
+  expect(activation.getActive('dsh')).toMatchObject({
+    name: 'model-0',
+    model: 'request-0',
+    toolModelId: favorites[0]!.id,
+    toolModelItemId: itemId,
+  });
+  expect(activation.decryptActive('dsh')?.model).toBe('request-0');
+});
+
+test('virtual template references report their own state and never modify a same-name profile', async () => {
+  const { app, favorites, request, apply } = await setup('dsh');
+  const itemId = request.draft.items[0]!.id;
+  request.draft.defaultItemId = itemId;
+  await apply();
+  const profiles = app.services.get(IProfileService);
+  profiles.upsert(
+    'dsh',
+    {
+      name: 'model-0',
+      model: 'external-model',
+      baseUrl: 'https://elsewhere.example',
+      apiKey: 'external-secret',
+    },
+    true,
+  );
+  const favorite = favorites[0]!;
+  const favoriteService = app.services.get(IModelFavoriteService);
+  expect(favoriteService.references(favorite.id)).toContainEqual(
+    expect.objectContaining({
+      name: 'model-0',
+      itemId: favorite.id,
+      modelItemId: itemId,
+    }),
+  );
+  const updated = favoriteService.update(favorite.id, {
+    expectedRevision: favorite.revision,
+    connections: [{ ...favorite.connections[0]!, requestModelId: 'request-next' }],
+  });
+
+  const getProfile = spyOn(profiles, 'get');
+  const { data } = await app.json<{
+    data: Array<
+      ModelFavorite & {
+        references: Array<{ itemId?: string; modelItemId?: string; needsUpdate: boolean }>;
+      }
+    >;
+  }>('/api/model-favorites');
+  expect(getProfile).not.toHaveBeenCalledWith('dsh', 'model-0');
+  expect(
+    data
+      .find((entry) => entry.id === favorite.id)
+      ?.references.find((reference) => reference.itemId === favorite.id),
+  ).toMatchObject({ modelItemId: itemId, needsUpdate: false });
+
+  const before = profiles.get('dsh', 'model-0');
+  favoriteService.ignoreUpdates(favorite.id, updated.revision);
+  expect(profiles.get('dsh', 'model-0')).toEqual(before);
+  expect(profiles.get('dsh', 'model-0')?.modelFavorite).toBeUndefined();
+});
+
+test('only colliding virtual template bindings receive a readable suffix', async () => {
+  const { app, favorites, apply, models } = await setup('dsh');
+  await apply();
+  const second = favorites[1]!;
+  await app.patch(`/api/model-favorites/${second.id}`, {
+    expectedRevision: second.revision,
+    name: favorites[0]!.name,
+  });
+
+  expect(models.collectionProfiles('dsh').map((profile) => profile.name)).toEqual([
+    'model-0',
+    'model-0 · 2',
+  ]);
 });
 
 test('a stale raw profile entry does not block virtual models or the harness overview', async () => {
