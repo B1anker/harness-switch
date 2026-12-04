@@ -14,7 +14,7 @@
     "dev:server": "bun run --filter @seaveyon/harness-switch dev",
     "build": "bun run --filter @seaveyon/harness-switch-web build && bun run --filter @seaveyon/harness-switch build",
     "start": "bun run --filter @seaveyon/harness-switch start",
-    "test": "bun run --filter @seaveyon/harness-switch test && bun run --filter @seaveyon/harness-switch-web test",
+    "test": "bun run --filter '@seaveyon/harness-switch*' --concurrent test",
     "lint": "oxlint .",
     "lint:fix": "oxlint . --fix",
     "typecheck": "bun check --no-script -p apps/server/tsconfig.json && bun check --no-script -p apps/web/tsconfig.json",

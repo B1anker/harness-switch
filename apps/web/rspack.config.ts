@@ -2,7 +2,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { defineConfig } from '@rspack/cli';
 import { rspack } from '@rspack/core';
-import ReactRefreshPlugin from '@rspack/plugin-react-refresh';
+import { ReactRefreshRspackPlugin } from '@rspack/plugin-react-refresh';
 
 const rootDir = path.dirname(fileURLToPath(import.meta.url));
 const isDev = process.env.NODE_ENV !== 'production';
@@ -67,9 +67,6 @@ export default defineConfig({
       },
     ],
   },
-  experiments: {
-    css: true,
-  },
   plugins: [
     new rspack.HtmlRspackPlugin({
       template: './index.html',
@@ -83,7 +80,7 @@ export default defineConfig({
         },
       ],
     }),
-    isDev ? new ReactRefreshPlugin() : undefined,
+    isDev ? new ReactRefreshRspackPlugin() : undefined,
   ].filter(Boolean),
   devServer: {
     port: 5173,
