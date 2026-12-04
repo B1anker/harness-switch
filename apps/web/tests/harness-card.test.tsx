@@ -1,8 +1,19 @@
 import { beforeEach, expect, test } from '@rstest/core';
 import type { ProfilePublic } from '@seaveyon/harness-switch-shared';
-import { fireEvent, render, screen } from '@testing-library/react';
+import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { HarnessCard } from '@/components/harness-card';
-import { harnessFixture, profileFixture, status, stubFetch, stubStoreActions } from './support';
+import {
+  favoriteFixture,
+  favoritePlanFixture,
+  favoriteTargetFixture,
+  harnessFixture,
+  profileFixture,
+  renderWithI18n,
+  setStoreState,
+  status,
+  stubFetch,
+  stubStoreActions,
+} from './support';
 
 beforeEach(() => {
   // The activation dialog fetches a preview on open; keep it offline in unit tests.
@@ -29,7 +40,8 @@ test('shows the active profile and marks the one taken over by hand', () => {
     />,
   );
 
-  expect(screen.getByText('当前：openrouter-main')).toBeInTheDocument();
+  expect(screen.getByText('当前激活 · openrouter-main')).toBeInTheDocument();
+  expect(screen.queryByText('当前：openrouter-main')).toBeNull();
   expect(screen.getByText('已激活', { selector: '[data-slot="badge"]' })).toBeInTheDocument();
   expect(screen.getByText('手动接管')).toBeInTheDocument();
   expect(screen.getByText('https://api.example.com/v1')).toBeInTheDocument();
@@ -368,7 +380,250 @@ test('a template-linked profile opens the template instead of the profile editor
   );
 
   expect(screen.queryByRole('button', { name: '编辑 openrouter-main' })).toBeNull();
-  fireEvent.click(screen.getByRole('button', { name: '编辑模板' }));
+  expect(screen.queryByRole('button', { name: '编辑模板' })).toBeNull();
+  fireEvent.click(screen.getByRole('button', { name: '模板' }));
   expect(opened).toEqual([favoriteId]);
   expect(edited).toEqual([]);
+});
+
+test('lists all write targets with full paths and previews redacted file contents', async () => {
+  stubFetch((url) => {
+    if (url.endsWith('/targets')) {
+      return {
+        targets: [
+          {
+            key: 'settings',
+            label: 'settings.json',
+            path: '/Users/tester/very/long/path/to/.claude/settings.json',
+            format: 'json',
+            status: 'present',
+            content: '{\n  "env": {\n    "ANTHROPIC_AUTH_TOKEN": "[redacted]"\n  }\n}\n',
+          },
+          {
+            key: 'gateway',
+            label: 'hsw-gateway/config.json',
+            path: '/Users/tester/very/long/path/to/hsw-gateway/config.json',
+            format: 'json',
+            status: 'missing',
+            content: null,
+          },
+        ],
+      };
+    }
+    return status(500, { error: 'offline' });
+  });
+
+  render(
+    <HarnessCard
+      harness={harnessFixture({
+        targets: [
+          {
+            key: 'settings',
+            label: 'settings.json',
+            path: '/Users/tester/very/long/path/to/.claude/settings.json',
+            format: 'json',
+          },
+          {
+            key: 'gateway',
+            label: 'hsw-gateway/config.json',
+            path: '/Users/tester/very/long/path/to/hsw-gateway/config.json',
+            format: 'json',
+          },
+        ],
+      })}
+      onAdd={() => {}}
+      onEdit={() => {}}
+    />,
+  );
+
+  const settingsPill = screen.getByRole('button', { name: 'settings.json' });
+  const gatewayPill = screen.getByRole('button', { name: 'hsw-gateway/config.json' });
+  expect(settingsPill).toHaveAttribute(
+    'title',
+    '/Users/tester/very/long/path/to/.claude/settings.json',
+  );
+  expect(gatewayPill).toHaveAttribute(
+    'title',
+    '/Users/tester/very/long/path/to/hsw-gateway/config.json',
+  );
+
+  fireEvent.click(gatewayPill);
+  expect(await screen.findByText(/尚未生成该文件/)).toBeInTheDocument();
+  fireEvent.click(screen.getByRole('tab', { name: /settings\.json/ }));
+  expect(
+    await screen.findByText('/Users/tester/very/long/path/to/.claude/settings.json'),
+  ).toBeInTheDocument();
+  expect(await screen.findByText(/ANTHROPIC_AUTH_TOKEN/)).toBeInTheDocument();
+});
+
+test('template-linked rows omit redundant linked text, inspect updates inline, and quick-switch models', async () => {
+  const baseFavorite = favoriteFixture('cpa', 'agent-router/deepseek-v4.1-flash');
+  const firstConnection = {
+    ...baseFavorite.connections[0]!,
+    protocol: 'anthropic-messages' as const,
+    protocols: ['anthropic-messages' as const],
+  };
+  const secondConnection = {
+    ...firstConnection,
+    id: '00000000-0000-4000-8000-000000000099',
+    requestModelId: 'kimi/k3.1-pro',
+  };
+  const favorite = {
+    ...baseFavorite,
+    connections: [firstConnection, secondConnection],
+    references: [
+      {
+        harness: 'claude-desktop' as const,
+        name: 'cpa',
+        needsUpdate: true,
+        diverged: false,
+        sourceMissing: false,
+        connectionMissing: false,
+      },
+    ],
+  };
+  const plan = favoritePlanFixture(favorite);
+  const switchCalls: unknown[][] = [];
+  setStoreState({
+    favorites: [favorite],
+    favoriteTargets: {
+      [favorite.id]: [
+        {
+          ...favoriteTargetFixture(favorite),
+          harness: 'claude-desktop',
+          connections: [
+            favoriteTargetFixture(favorite).connections[0]!,
+            {
+              ...favoriteTargetFixture(favorite).connections[0]!,
+              id: secondConnection.id,
+            },
+          ],
+        },
+      ],
+    },
+    quickSwitchFavoriteModel: async (...args: unknown[]) => {
+      switchCalls.push(args);
+      return 'switched';
+    },
+    planFavorite: async (request) => {
+      setStoreState({
+        favoritePlan: {
+          ...plan,
+          items: [
+            {
+              ...plan.items[0]!,
+              harness: 'claude-desktop',
+              profile: 'cpa',
+              connectionId: request.items[0]!.connectionId,
+              mode: 'activate',
+              diff: [{ field: 'extras.effortLevel', before: 'medium', after: 'high' }],
+            },
+          ],
+        },
+      });
+    },
+  });
+  stubStoreActions(['loadFavoriteTargets', 'loadFavorites']);
+
+  const linkedProfile = profileFixture({
+    harness: 'claude-desktop',
+    name: 'cpa',
+    model: 'agent-router/deepseek-v4.1-flash',
+    modelFavorite: {
+      favoriteId: favorite.id,
+      connectionId: favorite.connections[0]!.id,
+      appliedRevision: 1,
+      projectionVersion: 1,
+      baseline: {
+        harness: 'claude-desktop',
+        model: 'agent-router/deepseek-v4.1-flash',
+        providerId: '',
+        providerEndpoint: '',
+        extras: {},
+      },
+    },
+  });
+
+  renderWithI18n(
+    <HarnessCard
+      harness={harnessFixture({
+        id: 'claude-desktop',
+        label: 'Claude Desktop',
+        active: {
+          name: 'cpa',
+          baseUrl: linkedProfile.baseUrl,
+          model: linkedProfile.model,
+        },
+        profiles: [linkedProfile],
+      })}
+      onAdd={() => {}}
+      onEdit={() => {}}
+      onOpenTemplate={() => {}}
+      switching
+    />,
+  );
+
+  expect(screen.queryByText(/关联模板/)).toBeNull();
+  const updateButton = screen.getByRole('button', { name: '有更新' });
+  expect(updateButton).toBeInTheDocument();
+
+  // Clicking "有更新" opens the diff tab with the saved parameter diff expanded.
+  fireEvent.click(updateButton);
+  expect(await screen.findByText('extras.effortLevel')).toBeVisible();
+  fireEvent.click(screen.getByRole('button', { name: '关闭对话框' }));
+
+  // Picking another model from the inline dropdown on an active template switches immediately.
+  expect(screen.queryByRole('button', { name: '生效中' })).toBeNull();
+  expect(screen.queryByRole('button', { name: '使用此配置' })).toBeNull();
+  fireEvent.click(screen.getByRole('combobox', { name: '启动默认模型' }));
+  fireEvent.click(screen.getByRole('option', { name: 'kimi/k3.1-pro' }));
+  await waitFor(() =>
+    expect(switchCalls).toEqual([[favorite, 'claude-desktop', 'cpa', secondConnection.id]]),
+  );
+  expect(screen.queryByRole('dialog')).toBeNull();
+});
+
+test('switching between an active configuration and another template opens the confirmation dialog', () => {
+  const favorite = favoriteFixture('cpa', 'agent-router/deepseek-v4.1-flash');
+  favorite.connections[0]!.protocol = 'anthropic-messages';
+  favorite.connections[0]!.protocols = ['anthropic-messages'];
+  setStoreState({ favorites: [favorite] });
+  stubStoreActions(['loadFavorites']);
+
+  const linkedProfile = profileFixture({
+    harness: 'claude-desktop',
+    name: 'cpa',
+    model: 'agent-router/deepseek-v4.1-flash',
+    modelFavorite: {
+      favoriteId: favorite.id,
+      connectionId: favorite.connections[0]!.id,
+      appliedRevision: 1,
+      projectionVersion: 1,
+      baseline: {
+        harness: 'claude-desktop',
+        model: 'agent-router/deepseek-v4.1-flash',
+        providerId: '',
+        providerEndpoint: '',
+        extras: {},
+      },
+    },
+  });
+
+  renderWithI18n(
+    <HarnessCard
+      harness={harnessFixture({
+        id: 'claude-desktop',
+        label: 'Claude Desktop',
+        active: { official: true, name: 'official', baseUrl: '', model: '' },
+        profiles: [linkedProfile],
+      })}
+      onAdd={() => {}}
+      onEdit={() => {}}
+      onOpenTemplate={() => {}}
+      switching
+    />,
+  );
+
+  fireEvent.click(screen.getByRole('button', { name: '使用此配置' }));
+  expect(screen.getByRole('heading', { name: '激活配置？' })).toBeInTheDocument();
 });

@@ -43,6 +43,10 @@ export function createHarnessRoutes(services: InstantiationService): Hono {
     c.json(harnesses.summary(registry.require(c.req.param('harnessId')))),
   );
 
+  app.get('/:harnessId/targets', (c) =>
+    c.json({ targets: harnesses.inspectTargets(registry.require(c.req.param('harnessId'))) }),
+  );
+
   app.post('/:harnessId/profiles', async (c) => {
     const harnessId = registry.require(c.req.param('harnessId'));
     const body = await readJsonBody(c, createProfileRequestSchema);

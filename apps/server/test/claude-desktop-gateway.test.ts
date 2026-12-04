@@ -106,6 +106,7 @@ test('maps Desktop route IDs to upstream models and starts on demand through the
     inferenceCredentialKind: 'helper-script',
     inferenceGatewayBaseUrl: gateway.base,
     inferenceGatewayAuthScheme: 'bearer',
+    inferenceGatewayAutoModeServerChecks: false,
     inferenceCredentialHelperArgs: [gateway.script, '--helper'],
     inferenceCredentialHelperTtlSec: 60,
     inferenceCredentialHelperTimeoutSec: 15,
@@ -151,11 +152,20 @@ test('maps Desktop route IDs to upstream models and starts on demand through the
 
   expect((await fetch(gateway.base + '/v1/models')).status).toBe(401);
   const list = (await (await fetch(gateway.base + '/v1/models', { headers: auth() })).json()) as {
-    data: Array<{ id: string; display_name: string }>;
+    data: Array<{
+      id: string;
+      display_name: string;
+      anthropic_family_tier?: string;
+      is_family_default?: boolean;
+    }>;
   };
   expect(list.data.map(({ id, display_name }) => [id, display_name])).toEqual(
     MODELS.map((upstreamModel, index) => [routeIds[index], upstreamModel]),
   );
+  expect(list.data[0]).toMatchObject({
+    anthropic_family_tier: 'sonnet',
+    is_family_default: true,
+  });
 
   // The first event must arrive before the upstream sends the second one.
   let firstChunkAt = 0;
@@ -172,11 +182,25 @@ test('maps Desktop route IDs to upstream models and starts on demand through the
   expect(upstream.lastEventAt()).toBeGreaterThan(0);
   expect(firstChunkAt).toBeLessThan(upstream.lastEventAt() - 100);
 
-  for (const model of [...routeIds.slice(1), `${routeIds[0]}[1m]`, 'claude-haiku']) {
+  for (const model of [
+    ...routeIds.slice(1),
+    `${routeIds[0]}[1m]`,
+    'claude-haiku',
+    'claude-sonnet-5',
+  ]) {
     const response = await fetch(gateway.base + '/v1/messages', {
       method: 'POST',
-      headers: auth(),
-      body: JSON.stringify({ model, stream: true, thinking: { type: 'enabled' }, tools: [] }),
+      headers: {
+        ...auth(),
+        'anthropic-beta': 'context-1m-2025-08-07,dangerous-tool-use-2026-09-03',
+      },
+      body: JSON.stringify({
+        model,
+        stream: true,
+        thinking: { type: 'enabled' },
+        tools: [],
+        safeguards: { user: 'tester', folders: ['/Users/tester'] },
+      }),
     });
     expect(response.status).toBe(200);
     expect(await response.text()).toContain('message_stop');
@@ -184,6 +208,7 @@ test('maps Desktop route IDs to upstream models and starts on demand through the
   expect(upstream.requests.map(({ body }) => body.model)).toEqual([
     MODELS[0],
     ...MODELS.slice(1),
+    MODELS[0],
     MODELS[0],
     MODELS[0],
   ]);
@@ -198,9 +223,10 @@ test('maps Desktop route IDs to upstream models and starts on demand through the
     path: '/v1/messages',
     authorization: 'Bearer test-upstream-key',
     apiKey: null,
-    beta: null,
+    beta: 'context-1m-2025-08-07',
     body: { model: 'glm-5.4', stream: true, thinking: { type: 'enabled' }, tools: [] },
   });
+  expect(upstream.requests[1]!.body).not.toHaveProperty('safeguards');
 
   const unknown = await fetch(gateway.base + '/v1/messages', {
     method: 'POST',
@@ -330,17 +356,17 @@ test('replaces a running gateway that still serves an older script', async () =>
   writeGatewayFiles();
   const outdated = join(dirname(gateway.script), 'outdated.mjs');
   const source = GATEWAY_SCRIPT_SOURCE.replace(
+    'const SCRIPT_VERSION = 2;',
     'const SCRIPT_VERSION = 1;',
-    'const SCRIPT_VERSION = 0;',
   );
   expect(source).not.toBe(GATEWAY_SCRIPT_SOURCE);
   writeFileSync(outdated, source);
   const old = runServe(process.execPath, outdated, ['--serve']);
   await waitUntilReady();
-  expect((await health())!.body.scriptVersion).toBe(0);
+  expect((await health())!.body.scriptVersion).toBe(1);
 
   expect(await runHelper()).toEqual({ code: 0, stdout: token() + '\n', stderr: '' });
-  expect((await health())!.body.scriptVersion).toBe(1);
+  expect((await health())!.body.scriptVersion).toBe(2);
   expect(await settles(old.exited)).toBe(0);
 });
 

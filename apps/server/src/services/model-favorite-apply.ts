@@ -389,22 +389,24 @@ export class ModelFavoriteApplyService implements IModelFavoriteApplyService {
       projection,
       resolved: resolveFavorite(favorite, connection),
       diff,
-      nativeFiles: writes.map((write) => ({
-        key: write.key,
-        changed: current[write.key] !== write.content,
-        before: favoriteNativePreview(
-          write.format,
-          current[write.key],
-          redactKeys,
-          write.key === 'credentials',
-        ),
-        after: favoriteNativePreview(
-          write.format,
-          write.content,
-          redactKeys,
-          write.key === 'credentials',
-        ),
-      })),
+      nativeFiles: writes
+        .filter((write) => !adapter.targets().find((target) => target.key === write.key)?.untracked)
+        .map((write) => ({
+          key: write.key,
+          changed: current[write.key] !== write.content,
+          before: favoriteNativePreview(
+            write.format,
+            current[write.key],
+            redactKeys,
+            write.key === 'credentials',
+          ),
+          after: favoriteNativePreview(
+            write.format,
+            write.content,
+            redactKeys,
+            write.key === 'credentials',
+          ),
+        })),
     };
     return {
       public: item,
@@ -931,6 +933,7 @@ export class ModelFavoriteApplyService implements IModelFavoriteApplyService {
       files: this.adapters
         .get(item.harness)
         .targets()
+        .filter((target) => !target.untracked)
         .map((target) => [target.key, this.files.readOptional(target.path)]),
     });
   }

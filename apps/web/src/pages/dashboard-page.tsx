@@ -41,6 +41,7 @@ import { UpdateButton } from '@/components/update-button';
 import { DevModeBadge, VersionBadge } from '@/components/version-badge';
 import { Workspace } from '@/components/workspace';
 import { ConfigurationSwitcher } from '@/components/workspace/configuration-switcher';
+import { WriteTargetsDialog } from '@/components/write-targets-dialog';
 import { useI18n, useTranslation } from '@/lib/i18n';
 import { lineText, specText } from '@/lib/messages';
 import { readStoredHarness, storeHarness } from '@/lib/selected-harness';
@@ -178,42 +179,44 @@ export function DashboardPage() {
           <RecoveryTimeline key={currentUser} />
         ) : (
           <div className="grid xl:grid-cols-[17rem_minmax(0,1fr)]">
-            <div className="xl:row-span-2">
-              <HarnessTabs
-                harnesses={harnesses}
-                value={selectedHarness?.id}
-                onChange={selectHarness}
-              />
+            <HarnessTabs
+              harnesses={harnesses}
+              value={selectedHarness?.id}
+              onChange={selectHarness}
+            />
+            <div className="min-w-0">
+              {selectedHarness ? (
+                <Breadcrumb backLabel={t('workspace.back')} onBack={() => setView('workspace')}>
+                  {selectedHarness.label}
+                </Breadcrumb>
+              ) : null}
+              {selectedHarness ? (
+                <TabPanel
+                  as="main"
+                  idPrefix="harness"
+                  value={selectedHarness.id}
+                  className="min-w-0 space-y-6 p-4 sm:p-6 xl:p-8"
+                >
+                  <HealthBanner harness={selectedHarness} />
+                  <ConfigurationSwitcher
+                    harness={selectedHarness}
+                    onNewProfile={() =>
+                      setEditing({ harnessId: selectedHarness.id, profile: null })
+                    }
+                    onEditProfile={(profile) =>
+                      setEditing({ harnessId: selectedHarness.id, profile })
+                    }
+                    onCopyProfile={(copySource) =>
+                      setEditing({ harnessId: selectedHarness.id, profile: null, copySource })
+                    }
+                    onOpenTemplate={(id) => openTemplates({ id, create: false, edit: true })}
+                    onManageTemplates={() => openTemplates({ id: '', create: false })}
+                    onCreateTemplate={() => openTemplates({ id: '', create: true })}
+                  />
+                  <ToolDetails harness={selectedHarness} />
+                </TabPanel>
+              ) : null}
             </div>
-            {selectedHarness ? (
-              <Breadcrumb backLabel={t('workspace.back')} onBack={() => setView('workspace')}>
-                {selectedHarness.label}
-              </Breadcrumb>
-            ) : null}
-            {selectedHarness ? (
-              <TabPanel
-                as="main"
-                idPrefix="harness"
-                value={selectedHarness.id}
-                className="min-w-0 space-y-6 p-4 sm:p-6 xl:p-8"
-              >
-                <HealthBanner harness={selectedHarness} />
-                <ConfigurationSwitcher
-                  harness={selectedHarness}
-                  onNewProfile={() => setEditing({ harnessId: selectedHarness.id, profile: null })}
-                  onEditProfile={(profile) =>
-                    setEditing({ harnessId: selectedHarness.id, profile })
-                  }
-                  onCopyProfile={(copySource) =>
-                    setEditing({ harnessId: selectedHarness.id, profile: null, copySource })
-                  }
-                  onOpenTemplate={(id) => openTemplates({ id, create: false, edit: true })}
-                  onManageTemplates={() => openTemplates({ id: '', create: false })}
-                  onCreateTemplate={() => openTemplates({ id: '', create: true })}
-                />
-                <ToolDetails harness={selectedHarness} />
-              </TabPanel>
-            ) : null}
           </div>
         )}
       </TabPanel>
@@ -374,6 +377,7 @@ function ToolDetails({ harness }: { harness: HarnessSummary }) {
   const { locale } = useI18n();
   const envFile = useAppStore((state) => state.envFile);
   const backups = useAppStore((state) => state.backups);
+  const [previewTargetKey, setPreviewTargetKey] = useState<string | null>(null);
   const latestBackup = backups.find((backup) => backup.harness === harness.id);
   return (
     <section className="rounded-2xl border bg-card px-5 py-3 shadow-[0_12px_34px_-28px_rgb(36_39_70/0.35)]">
@@ -384,18 +388,37 @@ function ToolDetails({ harness }: { harness: HarnessSummary }) {
       >
         <div className="grid gap-6 pt-1 text-sm sm:grid-cols-2">
           <div>
-            <div className="flex items-center gap-2">
-              <Server className="size-4 text-primary" />
-              <h4 className="text-sm font-semibold">{t('harness.writeTargets')}</h4>
+            <div className="flex items-center justify-between gap-2">
+              <div className="flex items-center gap-2">
+                <Server className="size-4 text-primary" />
+                <h4 className="text-sm font-semibold">{t('harness.writeTargets')}</h4>
+              </div>
+              {harness.targets.length > 0 ? (
+                <Button
+                  variant="ghost"
+                  size="sm"
+                  className="h-7 px-2 text-xs"
+                  onClick={() => setPreviewTargetKey(harness.targets[0]!.key)}
+                >
+                  {t('harness.previewTargets')}
+                </Button>
+              ) : null}
             </div>
-            <div className="mt-3 space-y-3">
+            <div className="mt-3 space-y-2">
               {harness.targets.map((target) => (
-                <div key={target.key}>
-                  <p className="text-xs text-muted-foreground">
+                <button
+                  key={target.key}
+                  type="button"
+                  onClick={() => setPreviewTargetKey(target.key)}
+                  className="block w-full cursor-pointer rounded-lg border bg-muted/20 px-3 py-2 text-left transition-colors hover:border-primary/25 hover:bg-muted/45 focus-visible:outline-2 focus-visible:outline-ring"
+                >
+                  <p className="font-mono text-xs font-medium text-foreground">
                     {specText(t, target.labelCode, target.label)}
                   </p>
-                  <p className="mt-1 break-all font-mono text-xs leading-relaxed">{target.path}</p>
-                </div>
+                  <p className="mt-1 break-all font-mono text-xs leading-relaxed text-muted-foreground">
+                    {target.path}
+                  </p>
+                </button>
               ))}
               <div>
                 <p className="text-xs text-muted-foreground">{t('harness.writeMode')}</p>
@@ -414,6 +437,9 @@ function ToolDetails({ harness }: { harness: HarnessSummary }) {
               source {envFile || '~/.harness-switch/env.sh'}
             </code>
             <p className="mt-3 leading-relaxed text-muted-foreground">{t('env.note')}</p>
+            {harness.envNoteCode ? (
+              <p className="mt-3 leading-relaxed text-muted-foreground">{t(harness.envNoteCode)}</p>
+            ) : null}
           </div>
         </div>
         <div className="space-y-5 border-t pt-4 pb-2">
@@ -441,6 +467,14 @@ function ToolDetails({ harness }: { harness: HarnessSummary }) {
           ) : null}
         </div>
       </Disclosure>
+      {previewTargetKey !== null ? (
+        <WriteTargetsDialog
+          harness={harness}
+          initialKey={previewTargetKey}
+          open
+          onOpenChange={(open) => !open && setPreviewTargetKey(null)}
+        />
+      ) : null}
     </section>
   );
 }

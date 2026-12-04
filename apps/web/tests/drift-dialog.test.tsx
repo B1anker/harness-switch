@@ -39,18 +39,33 @@ test('shows the per-file diff against the live files', async () => {
   setup([
     driftSummaryFixture({
       status: 'drifted',
-      files: [driftFileFixture()],
+      files: [
+        driftFileFixture(),
+        driftFileFixture({
+          key: 'meta',
+          label: 'configLibrary/_meta.json',
+          path: '/home/tester/.claude/configLibrary/_meta.json',
+          status: 'missing',
+          currentContent: null,
+        }),
+      ],
     }),
   ]);
   renderDialog();
 
-  expect(screen.getByText('已修改')).toBeInTheDocument();
-  // The path appears both in the status row and in the ConfigDiffs header.
+  const badge = screen.getByText('已修改');
+  expect(badge.className).toContain('bg-amber-500/15');
+  expect(badge.className).not.toContain('bg-primary');
   expect(screen.getAllByText('/home/tester/.claude/settings.json').length).toBeGreaterThan(0);
   // ConfigDiffs reuses the existing diff pipeline: live on the left, expected on the right.
   expect(await screen.findByText(/sk-live/)).toBeInTheDocument();
   expect(await screen.findByText(/sk-expected/)).toBeInTheDocument();
   expect(screen.getByText('将覆盖')).toBeInTheDocument();
+
+  fireEvent.click(screen.getByRole('tab', { name: /configLibrary\/_meta\.json/ }));
+  expect(
+    screen.getAllByText('/home/tester/.claude/configLibrary/_meta.json').length,
+  ).toBeGreaterThan(0);
 });
 
 test('reapplying requires confirmation and then writes the expected content', async () => {

@@ -85,6 +85,7 @@ const STATIC_ENTRY_KEYS = ['inferenceGatewayApiKey', '$schema'] as const;
  * mode, because it names the runtime of one platform and nothing stale may outlive a switch.
  */
 const HELPER_ENTRY_KEYS = [
+  'inferenceGatewayAutoModeServerChecks',
   'inferenceCredentialHelper',
   'inferenceCredentialHelperWindows',
   'inferenceCredentialHelperArgs',
@@ -242,6 +243,7 @@ export class ClaudeDesktopAdapter extends BaseAdapter implements HarnessAdapter 
         path: this.gatewayPath('gateway.mjs'),
         format: 'text',
         optional: true,
+        untracked: true,
       },
     ];
   }
@@ -445,6 +447,10 @@ export class ClaudeDesktopAdapter extends BaseAdapter implements HarnessAdapter 
     return {
       inferenceGatewayBaseUrl: `http://127.0.0.1:${port}`,
       inferenceGatewayAuthScheme: 'bearer',
+      // Non-Claude models behind the local relay do not emit Anthropic server-side Auto
+      // mode safeguard verdicts; turning server checks off lets Desktop run the built-in
+      // classifier directly without popping up a session fallback warning.
+      inferenceGatewayAutoModeServerChecks: false,
       [process.platform === 'win32'
         ? 'inferenceCredentialHelperWindows'
         : 'inferenceCredentialHelper']: process.execPath,

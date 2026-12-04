@@ -1,4 +1,4 @@
-import { Check, ShieldCheck } from 'lucide-react';
+import { Check } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
 import {
   Dialog,
@@ -34,11 +34,11 @@ export function ModelFavoriteApplyDialog(props: ApplyDialogProps) {
 }
 
 function SingleFavoriteApplyDialog(props: ApplyDialogProps) {
-  const { favorite, quickHarness, onEditConnections } = props;
+  const { favorite, quickHarness, inspectUpdate, onEditConnections } = props;
   const { t } = useTranslation();
   const flow = useApplyWorkflow(props);
   const { step, plan, busy, items } = flow;
-  const [reviewTab, setReviewTab] = useState('route');
+  const [reviewTab, setReviewTab] = useState(inspectUpdate ? 'diff' : 'route');
   const title = useRef<HTMLHeadingElement>(null);
   const noChannel = !!quickHarness && !!flow.targets && !flow.connections.length;
   const blocked = plan?.items.some((item) => item.projection.blockers.length > 0);
@@ -71,8 +71,13 @@ function SingleFavoriteApplyDialog(props: ApplyDialogProps) {
               className="mb-4 flex flex-wrap items-center gap-2 pr-8 text-xs font-medium text-muted-foreground"
               aria-label={t('favorites.workflow')}
             >
-              {(
-                ['favorites.chooseTools', 'favorites.reviewChanges', 'favorites.results'] as const
+              {(step === 2
+                ? ([
+                    'favorites.chooseTools',
+                    'favorites.reviewChanges',
+                    'favorites.results',
+                  ] as const)
+                : (['favorites.chooseTools', 'favorites.reviewChanges'] as const)
               ).map((label, index) => (
                 <span
                   key={label}
@@ -147,11 +152,6 @@ function SingleFavoriteApplyDialog(props: ApplyDialogProps) {
                 inert={step !== 1 || busy || flow.uncertain}
                 className="flex h-full w-1/2 shrink-0 flex-col gap-4 overflow-y-auto overscroll-contain bg-muted/20 p-6 sm:px-8"
               >
-                {noChannel ? null : (
-                  <p className="shrink-0 text-sm text-muted-foreground">
-                    {t('favorites.modeHint.activate')}
-                  </p>
-                )}
                 {quickHarness ? (
                   <QuickPreview
                     connections={flow.connections}
@@ -165,6 +165,7 @@ function SingleFavoriteApplyDialog(props: ApplyDialogProps) {
                     quickHarness={quickHarness}
                     templateName={favorite.name}
                     quickReady={flow.quickReady}
+                    inspectUpdate={inspectUpdate}
                     plan={plan}
                   />
                 ) : plan ? (
@@ -179,10 +180,6 @@ function SingleFavoriteApplyDialog(props: ApplyDialogProps) {
                           0,
                         ),
                       })}
-                    </p>
-                    <p className="flex items-center gap-2 text-xs text-muted-foreground">
-                      <ShieldCheck className="size-4 shrink-0" />
-                      {t('favorites.autoBackupNotice')}
                     </p>
                     <PreviewTabs key={plan.id} items={plan.items} />
                   </>

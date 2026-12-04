@@ -6,12 +6,15 @@ import type {
   HarnessSummary,
   PreviewResponse,
   PreviewTarget,
+  TargetFileInspection,
+  TargetFilesResponse,
   UpdateProfileRequest,
 } from '@seaveyon/harness-switch-shared';
 import {
   ApiError,
   api,
   harnessesPath,
+  harnessTargetsPath,
   officialActivatePath,
   officialPreviewPath,
   profileActivatePath,
@@ -33,6 +36,7 @@ export type HarnessSlice = {
   activateOfficial: (harnessId: HarnessId) => Promise<void>;
   previewProfile: (harnessId: HarnessId, name: string, itemId?: string) => Promise<PreviewTarget[]>;
   previewOfficial: (harnessId: HarnessId) => Promise<PreviewTarget[]>;
+  inspectTargets: (harnessId: HarnessId) => Promise<TargetFileInspection[]>;
 };
 
 export const createHarnessSlice: Slice<HarnessSlice> = (set, get) => {
@@ -100,6 +104,11 @@ export const createHarnessSlice: Slice<HarnessSlice> = (set, get) => {
 
     previewOfficial: async (harnessId) => {
       const result = await api<PreviewResponse>(officialPreviewPath(harnessId));
+      return result.targets;
+    },
+
+    inspectTargets: async (harnessId) => {
+      const result = await api<TargetFilesResponse>(harnessTargetsPath(harnessId));
       return result.targets;
     },
   };

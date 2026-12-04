@@ -126,7 +126,10 @@ export class DoctorService implements IDoctorService {
       );
     }
 
-    const targets = this.adapters.get(harness).targets();
+    const targets = this.adapters
+      .get(harness)
+      .targets()
+      .filter((target) => !target.untracked);
 
     // Files: existence, readability, writability and secret-file permissions.
     // Parent directories are not checked separately — writes already ensureDir, and a

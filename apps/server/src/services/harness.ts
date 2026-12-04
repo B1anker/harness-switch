@@ -4,6 +4,7 @@ import type {
   HarnessId,
   HarnessSummary,
   ProfilePublic,
+  TargetFileInspection,
   UpdateProfileRequest,
 } from '@seaveyon/harness-switch-shared';
 import { ERROR_CODES } from '@seaveyon/harness-switch-shared';
@@ -14,15 +15,18 @@ import { IAdapterRegistry } from './adapters';
 import { IEnvironmentService } from './environment';
 import { IFileService } from './files';
 import { ILogService } from './log';
+import { redactNativeTarget } from './model-favorite-preview';
 import { IProbeCacheService } from './probe-cache';
 import { IProfileService } from './profiles';
 import { IHarnessRegistry } from './registry';
 import { IToolModelsService } from './tool-models';
+import { IVaultService } from './vault';
 
 export interface IHarnessService {
   readonly _serviceBrand: undefined;
   summary(harness: HarnessId): HarnessSummary;
   overview(): HarnessesResponse;
+  inspectTargets(harness: HarnessId): TargetFileInspection[];
   createProfile(harness: HarnessId, input: CreateProfileRequest): ProfilePublic;
   updateProfile(harness: HarnessId, name: string, input: UpdateProfileRequest): ProfilePublic;
   deleteProfile(harness: HarnessId, name: string): void;
@@ -44,6 +48,7 @@ export const IHarnessService = createDecorator<IHarnessService>('harnessService'
   IProbeCacheService,
   ILogService,
   IToolModelsService,
+  IVaultService,
 )
 export class HarnessService implements IHarnessService {
   declare readonly _serviceBrand: undefined;
@@ -58,6 +63,7 @@ export class HarnessService implements IHarnessService {
     private readonly probeCache: IProbeCacheService,
     private readonly log: ILogService,
     private readonly toolModels: IToolModelsService,
+    private readonly vault: IVaultService,
   ) {}
 
   overview(): HarnessesResponse {
@@ -67,12 +73,53 @@ export class HarnessService implements IHarnessService {
     };
   }
 
+  inspectTargets(harness: HarnessId): TargetFileInspection[] {
+    const adapter = this.adapters.get(harness);
+    const activeSecret = this.activation.decryptActive(harness)?.apiKey;
+    const secrets = [
+      ...this.profiles
+        .list(harness)
+        .map((profile) => this.profiles.decrypt(harness, profile.name).apiKey),
+      ...this.toolModels.collectionModelProfiles(harness).map((item) => item.apiKey),
+      ...(activeSecret ? [activeSecret] : []),
+      ...this.vault.credentialsForRedaction(),
+    ].filter(Boolean);
+
+    return adapter
+      .targets()
+      .filter((target) => !target.untracked)
+      .map((target) => {
+        const read = this.files.readForReport(target.path);
+        if (!read.ok) {
+          return { ...target, status: 'invalid' as const, content: null };
+        }
+        if (read.content === undefined) {
+          return { ...target, status: 'missing' as const, content: null };
+        }
+        try {
+          return {
+            ...target,
+            status: 'present' as const,
+            content: redactNativeTarget(
+              target.format,
+              read.content,
+              secrets,
+              target.key === 'credentials',
+            ),
+          };
+        } catch {
+          return { ...target, status: 'invalid' as const, content: null };
+        }
+      });
+  }
+
   summary(harness: HarnessId): HarnessSummary {
     const adapter = this.adapters.get(harness);
-    const targets = adapter.targets();
+    const allTargets = adapter.targets();
+    const targets = allTargets.filter((target) => !target.untracked);
     const current = adapter.officialNeedsCurrent
       ? Object.fromEntries(
-          targets.map((target) => [target.key, this.files.readOptional(target.path)]),
+          allTargets.map((target) => [target.key, this.files.readOptional(target.path)]),
         )
       : {};
     const capability = adapter.official?.(current);

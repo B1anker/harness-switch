@@ -1,8 +1,9 @@
 import type { HarnessSummary, ProfilePublic } from '@seaveyon/harness-switch-shared';
-import { CircleUserRound, Pencil, Plus, ShieldCheck } from 'lucide-react';
+import { CircleUserRound, Eye, FileCode2, Pencil, Plus } from 'lucide-react';
 import { type ReactNode, useState } from 'react';
 import { ActivateDialog } from '@/components/activate-dialog';
 import { CollectionProfileCard } from '@/components/collection-profile-card';
+import { ModelFavoriteApplyDialog } from '@/components/model-favorite-apply-dialog';
 import { ProfileRow } from '@/components/profile-row';
 import {
   AlertDialog,
@@ -16,11 +17,21 @@ import {
 } from '@/components/ui/alert-dialog';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
-import { Card, CardContent, CardDescription, CardTitle } from '@/components/ui/card';
+import { Card, CardContent, CardTitle } from '@/components/ui/card';
+import { WriteTargetsDialog } from '@/components/write-targets-dialog';
 import { harnessWords } from '@/lib/harness-words';
 import { useTranslation } from '@/lib/i18n';
+import { specText } from '@/lib/messages';
 import { profileDisplayName, profileGroups } from '@/lib/profile-groups';
 import { useAppStore } from '@/stores/app-store';
+import type { FavoriteListItem } from '@/stores/slices/model-favorites';
+
+type TemplateDialogState = {
+  favorite: FavoriteListItem;
+  connectionId?: string;
+  targetProfile?: string;
+  inspectUpdate?: boolean;
+};
 
 type HarnessCardProps = {
   harness: HarnessSummary;
@@ -47,6 +58,8 @@ export function HarnessCard({
   const [pendingName, setPendingName] = useState<string | null>(null);
   const [activating, setActivating] = useState<ProfilePublic | null>(null);
   const [activatingOfficial, setActivatingOfficial] = useState(false);
+  const [previewTargetKey, setPreviewTargetKey] = useState<string | null>(null);
+  const [templateDialog, setTemplateDialog] = useState<TemplateDialogState | null>(null);
   const official = harness.official;
   const linkedOfficialProfile = official?.linkedProfileName
     ? harness.profiles.find((profile) => profile.name === official.linkedProfileName)
@@ -72,48 +85,61 @@ export function HarnessCard({
       null);
 
   return (
-    <div className="space-y-6">
+    <div className="space-y-5">
       <Card className="overflow-hidden border-primary/10">
-        <CardContent className="p-5 sm:p-6">
-          <div className="grid gap-5 sm:grid-cols-[minmax(0,1fr)_minmax(15rem,0.85fr)] sm:divide-x">
-            <div className="min-w-0 sm:pr-5">
-              <div className="flex items-center gap-2 text-xs text-muted-foreground">
-                <span className="size-2 rounded-full bg-primary shadow-[0_0_0_4px_rgb(99_91_255/0.1)]" />
-                {t(words.applied)}
-              </div>
-              <CardTitle className="mt-3 truncate text-xl">
-                {activeName === null
-                  ? t('harness.inactive')
-                  : t('harness.activeNamed', { name: activeName })}
-              </CardTitle>
-              <CardDescription className="mt-1">
-                {activeName === null
-                  ? t('harness.currentInactive')
-                  : t('harness.current', { name: activeName })}
-              </CardDescription>
-            </div>
-            <div className="min-w-0 sm:pl-5">
-              <p className="text-xs text-muted-foreground">{t('harness.writeTargets')}</p>
-              <p className="mt-3 truncate font-mono text-sm">
-                {harness.targets[0]?.path ?? t('harness.noTargetFile')}
-              </p>
-              {harness.targets.length > 1 ? (
-                <p className="mt-1 text-xs text-muted-foreground">
-                  {t('harness.moreFiles', { count: harness.targets.length - 1 })}
-                </p>
-              ) : null}
-            </div>
-          </div>
-          <div className="mt-5 flex items-start gap-3 border-t pt-4 text-sm text-muted-foreground">
-            <span className="flex size-8 shrink-0 items-center justify-center rounded-lg bg-primary/[0.08] text-primary">
-              <ShieldCheck className="size-4" />
+        <CardContent className="px-4 py-3.5 sm:px-5 sm:py-4">
+          <div className="flex flex-wrap items-baseline gap-x-3 gap-y-1">
+            <CardTitle className="truncate text-base font-semibold sm:text-lg">
+              {activeName === null
+                ? t('harness.inactive')
+                : t('harness.activeNamed', { name: activeName })}
+            </CardTitle>
+            <span className="inline-flex items-center gap-1.5 text-xs text-muted-foreground">
+              <span className="size-1.5 rounded-full bg-primary" />
+              {t(words.applied)}
             </span>
-            <div className="space-y-1 pt-1 leading-relaxed">
-              <p>{t('harness.overwriteWarning')}</p>
-              {harness.id === 'claude-desktop' && harness.envNoteCode ? (
-                <p>{t(harness.envNoteCode)}</p>
+          </div>
+          <div className="mt-3 flex flex-wrap items-center gap-1.5 border-t pt-3">
+            <span className="mr-1 inline-flex items-center gap-1.5 text-xs font-medium text-muted-foreground">
+              {t('harness.writeTargets')}
+              {harness.targets.length > 0 ? (
+                <Badge variant="secondary" className="px-1.5 py-0 text-[11px]">
+                  {harness.targets.length}
+                </Badge>
               ) : null}
-            </div>
+            </span>
+            {harness.targets.length === 0 ? (
+              <span className="font-mono text-xs text-muted-foreground">
+                {t('harness.noTargetFile')}
+              </span>
+            ) : (
+              <>
+                {harness.targets.map((target) => {
+                  const label = specText(t, target.labelCode, target.label);
+                  return (
+                    <button
+                      key={target.key}
+                      type="button"
+                      title={target.path}
+                      onClick={() => setPreviewTargetKey(target.key)}
+                      className="group inline-flex max-w-full cursor-pointer items-center gap-1.5 rounded-md border bg-muted/25 px-2.5 py-1 font-mono text-xs text-foreground transition-colors hover:border-primary/30 hover:bg-muted/60 focus-visible:outline-2 focus-visible:outline-ring"
+                    >
+                      <FileCode2 className="size-3 shrink-0 text-muted-foreground transition-colors group-hover:text-primary" />
+                      <span className="max-w-[16rem] truncate">{label}</span>
+                    </button>
+                  );
+                })}
+                <Button
+                  variant="ghost"
+                  size="sm"
+                  className="ml-auto h-7 gap-1 px-2 text-xs"
+                  onClick={() => setPreviewTargetKey(harness.targets[0]!.key)}
+                >
+                  <Eye className="size-3.5" />
+                  {t('harness.previewTargets')}
+                </Button>
+              </>
+            )}
           </div>
         </CardContent>
       </Card>
@@ -139,22 +165,17 @@ export function HarnessCard({
                 <div className="min-w-0">
                   <div className="flex items-center gap-2">
                     <p className="font-medium">{t(official.titleCode)}</p>
-                    {official.active ? (
-                      <Badge variant="secondary">{t('harness.active')}</Badge>
-                    ) : null}
+                    {official.active ? <Badge>{t('harness.active')}</Badge> : null}
                   </div>
                   <p className="mt-0.5 text-xs text-muted-foreground">{t(official.hintCode)}</p>
                 </div>
               </div>
               <div className="flex shrink-0 items-center gap-1.5">
-                <Button
-                  size="sm"
-                  variant={official.active ? 'secondary' : 'outline'}
-                  disabled={official.active}
-                  onClick={() => setActivatingOfficial(true)}
-                >
-                  {official.active ? t('harness.officialActive') : t('harness.officialSwitch')}
-                </Button>
+                {!official.active ? (
+                  <Button size="sm" variant="outline" onClick={() => setActivatingOfficial(true)}>
+                    {t('harness.officialSwitch')}
+                  </Button>
+                ) : null}
                 {linkedOfficialProfile ? (
                   <Button
                     size="icon"
@@ -187,6 +208,9 @@ export function HarnessCard({
                     switching={switching}
                     onActivate={setActivating}
                     onOpenTemplate={onOpenTemplate}
+                    onInspectUpdate={(favorite) =>
+                      setTemplateDialog({ favorite, inspectUpdate: true })
+                    }
                   />
                 );
               }
@@ -201,6 +225,21 @@ export function HarnessCard({
                   active={active}
                   switching={switching}
                   onOpenTemplate={onOpenTemplate}
+                  onInspectUpdate={(favorite, target) =>
+                    setTemplateDialog({
+                      favorite,
+                      connectionId: target.modelFavorite?.connectionId,
+                      targetProfile: target.name,
+                      inspectUpdate: true,
+                    })
+                  }
+                  onSwitchTemplateModel={(favorite, target, connectionId) =>
+                    setTemplateDialog({
+                      favorite,
+                      connectionId,
+                      targetProfile: target.name,
+                    })
+                  }
                   onEdit={onEdit}
                   onCopy={onCopy}
                   setActivating={setActivating}
@@ -225,6 +264,30 @@ export function HarnessCard({
           official
           open
           onOpenChange={(open) => !open && setActivatingOfficial(false)}
+        />
+      ) : null}
+      {previewTargetKey !== null ? (
+        <WriteTargetsDialog
+          harness={harness}
+          initialKey={previewTargetKey}
+          open
+          onOpenChange={(open) => !open && setPreviewTargetKey(null)}
+        />
+      ) : null}
+      {templateDialog ? (
+        <ModelFavoriteApplyDialog
+          key={`${templateDialog.favorite.id}/${templateDialog.targetProfile ?? ''}/${templateDialog.connectionId ?? ''}/${templateDialog.inspectUpdate ? 'update' : 'switch'}`}
+          favorite={templateDialog.favorite}
+          quickHarness={harness}
+          initialChannel={templateDialog.connectionId}
+          targetProfile={templateDialog.targetProfile}
+          inspectUpdate={templateDialog.inspectUpdate}
+          initialMode="activate"
+          initialPreview
+          onClose={() => setTemplateDialog(null)}
+          onEditConnections={
+            onOpenTemplate ? () => onOpenTemplate(templateDialog.favorite.id) : undefined
+          }
         />
       ) : null}
       <AlertDialog

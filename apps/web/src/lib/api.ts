@@ -25,6 +25,10 @@ export function harnessesPath(): string {
   return '/api/harnesses';
 }
 
+export function harnessTargetsPath(harnessId: HarnessId | string): string {
+  return `${harnessesPath()}/${harnessId}/targets`;
+}
+
 export function profilesCollectionPath(harnessId: HarnessId | string): string {
   return `${harnessesPath()}/${harnessId}/profiles`;
 }

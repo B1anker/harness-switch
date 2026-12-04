@@ -270,7 +270,7 @@ function DriftBadge({ report }: { report: DriftSummary }) {
     );
   }
   return (
-    <Badge className={driftStatusClasses(report.status)}>
+    <Badge variant="outline" className={driftStatusClasses(report.status)}>
       {t(`drift.status.${report.status}`)}
     </Badge>
   );

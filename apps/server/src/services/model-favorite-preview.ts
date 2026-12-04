@@ -1,6 +1,15 @@
 import type { ConfigFormat } from '@seaveyon/harness-switch-shared';
+import { parse as parseTomlText } from 'smol-toml';
+import { stringify as stringifyYamlValue } from 'yaml';
 import { z } from 'zod';
-import { parseJsonObject, parseTomlObject, parseYamlDocument } from './adapters/serialize';
+import {
+  isPlainObject,
+  parseJsonObject,
+  parseTomlObject,
+  parseYamlDocument,
+  stringifyJson,
+  stringifyToml,
+} from './adapters/serialize';
 
 const nativeValueSchema = z.json();
 type NativeValue = z.infer<typeof nativeValueSchema>;
@@ -35,6 +44,42 @@ export function favoriteNativePreview(
           : null;
   const value = nativeValueSchema.parse(JSON.parse(JSON.stringify(parsed)));
   return JSON.stringify(redact(value, credentials, redactAll), null, 2);
+}
+
+/**
+ * Redacts a live target file while keeping its native format (JSON, TOML, YAML, or text).
+ * Throws if structured content cannot be parsed, so callers can report it as unreadable
+ * without ever echoing raw unparsed text that might contain secrets.
+ */
+export function redactNativeTarget(
+  format: ConfigFormat,
+  content: string,
+  credentials: readonly string[] = [],
+  redactAll = false,
+): string {
+  if (!content.trim()) {
+    return '';
+  }
+  if (format === 'text') {
+    return credentials.reduce(
+      (text, credential) => (credential ? text.replaceAll(credential, '[redacted]') : text),
+      redactAll ? '[redacted]' : content,
+    );
+  }
+  if (format === 'json') {
+    const parsed = JSON.parse(content) as unknown;
+    const redacted = redact(nativeValueSchema.parse(parsed), credentials, redactAll);
+    return stringifyJson(redacted);
+  }
+  if (format === 'toml') {
+    const parsed = parseTomlText(content) as unknown;
+    const value = nativeValueSchema.parse(JSON.parse(JSON.stringify(parsed)));
+    const redacted = redact(value, credentials, redactAll);
+    return isPlainObject(redacted) ? stringifyToml(redacted) : stringifyJson(redacted);
+  }
+  const parsed = parseYamlDocument(content).toJSON() as unknown;
+  const value = nativeValueSchema.parse(JSON.parse(JSON.stringify(parsed ?? {})));
+  return stringifyYamlValue(redact(value, credentials, redactAll));
 }
 
 function redact(value: NativeValue, credentials: readonly string[], secret = false): NativeValue {

@@ -319,18 +319,23 @@ export class ActivationService implements IActivationService {
       name,
       collection?.toolModelId,
       collection?.toolModelItemId,
-    ).map(({ key, content }) => {
+    ).flatMap(({ key, content }) => {
       const target = this.requireTarget(targets, key);
+      if (target.untracked) {
+        return [];
+      }
       const override = profile.overrides[key];
-      return {
-        key,
-        label: target.label,
-        path: target.path,
-        format: target.format,
-        content: override ?? content,
-        overridden: override !== undefined,
-        currentContent: current[key] ?? null,
-      };
+      return [
+        {
+          key,
+          label: target.label,
+          path: target.path,
+          format: target.format,
+          content: override ?? content,
+          overridden: override !== undefined,
+          currentContent: current[key] ?? null,
+        },
+      ];
     });
   }
 

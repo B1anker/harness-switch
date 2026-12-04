@@ -6,13 +6,19 @@ import type {
 import { useState } from 'react';
 import { ConfigurationFlow, flowEdge, flowNode } from '@/components/configuration-flow';
 import { Alert } from '@/components/ui/alert';
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from '@/components/ui/select';
 import { compatibleConnections, favoriteSelection } from '@/lib/favorite-selection';
 import { useTranslation } from '@/lib/i18n';
 import { useFavoriteTargets } from '@/lib/use-favorite-targets';
 import { useAppStore } from '@/stores/app-store';
 import type { FavoriteListItem } from '@/stores/slices/model-favorites';
 import { accountClusterId, accountClusters, accountLabel } from './editor/model-groups';
-import { FavoriteSelect } from './fields';
 
 export function FavoriteRelationships({
   favorite,
@@ -72,8 +78,9 @@ export function FavoriteRelationships({
     }
     return refs.length ? 'workspace.saved' : 'workspace.available';
   };
+  const stepY = 76;
   const count = Math.max(clusters.length, harnesses.length, 1);
-  const height = count * 88 + 48;
+  const height = count * stepY + 24;
   const middle = (height - 66) / 2;
   const nodes = [
     ...clusters.map((cluster, index) => {
@@ -93,7 +100,7 @@ export function FavoriteRelationships({
       return flowNode(
         accountClusterId(cluster),
         24,
-        middle - ((clusters.length - 1) * 88) / 2 + index * 88,
+        middle - ((clusters.length - 1) * stepY) / 2 + index * stepY,
         {
           kind: 'source',
           label: caption,
@@ -126,21 +133,26 @@ export function FavoriteRelationships({
               ? 'favorites.otherChannelAvailable'
               : 'favorites.noCompatibleChannel',
       );
-      return flowNode(harness.id, 606, middle - ((harnesses.length - 1) * 88) / 2 + index * 88, {
-        kind: 'tool',
-        harnessId: harness.id,
-        label,
-        value: harness.label,
-        disabled: loading || (!compatible && !fallback),
-        actionLabel: harness.label + ' ' + label,
-        action: () =>
-          onApply([
-            {
-              ...favoriteSelection(favorite, harness, targets),
-              connectionId: compatible ? channel! : fallback!.id,
-            },
-          ]),
-      });
+      return flowNode(
+        harness.id,
+        606,
+        middle - ((harnesses.length - 1) * stepY) / 2 + index * stepY,
+        {
+          kind: 'tool',
+          harnessId: harness.id,
+          label,
+          value: harness.label,
+          disabled: loading || (!compatible && !fallback),
+          actionLabel: harness.label + ' ' + label,
+          action: () =>
+            onApply([
+              {
+                ...favoriteSelection(favorite, harness, targets),
+                connectionId: compatible ? channel! : fallback!.id,
+              },
+            ]),
+        },
+      );
     }),
   ];
   const edges = connection
@@ -156,44 +168,53 @@ export function FavoriteRelationships({
       ]
     : [];
   return (
-    <section className="space-y-5" aria-label={t('workspace.relationship')}>
-      <div>
-        <h3 className="text-lg font-semibold">{t('workspace.relationship')}</h3>
-        <p className="mt-2 text-sm text-muted-foreground">{t('workspace.graphHint')}</p>
-      </div>
-      {error ? <Alert>{error}</Alert> : null}
-      <div className="flex flex-wrap items-end gap-4">
+    <section className="space-y-3 border-t pt-4" aria-label={t('workspace.relationship')}>
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <div className="flex flex-wrap items-baseline gap-x-3 gap-y-1">
+          <h3 className="text-base font-semibold">{t('workspace.relationship')}</h3>
+          {connection ? (
+            <span className="break-all font-mono text-xs text-muted-foreground">
+              {connection.protocol} ·{' '}
+              {
+                providers
+                  ?.find((entry) => entry.id === connection.providerId)
+                  ?.endpoints.find((entry) => entry.key === connection.endpointKey)?.baseUrl
+              }
+            </span>
+          ) : null}
+        </div>
         {models.length > 1 ? (
-          <FavoriteSelect
-            id="relationship-model"
-            label={t('favorites.modelPicker')}
-            value={channel ?? ''}
-            options={models.map(([model]) => ({
-              value: pickFromCluster(selectedCluster, model),
-              label: model,
-            }))}
-            onChange={(value) => setChannel(value)}
-            className="w-72 font-mono text-xs"
-          />
+          <div className="flex items-center gap-2">
+            <label
+              htmlFor="relationship-model"
+              className="text-xs font-medium text-muted-foreground"
+            >
+              {t('favorites.modelPicker')}
+            </label>
+            <Select value={channel ?? ''} onValueChange={setChannel}>
+              <SelectTrigger id="relationship-model" className="h-8 w-64 font-mono text-xs">
+                <SelectValue />
+              </SelectTrigger>
+              <SelectContent>
+                {models.map(([model]) => (
+                  <SelectItem
+                    key={model}
+                    value={pickFromCluster(selectedCluster, model)}
+                    className="font-mono text-xs"
+                  >
+                    {model}
+                  </SelectItem>
+                ))}
+              </SelectContent>
+            </Select>
+          </div>
         ) : null}
       </div>
+      {error ? <Alert>{error}</Alert> : null}
       <ConfigurationFlow nodes={nodes} edges={edges} height={height} />
-      {connection ? (
-        <p className="break-all text-xs text-muted-foreground">
-          {connection.protocol} ·{' '}
-          {
-            providers
-              ?.find((entry) => entry.id === connection.providerId)
-              ?.endpoints.find((entry) => entry.key === connection.endpointKey)?.baseUrl
-          }
-        </p>
-      ) : null}
       {!favorite.connections.length ? (
         <p className="text-sm text-muted-foreground">{t('favorites.pending')}</p>
       ) : null}
-      <p className="text-xs leading-relaxed text-muted-foreground">
-        {t('workspace.relationshipHint')}
-      </p>
     </section>
   );
 }

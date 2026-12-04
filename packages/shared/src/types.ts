@@ -70,6 +70,11 @@ export type TargetSpec = {
    * for it; a file that does exist is still checked for permissions and parseability.
    */
   optional?: boolean;
+  /**
+   * Managed runtime artifact overwritten unconditionally on apply (such as Claude
+   * Desktop's local gateway script). Omitted from drift, doctor, and diff previews.
+   */
+  untracked?: boolean;
 };
 
 export type ToolModelOption = {
@@ -227,6 +232,16 @@ export type PreviewTarget = {
 
 export type PreviewResponse = {
   targets: PreviewTarget[];
+};
+
+export type TargetFileInspection = TargetSpec & {
+  status: 'present' | 'missing' | 'invalid';
+  /** Live file content on disk with secrets masked; null when missing or unreadable. */
+  content: string | null;
+};
+
+export type TargetFilesResponse = {
+  targets: TargetFileInspection[];
 };
 
 export type ActivateResponse = {

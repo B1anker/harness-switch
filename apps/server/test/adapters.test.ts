@@ -1548,6 +1548,8 @@ describe('claude-desktop adapter', () => {
           {
             name: expect.stringMatching(/^hsw-claude-route-[0-9a-f]{24}$/),
             labelOverride: 'kimi/k3.1-pro',
+            anthropicFamilyTier: 'sonnet',
+            isFamilyDefault: true,
           },
           {
             name: expect.stringMatching(/^hsw-claude-route-[0-9a-f]{24}$/),
@@ -1586,6 +1588,7 @@ describe('claude-desktop adapter', () => {
   test('clears the other credential mode when switching between direct and routed models', () => {
     const adapter = new ClaudeDesktopAdapter(environment);
     const helperKeys = [
+      'inferenceGatewayAutoModeServerChecks',
       'inferenceCredentialHelper',
       'inferenceCredentialHelperWindows',
       'inferenceCredentialHelperArgs',
@@ -1594,6 +1597,7 @@ describe('claude-desktop adapter', () => {
       'inferenceCredentialHelperSilentRefreshEnabled',
     ];
     const routed = adapter.render(profile({ model: 'kimi/k3.1-pro' }), {});
+    expect(JSON.parse(routed.gatewayEntry).inferenceGatewayAutoModeServerChecks).toBe(false);
 
     const direct = JSON.parse(
       adapter.render(profile({ model: 'claude-sonnet-relay' }), routed).gatewayEntry,

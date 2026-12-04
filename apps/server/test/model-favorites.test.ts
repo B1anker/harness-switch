@@ -7,7 +7,10 @@ import {
   type ModelFavorite,
 } from '@seaveyon/harness-switch-shared';
 import { IActivationService } from '../src/services/activation';
+import { IAdapterRegistry } from '../src/services/adapters';
+import { GATEWAY_SCRIPT_SOURCE } from '../src/services/adapters/claude-desktop-gateway-script';
 import { ICryptoService } from '../src/services/crypto';
+import { IDriftService } from '../src/services/drift';
 import { IEnvironmentService } from '../src/services/environment';
 import { IFileService } from '../src/services/files';
 import { IJournalService } from '../src/services/journal';
@@ -92,22 +95,30 @@ test('activates non-Claude template models on Desktop through the local gateway'
   expect(result.data.items.map((item) => item.status)).toEqual(['applied', 'applied']);
   const active = app.services.get(IActivationService).getActive('claude-desktop');
   expect(active?.model).toBe('kimi/K3-256k');
-  // Desktop gets the helper entry plus the gateway files; the preview redacts what they hold.
+  // Desktop gets the helper entry plus the gateway files; the preview redacts what they hold,
+  // while the untracked runtime script is written directly without appearing in previews or drift.
   const files = plan.items[1]!.nativeFiles;
   const byKey = Object.fromEntries(files.map((file) => [file.key, file]));
   expect(Object.keys(byKey).toSorted()).toEqual([
     'desktopConfig',
     'gatewayConfig',
     'gatewayEntry',
-    'gatewayScript',
     'libraryMeta',
   ]);
   expect(byKey.gatewayEntry?.after).toContain('"inferenceCredentialKind": "helper-script"');
   expect(byKey.gatewayEntry?.after).toContain('kimi/K3-256k');
   expect(byKey.gatewayConfig?.after).toContain('"upstreamApiKey": "[redacted]"');
   expect(byKey.gatewayConfig?.after).toContain('"token": "[redacted]"');
-  expect(byKey.gatewayScript?.after).toContain('--helper');
   expect(JSON.stringify(files)).not.toContain('test-secret-never-return');
+
+  const scriptPath = app.services
+    .get(IAdapterRegistry)
+    .get('claude-desktop')
+    .targets()
+    .find((target) => target.key === 'gatewayScript')!.path;
+  expect(readFileSync(scriptPath, 'utf8')).toBe(GATEWAY_SCRIPT_SOURCE);
+  writeFileSync(scriptPath, '// older gateway script');
+  expect(app.services.get(IDriftService).inspect('claude-desktop').status).toBe('in-sync');
 }, 15_000);
 
 test('PATCH preserves omitted notes, facts and connections', async () => {

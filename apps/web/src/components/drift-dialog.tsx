@@ -1,5 +1,5 @@
-import type { DriftFileState, DriftStatus, HarnessSummary } from '@seaveyon/harness-switch-shared';
-import { useMemo, useState } from 'react';
+import type { DriftStatus, HarnessSummary } from '@seaveyon/harness-switch-shared';
+import { useId, useMemo, useState } from 'react';
 import { ConfigDiffs } from '@/components/config-diff';
 import {
   AlertDialog,
@@ -21,8 +21,10 @@ import {
   DialogHeader,
   DialogTitle,
 } from '@/components/ui/dialog';
+import { TabList, TabPanel } from '@/components/ui/tabs';
 import { useTranslation } from '@/lib/i18n';
 import { errorLineWith, lineText, type MessageLine } from '@/lib/messages';
+import { cn } from '@/lib/utils';
 import { useAppStore } from '@/stores/app-store';
 
 type DriftDialogProps = {
@@ -35,12 +37,12 @@ type DriftDialogProps = {
 export function driftStatusClasses(status: DriftStatus): string {
   switch (status) {
     case 'in-sync':
-      return 'border-transparent bg-emerald-500/15 text-emerald-600 dark:text-emerald-400';
+      return 'border-emerald-500/25 bg-emerald-500/15 text-emerald-700 dark:text-emerald-300';
     case 'drifted':
-      return 'border-amber-500/30 text-amber-700 dark:text-amber-300';
+      return 'border-amber-500/25 bg-amber-500/15 text-amber-700 dark:text-amber-300';
     case 'missing':
     case 'invalid':
-      return 'border-transparent bg-destructive/15 text-destructive';
+      return 'border-destructive/25 bg-destructive/15 text-destructive';
     default:
       return '';
   }
@@ -53,12 +55,14 @@ export function driftStatusClasses(status: DriftStatus): string {
  */
 export function DriftDialog({ harness, open, onOpenChange }: DriftDialogProps) {
   const { t } = useTranslation();
+  const idPrefix = useId();
   const drift = useAppStore((state) => state.drift);
   const driftLoading = useAppStore((state) => state.driftLoading);
   const reapplyDrift = useAppStore((state) => state.reapplyDrift);
   const adoptDrift = useAppStore((state) => state.adoptDrift);
   const [confirm, setConfirm] = useState<'reapply' | 'adopt' | null>(null);
   const [error, setError] = useState<MessageLine | null>(null);
+  const [selectedKey, setSelectedKey] = useState<string>('');
 
   const report = useMemo(
     () => drift?.find((item) => item.harness === harness.id) ?? null,
@@ -67,6 +71,7 @@ export function DriftDialog({ harness, open, onOpenChange }: DriftDialogProps) {
 
   const blockedFiles = report?.files.filter((file) => file.status !== 'in-sync') ?? [];
   const active = report?.active === true;
+  const activeFile = blockedFiles.find((file) => file.key === selectedKey) ?? blockedFiles[0];
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
@@ -78,7 +83,7 @@ export function DriftDialog({ harness, open, onOpenChange }: DriftDialogProps) {
           </DialogDescription>
         </DialogHeader>
 
-        <div className="min-h-0 flex-1 overflow-y-auto">
+        <div className="flex min-h-0 flex-1 flex-col overflow-hidden">
           {driftLoading && report === null ? (
             <p className="py-8 text-center text-sm text-muted-foreground">{t('drift.checking')}</p>
           ) : null}
@@ -91,15 +96,51 @@ export function DriftDialog({ harness, open, onOpenChange }: DriftDialogProps) {
             </p>
           ) : null}
           {report && active ? (
-            <div className="space-y-3">
-              {blockedFiles.length === 0 ? (
-                <p className="py-4 text-center text-sm text-muted-foreground">
-                  {t('drift.allInSync')}
-                </p>
-              ) : (
-                blockedFiles.map((file) => <DriftFileRow key={file.key} file={file} />)
-              )}
-            </div>
+            blockedFiles.length === 0 || !activeFile ? (
+              <p className="py-4 text-center text-sm text-muted-foreground">
+                {t('drift.allInSync')}
+              </p>
+            ) : (
+              <div className="flex min-h-0 flex-1 flex-col gap-3">
+                <TabList
+                  label={t('harness.writeTargets')}
+                  idPrefix={idPrefix}
+                  items={blockedFiles.map((file) => ({ id: file.key, file }))}
+                  value={activeFile.key}
+                  onChange={setSelectedKey}
+                  className="flex shrink-0 gap-1.5 overflow-x-auto pb-1"
+                  tabClassName="gap-2 rounded-lg px-3 py-1.5 text-xs font-medium"
+                >
+                  {({ file }) => (
+                    <>
+                      <span className="font-mono">{file.label}</span>
+                      <Badge
+                        variant="outline"
+                        className={cn('px-1.5 py-0 text-[11px]', driftStatusClasses(file.status))}
+                      >
+                        {t(`drift.status.${file.status}`)}
+                      </Badge>
+                    </>
+                  )}
+                </TabList>
+                <TabPanel
+                  idPrefix={idPrefix}
+                  value={activeFile.key}
+                  className="min-h-0 flex-1 overflow-y-auto"
+                >
+                  <ConfigDiffs
+                    files={[
+                      {
+                        path: activeFile.path,
+                        existed: activeFile.currentContent !== null,
+                        content: activeFile.expectedContent,
+                        currentContent: activeFile.currentContent,
+                      },
+                    ]}
+                  />
+                </TabPanel>
+              </div>
+            )
           ) : null}
         </div>
 
@@ -171,31 +212,5 @@ export function DriftDialog({ harness, open, onOpenChange }: DriftDialogProps) {
         </AlertDialogContent>
       </AlertDialog>
     </Dialog>
-  );
-}
-
-function DriftFileRow({ file }: { file: DriftFileState }) {
-  const { t } = useTranslation();
-  return (
-    <div className="space-y-1.5">
-      <div className="flex items-center gap-2 px-1">
-        <Badge className={driftStatusClasses(file.status)}>
-          {t(`drift.status.${file.status}`)}
-        </Badge>
-        <p className="min-w-0 truncate font-mono text-xs text-muted-foreground" title={file.path}>
-          {file.path}
-        </p>
-      </div>
-      <ConfigDiffs
-        files={[
-          {
-            path: file.path,
-            existed: file.currentContent !== null,
-            content: file.expectedContent,
-            currentContent: file.currentContent,
-          },
-        ]}
-      />
-    </div>
   );
 }

@@ -1,4 +1,5 @@
 import type { FavoritePlanRequest } from '@seaveyon/harness-switch-shared';
+import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { useTranslation } from '@/lib/i18n';
 import { useAppStore } from '@/stores/app-store';
@@ -57,22 +58,35 @@ export function FavoriteNextStep({
   const updateCount = new Set(
     favorite.references.filter((ref) => ref.needsUpdate).map(configurationKey),
   ).size;
+  const hasAction = !favorite.references.length || updateCount > 0;
+  if (!hasAction) {
+    return (
+      <div className="flex flex-wrap items-center gap-2" role="status">
+        <Badge variant="secondary">
+          {t('favorites.onboarding.savedCount', { count: configurationCount })}
+        </Badge>
+        <Badge variant="secondary">
+          {t('favorites.onboarding.activeCount', { count: activeCount })}
+        </Badge>
+      </div>
+    );
+  }
   return (
-    <div className="space-y-3 rounded-xl border bg-primary/5 p-4" role="status">
-      <div className="flex flex-wrap gap-x-4 gap-y-2 text-sm font-medium">
+    <div className="space-y-2.5 rounded-xl border bg-primary/5 px-4 py-3" role="status">
+      <div className="flex flex-wrap gap-x-4 gap-y-1.5 text-sm font-medium">
         <span>{t('favorites.onboarding.savedCount', { count: configurationCount })}</span>
         <span>{t('favorites.onboarding.activeCount', { count: activeCount })}</span>
         {updateCount ? (
-          <span>{t('favorites.onboarding.updateCount', { count: updateCount })}</span>
+          <span className="text-amber-700 dark:text-amber-300">
+            {t('favorites.onboarding.updateCount', { count: updateCount })}
+          </span>
         ) : null}
       </div>
-      <p className="text-sm leading-relaxed text-muted-foreground">
-        {t(
-          favorite.references.length
-            ? 'favorites.onboarding.connectedHint'
-            : 'favorites.onboarding.savedHint',
-        )}
-      </p>
+      {!favorite.references.length ? (
+        <p className="text-sm leading-relaxed text-muted-foreground">
+          {t('favorites.onboarding.savedHint')}
+        </p>
+      ) : null}
       {!favorite.references.length ? (
         <Button
           variant="outline"

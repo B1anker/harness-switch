@@ -162,6 +162,7 @@ test('cancelling the selected tool preview closes the workflow instead of return
 
 function collectionSetup() {
   const favorite = favoriteFixture('daily', 'vendor/main');
+  const onClose = rs.fn();
   let previewResult: ToolModelsPreview | null = null;
   setStoreState({
     harnesses: [harnessFixture({ id: 'claude' }), harnessFixture({ id: 'dsh' })],
@@ -182,12 +183,11 @@ function collectionSetup() {
       }
     },
   });
-  renderWithI18n(
-    <SchemeApply props={{ favorite, onClose: () => undefined }} renderSingle={() => null} />,
-  );
+  renderWithI18n(<SchemeApply props={{ favorite, onClose }} renderSingle={() => null} />);
   fireEvent.click(screen.getByRole('tab', { name: 'DSH' }));
   return {
     favorite,
+    onClose,
     actions: { ...actions, previewToolModels: previewCalls },
     usePreview(preview: ToolModelsPreview) {
       previewResult = preview;
@@ -196,7 +196,7 @@ function collectionSetup() {
 }
 
 test('a collection tool walks choose then review before switching', async () => {
-  const { favorite, actions, usePreview } = collectionSetup();
+  const { favorite, onClose, actions, usePreview } = collectionSetup();
   expect(screen.queryByRole('radio', { name: '保存备用' })).toBeNull();
   expect(screen.queryByRole('button', { name: '预览应用' })).toBeNull();
   usePreview({
@@ -212,7 +212,7 @@ test('a collection tool walks choose then review before switching', async () => 
   fireEvent.click(screen.getByRole('button', { name: '确认保存并切换 1 个工具' }));
   await waitFor(() => expect(actions.applyToolModels).toEqual([['dsh', 'reviewed-plan']]));
   expect(actions.saveToolModels).toHaveLength(0);
-  expect(screen.getByRole('button', { name: '完成' })).toBeInTheDocument();
+  expect(onClose).toHaveBeenCalledTimes(1);
 });
 
 test('switching a collection tool previews the native files as a diff before applying', async () => {

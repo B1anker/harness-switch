@@ -74,12 +74,15 @@ function desktopRouteId(upstream: string): string {
 }
 
 export function desktopGatewayModels(models: InferenceModelEntry[]) {
-  return models.map((model) => ({
+  return models.map((model, index) => ({
     upstream: model.name,
     entry: {
       ...model,
       name: desktopRouteId(model.name),
       labelOverride: model.labelOverride ?? model.name,
+      // Tagging the default route with the Sonnet family tier satisfies Desktop's Auto
+      // mode model list check when `inferenceModels` holds synthetic route IDs.
+      ...(index === 0 ? { anthropicFamilyTier: 'sonnet' as const, isFamilyDefault: true } : {}),
     },
   }));
 }

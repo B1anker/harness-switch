@@ -37,7 +37,6 @@ export function Workspace({
           <h2 className="mt-2 text-2xl font-semibold tracking-tight sm:text-3xl">
             {t('workspace.title')}
           </h2>
-          <p className="mt-3 text-sm text-muted-foreground">{t('workspace.homeSubtitle')}</p>
         </div>
         {harness ? (
           <TabPanel
@@ -46,14 +45,9 @@ export function Workspace({
             className="workspace-surface min-w-0 space-y-7 p-5 sm:p-7"
           >
             <div className="flex flex-wrap items-center justify-between gap-4">
-              <div>
-                <h3 className="text-xl font-semibold">
-                  {t('workspace.currentForTool', { name: harness.label })}
-                </h3>
-                <p className="mt-2 text-sm text-muted-foreground">
-                  {t('workspace.currentForToolHint')}
-                </p>
-              </div>
+              <h3 className="text-xl font-semibold">
+                {t('workspace.currentForTool', { name: harness.label })}
+              </h3>
               <Button onClick={() => onConfigure(harness.id)}>
                 <Settings2 />
                 {t('workspace.configureSwitch')}
@@ -67,7 +61,7 @@ export function Workspace({
         <button
           type="button"
           onClick={onHistory}
-          className="workspace-history-link group flex w-full flex-wrap items-center justify-between gap-4 rounded-2xl border bg-card/60 p-5 text-left focus-visible:outline-2 focus-visible:outline-ring"
+          className="workspace-history-link group flex w-full cursor-pointer flex-wrap items-center justify-between gap-4 rounded-2xl border bg-card/60 p-5 text-left focus-visible:outline-2 focus-visible:outline-ring"
         >
           <span className="flex items-center gap-4">
             <History className="size-6 shrink-0 text-primary" />

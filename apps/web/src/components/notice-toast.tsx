@@ -21,7 +21,9 @@ export function NoticeToast() {
     }
     for (const line of notice) {
       const text = lineText(t, line);
-      if (line.key.startsWith('warning.')) {
+      if (line.key.startsWith('error.') || line.key === 'favorites.resultNoticeFailed') {
+        toast.error(text);
+      } else if (line.key.startsWith('warning.') || line.key === 'favorites.resultNoticeSkipped') {
         toast.warning(text);
       } else {
         toast.success(text);

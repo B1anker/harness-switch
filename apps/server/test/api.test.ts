@@ -1690,4 +1690,35 @@ describe('rest api', () => {
       "ANTHROPIC_AUTH_TOKEN='sk-portable-secret'",
     );
   });
+
+  test('inspects live target files with secrets redacted and never echoes raw invalid files', async () => {
+    const context = await createTestApp();
+    await createProfile(context, 'claude', {
+      name: 'live-secret',
+      baseUrl: 'https://api.example.com/v1',
+      apiKey: 'sk-never-echo-this-key',
+      model: 'claude-sonnet-4-5',
+      extras: { authVar: 'ANTHROPIC_AUTH_TOKEN' },
+    });
+    expect((await activate(context, 'claude', 'live-secret')).status).toBe(200);
+
+    const inspected = await context.json<{
+      targets: Array<{ key: string; status: string; content: string | null }>;
+    }>('/api/harnesses/claude/targets');
+    expect(inspected.targets).toHaveLength(1);
+    expect(inspected.targets[0]?.status).toBe('present');
+    expect(inspected.targets[0]?.content).toContain(
+      '"ANTHROPIC_BASE_URL": "https://api.example.com/v1"',
+    );
+    expect(inspected.targets[0]?.content).toContain('"ANTHROPIC_AUTH_TOKEN": "[redacted]"');
+    expect(JSON.stringify(inspected)).not.toContain('sk-never-echo-this-key');
+
+    await writeFile(claudeSettings(), '{invalid json with sk-never-echo-this-key', 'utf8');
+    const broken = await context.json<{
+      targets: Array<{ key: string; status: string; content: string | null }>;
+    }>('/api/harnesses/claude/targets');
+    expect(broken.targets[0]?.status).toBe('invalid');
+    expect(broken.targets[0]?.content).toBeNull();
+    expect(JSON.stringify(broken)).not.toContain('sk-never-echo-this-key');
+  });
 });
