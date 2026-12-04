@@ -55,7 +55,8 @@ test.each([{ id: 'kimi' as const }, { id: 'dsh' as const }])(
     const profiles = ['model-one', 'model-two'].map((model, index) =>
       profileFixture({
         harness: id,
-        name: `generated-${index}`,
+        name: `Daily template · channel · ${model}`,
+        toolModelId: `00000000-0000-4000-8000-00000000000${index}`,
         model,
         modelFavorite: {
           favoriteId: favorite.id,
@@ -67,8 +68,19 @@ test.each([{ id: 'kimi' as const }, { id: 'dsh' as const }])(
         },
       }),
     );
-    const harness = harnessFixture({ id, profiles, official: undefined });
+    const harness = harnessFixture({
+      id,
+      profiles,
+      official: undefined,
+      active: {
+        name: 'legacy-generated-name',
+        toolModelId: '00000000-0000-4000-8000-000000000001',
+        baseUrl: profiles[1]!.baseUrl,
+        model: 'model-two',
+      },
+    });
     expect(profileGroups(harness)).toHaveLength(1);
+    expect(profileGroups(harness)[0]!.selected.model).toBe('model-two');
     expect(profileGroups(harnessFixture({ profiles }))).toHaveLength(2);
     setStoreState({ favorites: [favorite] });
     renderWithI18n(
@@ -81,7 +93,9 @@ test.each([{ id: 'kimi' as const }, { id: 'dsh' as const }])(
     );
     expect(screen.getByText('Daily template')).toBeVisible();
     expect(screen.getByText('多模型配置 · 2 个模型')).toBeVisible();
-    expect(screen.queryByRole('button', { name: '编辑 generated-0' })).toBeNull();
+    expect(
+      screen.queryByRole('button', { name: '编辑 Daily template · channel · model-one' }),
+    ).toBeNull();
     fireEvent.click(screen.getByRole('combobox', { name: '启动默认模型' }));
     expect(screen.getByRole('option', { name: /model-one/ })).toBeVisible();
     expect(screen.getByRole('option', { name: /model-two/ })).toBeVisible();

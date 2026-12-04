@@ -529,18 +529,37 @@ test('a diverged profile blocks until the overwrite consent is set', async () =>
 });
 
 test('an active collection-managed configuration remaps metadata and waits for collection apply', async () => {
-  const { app, favorite, provider, removeId, link, preview, draft } = await setup();
-  await link('kimi', 'col', removeId, 'activate');
-  const profiles = app.services.get(IProfileService);
-  profiles.setFavoriteLink('kimi', 'col', {
-    ...profiles.get('kimi', 'col')!.modelFavorite!,
-    collectionOverrides: { factOverrides: {}, preferenceOverrides: {} },
+  const { app, favorite, provider, removeId, preview, draft } = await setup();
+  const models = app.services.get(IToolModelsService);
+  const itemId = randomUUID();
+  models.save('kimi', {
+    expectedRevision: 0,
+    draft: {
+      items: [
+        {
+          id: itemId,
+          source: { kind: 'favorite', favoriteId: favorite.id, connectionId: removeId },
+          factOverrides: {},
+          preferenceOverrides: {},
+        },
+      ],
+      defaultItemId: itemId,
+    },
   });
+  const plan = models.preview(
+    'kimi',
+    {
+      expectedRevision: 1,
+      draft: models.get('kimi').draft,
+    },
+    app.cookie,
+  );
+  models.apply('kimi', plan.id, app.cookie);
   const targetId = randomUUID();
   const remaps = [
     {
       harness: 'kimi',
-      profile: 'col',
+      itemId,
       fromConnectionId: removeId,
       resolution: 'chosen' as const,
       connectionId: targetId,
@@ -553,6 +572,7 @@ test('an active collection-managed configuration remaps metadata and waits for c
   expect(result.blockers).toHaveLength(0);
   expect(result.items).toHaveLength(0);
   expect(result.affected).toHaveLength(1);
+  expect(result.affected[0]).toMatchObject({ itemId, inUse: true });
   const nativeBefore = app.services
     .get(IFileService)
     .readOptional(sandbox.home('.kimi-code', 'config.toml'));
@@ -563,10 +583,15 @@ test('an active collection-managed configuration remaps metadata and waits for c
     connectionRemaps: remaps,
   });
   expect(response.ok).toBe(true);
-  const relinked = profiles.get('kimi', 'col')!;
-  expect(relinked.modelFavorite!.connectionId).toBe(targetId);
-  expect(relinked.model).toBe('model-old');
-  expect(app.services.get(IModelFavoriteApplyService).state(relinked).needsUpdate).toBe(true);
+  expect(models.favoriteDraftItems(favorite.id)[0]).toMatchObject({
+    itemId,
+    connectionId: targetId,
+  });
+  expect(app.services.get(IActivationService).getActive('kimi')).toMatchObject({
+    toolModelId: itemId,
+    model: 'model-old',
+  });
+  expect(app.services.get(IProfileService).list('kimi')).toHaveLength(0);
   expect(
     app.services.get(IFileService).readOptional(sandbox.home('.kimi-code', 'config.toml')),
   ).toBe(nativeBefore);
@@ -609,7 +634,7 @@ test('an idle collection-managed configuration remaps its link and its own draft
   const remaps = [
     {
       harness: 'kimi',
-      profile: 'col',
+      itemId,
       fromConnectionId: removeId,
       resolution: 'chosen',
       connectionId: targetId,
@@ -622,14 +647,15 @@ test('an idle collection-managed configuration remaps its link and its own draft
   expect(result.blockers).toHaveLength(0);
   expect(result.items).toHaveLength(0);
   expect(result.affected).toHaveLength(1);
-  expect(result.affected[0]).toMatchObject({ harness: 'kimi', profile: 'col' });
+  expect(result.affected[0]).toMatchObject({ harness: 'kimi', itemId });
   await app.patch(`/api/model-favorites/${favorite.id}`, {
     expectedRevision: favorite.revision,
     ...draft(connections),
     overwriteApprovalId: result.id,
     connectionRemaps: remaps,
   });
-  expect(profiles.get('kimi', 'col')!.modelFavorite!.connectionId).toBe(targetId);
+  // The legacy internal projection is not a second owner and stays untouched.
+  expect(profiles.get('kimi', 'col')!.modelFavorite!.connectionId).toBe(removeId);
   expect(models.favoriteDraftItems(favorite.id)).toEqual([
     { harness: 'kimi', itemId, connectionId: targetId, profile: 'col' },
   ]);
@@ -725,7 +751,7 @@ test('independent tool model drafts remap by item and report a colliding replace
   ]);
 });
 
-test('a failed second collection link restores all model references before a successful retry', async () => {
+test('a failed collection draft remap restores all model references before a successful retry', async () => {
   const { app, favorite, provider, removeId, link, preview, draft } = await setup({
     extraAccount: true,
   });
@@ -741,7 +767,9 @@ test('a failed second collection link restores all model references before a suc
   }
   const firstItem = randomUUID();
   const secondItem = randomUUID();
-  app.services.get(IFileService).writeJson(app.services.get(IEnvironmentService).files.toolModels, {
+  const files = app.services.get(IFileService);
+  const environment = app.services.get(IEnvironmentService);
+  files.writeJson(environment.files.toolModels, {
     version: 1,
     collections: {
       kimi: {
@@ -768,8 +796,8 @@ test('a failed second collection link restores all model references before a suc
   const firstTarget = randomUUID();
   const secondTarget = randomUUID();
   const remaps = [
-    { profile: 'col-a', connectionId: firstTarget, fromConnectionId: removeId },
-    { profile: 'col-b', connectionId: secondTarget, fromConnectionId: secondRemoveId },
+    { itemId: firstItem, connectionId: firstTarget, fromConnectionId: removeId },
+    { itemId: secondItem, connectionId: secondTarget, fromConnectionId: secondRemoveId },
   ].map((row) => ({
     ...row,
     harness: 'kimi' as const,
@@ -786,23 +814,20 @@ test('a failed second collection link restores all model references before a suc
   expect(result.affected).toHaveLength(2);
   expect(result.blockers).toHaveLength(0);
 
-  const files = app.services.get(IFileService);
-  const environment = app.services.get(IEnvironmentService);
   const paths = [
     environment.files.favorites,
     environment.files.profiles,
     environment.files.toolModels,
   ];
   const before = paths.map((path) => files.readOptional(path));
-  const setLink = profiles.setFavoriteLink.bind(profiles);
-  const failure = spyOn(profiles, 'setFavoriteLink').mockImplementation(
-    (harness, name, nextLink) => {
-      if (name === 'col-b' && nextLink?.connectionId === secondTarget) {
-        throw new Error('simulated second collection link failure');
-      }
-      setLink(harness, name, nextLink);
-    },
-  );
+  const models = app.services.get(IToolModelsService);
+  const writeJson = files.writeJson.bind(files);
+  const failure = spyOn(files, 'writeJson').mockImplementation((path, value) => {
+    if (path === environment.files.toolModels) {
+      throw new Error('simulated collection draft failure');
+    }
+    writeJson(path, value);
+  });
   const request = {
     expectedRevision: favorite.revision,
     ...draft(connections),
@@ -819,9 +844,9 @@ test('a failed second collection link restores all model references before a suc
 
   const retry = await app.patch(`/api/model-favorites/${favorite.id}`, request);
   expect(retry.ok).toBe(true);
-  expect(profiles.get('kimi', 'col-a')!.modelFavorite!.connectionId).toBe(firstTarget);
-  expect(profiles.get('kimi', 'col-b')!.modelFavorite!.connectionId).toBe(secondTarget);
-  expect(app.services.get(IToolModelsService).favoriteDraftItems(favorite.id)).toEqual([
+  expect(profiles.get('kimi', 'col-a')!.modelFavorite!.connectionId).toBe(removeId);
+  expect(profiles.get('kimi', 'col-b')!.modelFavorite!.connectionId).toBe(secondRemoveId);
+  expect(models.favoriteDraftItems(favorite.id)).toEqual([
     { harness: 'kimi', itemId: firstItem, connectionId: firstTarget, profile: 'col-a' },
     { harness: 'kimi', itemId: secondItem, connectionId: secondTarget, profile: 'col-b' },
   ]);

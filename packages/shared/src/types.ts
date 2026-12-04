@@ -74,6 +74,8 @@ export type TargetSpec = {
 
 export type ProfilePublic = {
   modelFavorite?: ModelFavoriteLink;
+  /** Stable identity for a virtual collection-model profile. */
+  toolModelId?: string;
   harness: HarnessId;
   name: string;
   baseUrl: string;
@@ -102,6 +104,8 @@ export type OfficialEntry = {
 
 export type ActivePublic = {
   name: string;
+  /** Stable collection-model identity, independent of the display name. */
+  toolModelId?: string;
   baseUrl: string;
   model: string;
   /** True when the harness is using its own built-in account login. */

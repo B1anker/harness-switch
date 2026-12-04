@@ -105,6 +105,11 @@ export class DriftService implements IDriftService {
         code: ERROR_CODES.officialProfileCannotAdopt,
       });
     }
+    if (active.toolModelId) {
+      throw new HttpError(409, ERROR_CODES.toolModelsConflict, {
+        code: ERROR_CODES.toolModelsConflict,
+      });
+    }
     const adapter = this.adapters.get(harness);
     if (!adapter.backfill) {
       throw new HttpError(400, '该工具不支持从 live 文件回读配置', {

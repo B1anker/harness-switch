@@ -591,45 +591,40 @@ export class ModelFavoriteApplyService implements IModelFavoriteApplyService {
     draft: FavoriteInput,
     remaps: OverwriteRemap[],
   ) {
-    const profiles = this.linkedReferences(favorite.id);
-    const drafts = this.toolModels.favoriteDraftItems(favorite.id);
-    // An applied model and its draft entry share a decision only while their sources
-    // still match. An independently edited draft must keep its own choice.
-    const owners = drafts.map((item) => ({
-      item,
-      owner: profiles.find(
-        (ref) =>
-          ref.harness === item.harness &&
-          ref.profile === item.profile &&
-          ref.connectionId === item.connectionId &&
-          ref.link?.collectionOverrides !== undefined,
-      ),
-    }));
-    const refs = [
-      ...profiles,
-      ...owners.flatMap(({ item, owner }): OverwriteReference[] =>
-        owner
-          ? []
-          : [{ harness: item.harness, itemId: item.itemId, connectionId: item.connectionId }],
-      ),
+    // Collection items have exactly one owner: tool-models. Legacy generated profiles
+    // are internal projections and never become a second overwrite reference.
+    const refs: OverwriteReference[] = [
+      ...this.linkedReferences(favorite.id),
+      ...this.toolModels.favoriteDraftItems(favorite.id).map((item) => ({
+        harness: item.harness,
+        itemId: item.itemId,
+        connectionId: item.connectionId,
+      })),
     ];
     const resolution = resolveOverwriteRemaps({ current: favorite, draft, refs, remaps });
     if (resolution.problems.length) {
       throw failure(resolution.problems[0]!.code);
     }
     const resolved = createFavoriteRequestSchema.safeParse(resolution.resolved);
-    const affected = resolution.affected.map((row) => ({
-      ...row,
-      inUse:
-        row.profile !== undefined && this.activation.getActive(row.harness)?.name === row.profile,
-    }));
-    const choices = new Map(affected.map((row) => [overwriteReferenceKey(row), row.connectionId]));
-    const toolModelEntries = owners.flatMap(({ item, owner }): ToolModelRemap[] => {
-      const connectionId = choices.get(
-        overwriteReferenceKey(owner ?? { harness: item.harness, itemId: item.itemId }),
-      );
-      return connectionId ? [{ harness: item.harness, itemId: item.itemId, connectionId }] : [];
+    const affected = resolution.affected.map((row) => {
+      const active = this.activation.getActive(row.harness);
+      return {
+        ...row,
+        inUse:
+          row.itemId !== undefined
+            ? active?.toolModelId === row.itemId
+            : row.profile !== undefined && active?.name === row.profile,
+      };
     });
+    const choices = new Map(affected.map((row) => [overwriteReferenceKey(row), row.connectionId]));
+    const toolModelEntries = this.toolModels
+      .favoriteDraftItems(favorite.id)
+      .flatMap((item): ToolModelRemap[] => {
+        const connectionId = choices.get(
+          overwriteReferenceKey({ harness: item.harness, itemId: item.itemId }),
+        );
+        return connectionId ? [{ harness: item.harness, itemId: item.itemId, connectionId }] : [];
+      });
     const blockers: OverwritePreview['blockers'] = affected.flatMap((row) =>
       row.connectionId
         ? []
@@ -673,7 +668,8 @@ export class ModelFavoriteApplyService implements IModelFavoriteApplyService {
   private linkedReferences(favoriteId: string): OverwriteReference[] {
     return HARNESS_IDS.flatMap((harness) =>
       this.profiles.peek(harness).flatMap((profile) =>
-        profile.modelFavorite?.favoriteId === favoriteId
+        profile.modelFavorite?.favoriteId === favoriteId &&
+        !profile.modelFavorite.collectionOverrides
           ? [
               {
                 harness,

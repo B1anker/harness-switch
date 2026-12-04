@@ -15,6 +15,7 @@ import { IModelFavoriteStore } from './model-favorite-store';
 import { IProbeService } from './probe';
 import { IProfileService } from './profiles';
 import { IHarnessRegistry } from './registry';
+import { IToolModelsService } from './tool-models';
 import { IVaultService } from './vault';
 
 export type ProviderProbeOptions = {
@@ -49,6 +50,7 @@ export const IProviderService = createDecorator<IProviderService>('providerServi
   IHarnessRegistry,
   ILogService,
   IModelFavoriteStore,
+  IToolModelsService,
 )
 export class ProviderService implements IProviderService {
   declare readonly _serviceBrand: undefined;
@@ -61,6 +63,7 @@ export class ProviderService implements IProviderService {
     private readonly harnesses: IHarnessRegistry,
     private readonly log: ILogService,
     private readonly favorites: IModelFavoriteStore,
+    private readonly toolModels: IToolModelsService,
   ) {}
 
   update(id: string, input: UpdateProviderRequest): ProviderMutationResponse {
@@ -118,6 +121,34 @@ export class ProviderService implements IProviderService {
         warnings.push({
           code: WARNING_CODES.reapplyFailed,
           data: { harness, profile: ref.name, reason },
+        });
+      }
+    }
+    for (const { id: harness } of this.harnesses.list()) {
+      const active = this.activation.getActive(harness);
+      if (!active?.toolModelId) {
+        continue;
+      }
+      const profile = this.toolModels.collectionProfile(harness, {
+        itemId: active.toolModelId,
+      });
+      if (profile?.providerId !== id) {
+        continue;
+      }
+      if (!provider.endpoints.some((endpoint) => endpoint.key === profile.providerEndpoint)) {
+        warnings.push({
+          code: WARNING_CODES.endpointFallback,
+          data: { harness, profile: profile.name, endpoint: profile.providerEndpoint },
+        });
+      }
+      try {
+        this.activation.activate(harness, profile.name);
+      } catch (error) {
+        const reason = (error as Error).message;
+        this.log.error(`providers update: failed to re-apply ${harness}/${profile.name}`, error);
+        warnings.push({
+          code: WARNING_CODES.reapplyFailed,
+          data: { harness, profile: profile.name, reason },
         });
       }
     }

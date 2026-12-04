@@ -41,8 +41,13 @@ export function CollectionProfileCard({
   const [chosen, setChosen] = useState('');
   const selected = group.profiles.find((profile) => profile.name === chosen) ?? group.selected;
   const activeName = harness.active?.official ? undefined : harness.active?.name;
-  const active = group.profiles.some((profile) => profile.name === activeName);
-  const selectedActive = selected.name === activeName;
+  const activeId = harness.active?.official ? undefined : harness.active?.toolModelId;
+  const active = group.profiles.some((profile) =>
+    profile.toolModelId ? profile.toolModelId === activeId : profile.name === activeName,
+  );
+  const selectedActive = selected.toolModelId
+    ? selected.toolModelId === activeId
+    : selected.name === activeName;
   return (
     <div
       className={cn(
@@ -89,7 +94,7 @@ export function CollectionProfileCard({
           <SelectContent>
             {group.profiles.map((profile) => (
               <SelectItem key={profile.name} value={profile.name} className="font-mono text-xs">
-                {profile.model}
+                {profile.name}
               </SelectItem>
             ))}
           </SelectContent>

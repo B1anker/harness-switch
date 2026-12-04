@@ -1,4 +1,3 @@
-import { createHash } from 'node:crypto';
 import type {
   ActivePublic,
   HarnessId,
@@ -6,33 +5,18 @@ import type {
   PreviewTarget,
 } from '@seaveyon/harness-switch-shared';
 import { ERROR_CODES, WARNING_CODES } from '@seaveyon/harness-switch-shared';
-import { z } from 'zod';
 import { HttpError } from '../common/errors';
 import { createDecorator, inject } from '../di';
+import { type ActiveEntry, type ActiveStore, IActivationStore } from './activation-store';
 import type { AdapterProfile, AdapterTarget, CurrentFiles, HarnessAdapter } from './adapters';
 import { IAdapterRegistry } from './adapters';
 import { IEnvironmentService } from './environment';
 import { IFileService } from './files';
 import { ILiveWriteService, type PlannedWrite } from './live-write';
 import { ILogService } from './log';
-import { IProfileService } from './profiles';
+import { type DecryptedProfile, IProfileService } from './profiles';
 import { IHarnessRegistry } from './registry';
-
-/** `active.json`: what is live per harness, materialised so env.sh can be rebuilt offline. */
-const activeEntrySchema = z.object({
-  name: z.string(),
-  base_url: z.string(),
-  api_key: z.string(),
-  model: z.string(),
-  extras: z.record(z.string(), z.string()).optional(),
-  official: z.boolean().optional(),
-});
-
-type ActiveEntry = z.infer<typeof activeEntrySchema>;
-
-const activeStoreSchema = z.record(z.string(), activeEntrySchema);
-
-type ActiveStore = z.infer<typeof activeStoreSchema>;
+import { IToolModelsService } from './tool-models';
 
 export type ActivationResult = {
   envFile: string;
@@ -43,8 +27,10 @@ export interface IActivationService {
   fingerprint(harness: HarnessId): string;
   readonly _serviceBrand: undefined;
   getActive(harness: HarnessId): ActivePublic | null;
+  /** Decrypted active values for diagnostics; collection items fall back to their active snapshot. */
+  decryptActive(harness: HarnessId): DecryptedProfile | null;
   prepareFavorite(harness: HarnessId, profile: AdapterProfile): PlannedWrite[];
-  commitFavorite(harness: HarnessId, profile: AdapterProfile): void;
+  commitFavorite(harness: HarnessId, profile: AdapterProfile, toolModelId?: string): void;
   refreshEnv(): void;
   activate(harness: HarnessId, name: string): ActivationResult;
   activateOfficial(harness: HarnessId): ActivationResult;
@@ -72,6 +58,8 @@ export const IActivationService = createDecorator<IActivationService>('activatio
   IAdapterRegistry,
   ILiveWriteService,
   ILogService,
+  IActivationStore,
+  IToolModelsService,
 )
 export class ActivationService implements IActivationService {
   declare readonly _serviceBrand: undefined;
@@ -84,25 +72,58 @@ export class ActivationService implements IActivationService {
     private readonly adapters: IAdapterRegistry,
     private readonly liveWrite: ILiveWriteService,
     private readonly log: ILogService,
+    private readonly store: IActivationStore,
+    private readonly toolModels: IToolModelsService,
   ) {}
 
   getActive(harness: HarnessId): ActivePublic | null {
-    const stored = this.read()[harness];
+    let stored = this.store.get(harness);
     if (!stored) {
       return null;
     }
+    if (!stored.official && !stored.tool_model_id) {
+      const toolModelId = this.toolModels.collectionItemId(harness, stored.name);
+      if (toolModelId) {
+        const active = this.store.read();
+        stored = { ...stored, tool_model_id: toolModelId };
+        active[harness] = stored;
+        this.store.write(active);
+      }
+    }
+    const current = stored.tool_model_id
+      ? this.toolModels.collectionProfile(harness, { itemId: stored.tool_model_id })
+      : undefined;
     return {
-      name: stored.name,
+      name: current?.name ?? stored.name,
       baseUrl: stored.base_url || '',
       model: stored.model || '',
       official: stored.official === true,
+      ...(stored.tool_model_id ? { toolModelId: stored.tool_model_id } : {}),
     };
   }
 
+  decryptActive(harness: HarnessId): DecryptedProfile | null {
+    const stored = this.store.get(harness);
+    if (!stored || stored.official) {
+      return null;
+    }
+    if (stored.tool_model_id) {
+      return (
+        this.toolModels.collectionProfile(harness, { itemId: stored.tool_model_id }) ?? {
+          name: stored.name,
+          baseUrl: stored.base_url,
+          apiKey: stored.api_key,
+          model: stored.model,
+          extras: stored.extras ?? {},
+          overrides: {},
+        }
+      );
+    }
+    return this.profiles.decrypt(harness, stored.name);
+  }
+
   fingerprint(harness: HarnessId): string {
-    return createHash('sha256')
-      .update(JSON.stringify(this.read()[harness] ?? null))
-      .digest('hex');
+    return this.store.fingerprint(harness);
   }
 
   prepareFavorite(harness: HarnessId, profile: AdapterProfile): PlannedWrite[] {
@@ -112,34 +133,25 @@ export class ActivationService implements IActivationService {
     return this.toWrites(targets, adapter.render(profile, this.readCurrent(targets)));
   }
 
-  commitFavorite(harness: HarnessId, profile: AdapterProfile): void {
+  commitFavorite(harness: HarnessId, profile: AdapterProfile, toolModelId?: string): void {
     const adapter = this.adapters.get(harness);
-    const active = this.read();
-    this.backfillPrevious(adapter, active[harness], profile.name, []);
-    active[harness] = {
-      name: profile.name,
-      base_url: profile.baseUrl,
-      api_key: profile.apiKey,
-      model: profile.model,
-      extras: profile.extras,
-      official: false,
-    };
-    this.files.writeJson(this.environment.files.active, active);
+    this.backfillPrevious(adapter, this.store.get(harness), profile.name, []);
+    this.store.commitFavorite(harness, profile, toolModelId);
   }
 
   refreshEnv(): void {
-    this.writeEnv(this.read());
+    this.writeEnv(this.store.read());
   }
 
   activate(harness: HarnessId, name: string): ActivationResult {
     const adapter = this.adapters.get(harness);
-    const profile = this.profiles.decrypt(harness, name);
+    const collection = this.toolModels.collectionProfile(harness, { name });
+    const profile = collection ?? this.profiles.decrypt(harness, name);
     adapter.validate?.(profile);
 
     const warnings: LocalizedMessage[] = [];
-    const active = this.read();
-
-    const writes = this.expectedNamedWrites(harness, name);
+    const active = this.store.read();
+    const writes = this.expectedNamedWrites(harness, name, collection?.toolModelId);
     // The active pointer commits inside the transaction, so the live files and the
     // record of what is live can never end up describing different profiles.
     this.liveWrite.transaction(
@@ -151,28 +163,16 @@ export class ActivationService implements IActivationService {
         metadata: ['active', 'profiles'],
         beforeWrites: () => this.backfillPrevious(adapter, active[harness], name, warnings),
       },
-      () => {
-        active[harness] = {
-          name: profile.name,
-          base_url: profile.baseUrl,
-          api_key: profile.apiKey,
-          model: profile.model,
-          extras: profile.extras,
-          official: false,
-        };
-        this.files.writeJson(this.environment.files.active, active);
-      },
+      () => this.store.commitFavorite(harness, profile, collection?.toolModelId),
     );
 
     // The switch is already effective here, so a failure below is reported rather than
     // raised: throwing would tell the user it failed when it did not.
     try {
-      this.writeEnv(active);
+      this.writeEnv(this.store.read());
     } catch (error) {
       this.log.error('failed to rebuild env file', error);
-      warnings.push({
-        code: WARNING_CODES.envRebuildFailed,
-      });
+      warnings.push({ code: WARNING_CODES.envRebuildFailed });
     }
 
     return { envFile: this.environment.files.env, warnings };
@@ -188,7 +188,7 @@ export class ActivationService implements IActivationService {
     }
 
     const warnings: LocalizedMessage[] = [];
-    const active = this.read();
+    const active = this.store.read();
     const previous = active[harness];
     const alreadyOfficial = previous?.official === true;
 
@@ -217,17 +217,15 @@ export class ActivationService implements IActivationService {
           extras: {},
           official: true,
         };
-        this.files.writeJson(this.environment.files.active, active);
+        this.store.write(active);
       },
     );
 
     try {
-      this.writeEnv(active);
+      this.writeEnv(this.store.read());
     } catch (error) {
       this.log.error('failed to rebuild env file', error);
-      warnings.push({
-        code: WARNING_CODES.officialEnvRebuildFailed,
-      });
+      warnings.push({ code: WARNING_CODES.officialEnvRebuildFailed });
     }
     return { envFile: this.environment.files.env, warnings };
   }
@@ -251,22 +249,25 @@ export class ActivationService implements IActivationService {
 
   preview(harness: HarnessId, name: string): PreviewTarget[] {
     const adapter = this.adapters.get(harness);
-    const profile = this.profiles.decrypt(harness, name);
+    const collection = this.toolModels.collectionProfile(harness, { name });
+    const profile = collection ?? this.profiles.decrypt(harness, name);
     const targets = adapter.targets();
     const current = this.readCurrent(targets);
-    return this.expectedNamedWrites(harness, name).map(({ key, content }) => {
-      const target = this.requireTarget(targets, key);
-      const override = profile.overrides[key];
-      return {
-        key,
-        label: target.label,
-        path: target.path,
-        format: target.format,
-        content: override ?? content,
-        overridden: override !== undefined,
-        currentContent: current[key] ?? null,
-      };
-    });
+    return this.expectedNamedWrites(harness, name, collection?.toolModelId).map(
+      ({ key, content }) => {
+        const target = this.requireTarget(targets, key);
+        const override = profile.overrides[key];
+        return {
+          key,
+          label: target.label,
+          path: target.path,
+          format: target.format,
+          content: override ?? content,
+          overridden: override !== undefined,
+          currentContent: current[key] ?? null,
+        };
+      },
+    );
   }
 
   previewOfficial(harness: HarnessId): PreviewTarget[] {
@@ -299,14 +300,14 @@ export class ActivationService implements IActivationService {
       });
     }
 
-    if (this.read()[harness]?.name !== previousName) {
+    if (this.store.get(harness)?.name !== previousName) {
       return;
     }
     this.activate(harness, nextName);
   }
 
   prepareDelete(harness: HarnessId, name: string): void {
-    if (this.read()[harness]?.name === name) {
+    if (this.getActive(harness)?.name === name) {
       throw new HttpError(
         409,
         '不能删除当前已激活的配置，请先激活另一个配置，否则工具的 live 配置会留下孤儿条目',
@@ -346,7 +347,8 @@ export class ActivationService implements IActivationService {
 
   /**
    * Writes the current live content back into the profile being switched away from, so
-   * edits the user made directly in the CLI tool are not lost.
+   * edits the user made directly in the CLI tool are not lost. Collection items have no
+   * Profile record; their source of truth remains the tool-models draft.
    */
   private backfillPrevious(
     adapter: HarnessAdapter,
@@ -354,7 +356,13 @@ export class ActivationService implements IActivationService {
     nextName: string,
     warnings: LocalizedMessage[],
   ): void {
-    if (!adapter.backfill || !previous || previous.official || previous.name === nextName) {
+    if (
+      !adapter.backfill ||
+      !previous ||
+      previous.official ||
+      previous.tool_model_id ||
+      previous.name === nextName
+    ) {
       return;
     }
     try {
@@ -379,12 +387,9 @@ export class ActivationService implements IActivationService {
     }
   }
 
-  /**
-   * The exact content that would hit the disk for the current active state. With no
-   * active profile there is nothing to render, so the caller gets a clear 400.
-   */
+  /** The exact content that would hit the disk for the current active state. */
   expectedWrites(harness: HarnessId): PlannedWrite[] {
-    const active = this.read()[harness];
+    const active = this.store.get(harness);
     if (!active) {
       throw new HttpError(400, '该工具未激活任何配置，无可渲染的内容', {
         code: ERROR_CODES.noActiveProfile,
@@ -393,23 +398,23 @@ export class ActivationService implements IActivationService {
     if (active.official === true) {
       return this.expectedOfficialWrites(harness);
     }
-    return this.expectedNamedWrites(harness, active.name);
+    return this.expectedNamedWrites(harness, active.name, active.tool_model_id);
   }
 
-  /** The exact content that would hit the disk for a named profile, overrides included. */
-  private expectedNamedWrites(harness: HarnessId, name: string): PlannedWrite[] {
+  /** The exact content for a named profile or stable collection item, overrides included. */
+  private expectedNamedWrites(harness: HarnessId, name: string, itemId?: string): PlannedWrite[] {
     const adapter = this.adapters.get(harness);
-    const profile = this.profiles.decrypt(harness, name);
+    const collection = itemId
+      ? this.toolModels.collectionProfile(harness, { itemId })
+      : this.toolModels.collectionProfile(harness, { name });
+    const profile = collection ?? this.profiles.decrypt(harness, name);
     const targets = adapter.targets();
     let current = this.readCurrent(targets);
     const register = adapter.renderCollectionModel ?? adapter.renderAvailable;
     if (register) {
-      for (const entry of this.profiles.list(harness)) {
-        if (entry.modelFavorite?.collectionOverrides && entry.name !== name) {
-          current = {
-            ...current,
-            ...register.call(adapter, this.profiles.decrypt(harness, entry.name), current),
-          };
+      for (const entry of this.toolModels.collectionProfiles(harness)) {
+        if (entry.toolModelId !== collection?.toolModelId) {
+          current = { ...current, ...register.call(adapter, entry, current) };
         }
       }
     }
@@ -432,7 +437,7 @@ export class ActivationService implements IActivationService {
         params: { harness: this.harnesses.label(harness) },
       });
     }
-    const active = this.read()[harness];
+    const active = this.store.get(harness);
     const profile =
       active && active.official !== true
         ? {
@@ -472,12 +477,6 @@ export class ActivationService implements IActivationService {
       current[target.key] = this.files.readOptional(target.path);
     }
     return current;
-  }
-
-  private read(): ActiveStore {
-    // Strict: a corrupt active store must not be mistaken for "nothing active",
-    // or a later switch could write over it and lose the record of what is live.
-    return this.files.readStore(this.environment.files.active, activeStoreSchema, {});
   }
 
   private writeEnv(active: ActiveStore): void {

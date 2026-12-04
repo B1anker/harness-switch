@@ -73,7 +73,10 @@ export function AffectedRows({
               <HarnessIcon id={row.harness} className="size-5" />
               <span className="min-w-0 flex-1 break-all text-sm font-medium">
                 {t(`favorites.toolNames.${row.harness}`)} ·{' '}
-                {row.profile ?? t('favorites.overwrite.draftItem')}
+                {row.profile ??
+                  (row.itemId
+                    ? `${draft.name} · ${row.from.requestModelId}`
+                    : t('favorites.overwrite.draftItem'))}
               </span>
               <Badge variant={row.inUse ? 'default' : 'secondary'}>
                 {t(row.inUse ? 'favorites.overwrite.inUse' : 'favorites.overwrite.idle')}

@@ -140,9 +140,11 @@ for (const harness of ['kimi', 'dsh'] as const) {
     const before = current();
     await app.postJson(`${path}/apply`, { planId: preview.id });
     expect(current()).toEqual(before);
-    const activeProfile = applied.data.applied[1]!.profile;
-    const other = applied.data.applied[0]!.profile;
-    const otherProfile = app.services.get(IProfileService).decrypt(harness, other);
+    const activeItem = applied.data.applied[1]!.id;
+    const other = applied.data.applied[0]!.id;
+    const otherProfile = app.services
+      .get(IToolModelsService)
+      .collectionProfile(harness, { itemId: other })!;
     const revoked = adapter.revoke!(otherProfile, current());
     for (const target of adapter.targets()) {
       if (revoked[target.key]) {
@@ -151,7 +153,10 @@ for (const harness of ['kimi', 'dsh'] as const) {
     }
     expect(app.services.get(IDriftService).inspect(harness).status).not.toBe('in-sync');
     expect(app.services.get(IToolModelsService).get(harness).nativeStatus).toBe('drifted');
-    app.services.get(IActivationService).activate(harness, activeProfile);
+    const activeProfile = app.services
+      .get(IToolModelsService)
+      .collectionProfile(harness, { itemId: activeItem })!;
+    app.services.get(IActivationService).activate(harness, activeProfile.name);
     expect(
       adapter.detect!(current())
         .map((item) => item.model)
@@ -173,7 +178,7 @@ for (const harness of ['kimi', 'dsh'] as const) {
     expect(models[0]!.model).toBe('request-1');
     expect(models[0]!.apiKey).toBe('collection-test-secret');
     expect(models[0]!.active).toBe(true);
-    expect(app.services.get(IProfileService).list(harness)).toHaveLength(1);
+    expect(app.services.get(IProfileService).list(harness)).toHaveLength(0);
     await expectResponseError(
       await app.post(`${path}/preview`, {
         expectedRevision: 2,
@@ -378,4 +383,76 @@ test('duplicate native model routes and inconsistent per-tool reasoning settings
   expect((await app.post(`${path}/preview`, request)).status).toBe(400);
   expect(models.get('dsh').revision).toBe(0);
   expect(favorites[0]!.defaults.contextWindow).toBe(128000);
+});
+
+for (const harness of ['kimi', 'dsh'] as const) {
+  test(`${harness}: legacy internal profiles are cleaned and active pointers migrate to stable item ids`, async () => {
+    const { app, request, apply, models, files } = await setup(harness);
+    request.draft.defaultItemId = request.draft.items[0]!.id;
+    const state = await apply();
+    const itemId = request.draft.items[0]!.id;
+    const virtual = models.collectionProfile(harness, { itemId })!;
+    const profiles = app.services.get(IProfileService);
+    profiles.upsert(
+      harness,
+      {
+        name: virtual.name,
+        baseUrl: virtual.baseUrl,
+        model: virtual.model,
+        extras: virtual.extras,
+        providerId: virtual.providerId,
+        providerEndpoint: virtual.providerEndpoint,
+      },
+      true,
+    );
+    profiles.setFavoriteLink(harness, virtual.name, virtual.modelFavorite);
+    expect(profiles.get(harness, virtual.name)?.modelFavorite?.collectionOverrides).toBeDefined();
+
+    await apply({ expectedRevision: state.revision, draft: request.draft });
+
+    expect(profiles.get(harness, virtual.name)).toBeUndefined();
+    const environment = app.services.get(IEnvironmentService);
+    const serialized = files.readOptional(environment.files.toolModels)!;
+    expect(serialized).not.toContain('collection-test-secret');
+    const activeStore = JSON.parse(files.readOptional(environment.files.active)!);
+    delete activeStore[harness].tool_model_id;
+    files.writeJson(environment.files.active, activeStore);
+
+    expect(app.services.get(IActivationService).getActive(harness)).toMatchObject({
+      toolModelId: itemId,
+      name: virtual.name,
+    });
+    const migrated = JSON.parse(files.readOptional(environment.files.active)!);
+    expect(migrated[harness].tool_model_id).toBe(itemId);
+  });
+}
+
+test('template rename keeps stable activation and leaves every native model group untouched', async () => {
+  const { app, favorites, request, apply, models, files, current, adapter } = await setup('dsh');
+  request.draft.defaultItemId = request.draft.items[0]!.id;
+  const state = await apply();
+  expect(models.get('dsh').nativeStatus).toBe('in-sync');
+  const itemId = request.draft.items[0]!.id;
+  const before = current();
+  const favorite = favorites[0]!;
+  await app.patch(`/api/model-favorites/${favorite.id}`, {
+    expectedRevision: favorite.revision,
+    name: 'renamed-template',
+  });
+
+  const active = app.services.get(IActivationService).getActive('dsh')!;
+  expect(active.toolModelId).toBe(itemId);
+  expect(active.name).toBe('renamed-template · shared · request-0');
+  expect(active.model).toBe('request-0');
+  expect(models.get('dsh').nativeStatus).toBe('in-sync');
+  expect(models.get('dsh').revision).toBe(state.revision);
+  expect(current()).toEqual(before);
+
+  app.services.get(IActivationService).activate('dsh', active.name);
+  expect(adapter.detect!(current())).toHaveLength(2);
+  expect(app.services.get(IActivationService).getActive('dsh')?.toolModelId).toBe(itemId);
+  expect(app.services.get(IProfileService).list('dsh')).toHaveLength(0);
+  const environment = app.services.get(IEnvironmentService);
+  const storedActive = JSON.parse(files.readOptional(environment.files.active)!);
+  expect(storedActive.dsh.tool_model_id).toBe(itemId);
 });

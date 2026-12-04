@@ -76,15 +76,22 @@ export class ModelFavoriteService implements IModelFavoriteService {
   }
 
   references(id: string): FavoriteReference[] {
-    return HARNESS_IDS.flatMap((harness) =>
-      this.profiles
+    return HARNESS_IDS.flatMap((harness) => [
+      ...this.profiles
         .list(harness)
         .flatMap((profile) =>
-          profile.modelFavorite?.favoriteId === id
+          profile.modelFavorite?.favoriteId === id && !profile.modelFavorite.collectionOverrides
             ? [{ harness, name: profile.name, link: profile.modelFavorite }]
             : [],
         ),
-    );
+      ...this.toolModels
+        .collectionProfiles(harness)
+        .flatMap((profile) =>
+          profile.modelFavorite.favoriteId === id
+            ? [{ harness, name: profile.name, link: profile.modelFavorite }]
+            : [],
+        ),
+    ]);
   }
 
   create(input: FavoriteInput): ModelFavorite {

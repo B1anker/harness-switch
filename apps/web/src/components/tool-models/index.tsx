@@ -11,6 +11,7 @@ import { Button } from '@/components/ui/button';
 import { Checkbox } from '@/components/ui/checkbox';
 import { useTranslation } from '@/lib/i18n';
 import { errorLine, lineText, type MessageLine } from '@/lib/messages';
+import { toolModelLabel } from '@/lib/tool-model-label';
 import { useAppStore } from '@/stores/app-store';
 import { ModelRow } from './model-row';
 import { ModelsPreview } from './preview';
@@ -125,6 +126,20 @@ function ModelsEditor({ harness, saved }: { harness: ToolModelsHarness; saved: T
     }
   };
   const request = { expectedRevision: saved.revision, draft };
+  const groups = new Map<string, { title: string; items: ToolModelDraft['items'] }>();
+  for (const item of draft.items) {
+    const key =
+      item.source.kind === 'favorite' ? item.source.favoriteId : `profile/${item.source.name}`;
+    const title =
+      item.source.kind === 'favorite'
+        ? (favorites?.find(
+            (favorite) => item.source.kind === 'favorite' && favorite.id === item.source.favoriteId,
+          )?.name ?? t('toolModels.missing'))
+        : item.source.name;
+    const group = groups.get(key) ?? { title, items: [] };
+    group.items.push(item);
+    groups.set(key, group);
+  }
   return (
     <fieldset disabled={!!busy} className="min-w-0 space-y-4">
       <p className="text-xs text-muted-foreground">
@@ -142,33 +157,46 @@ function ModelsEditor({ harness, saved }: { harness: ToolModelsHarness; saved: T
           {t(`toolModels.nativeStatus.${saved.nativeStatus}`)}
         </Alert>
       ) : null}
-      <div className="grid gap-3 lg:grid-cols-2">
-        {draft.items.map((item) => (
-          <ModelRow
-            key={item.id}
-            item={item}
-            favorite={
-              item.source.kind === 'favorite'
-                ? favorites?.find(
-                    (favorite) =>
-                      item.source.kind === 'favorite' && favorite.id === item.source.favoriteId,
-                  )
-                : undefined
-            }
-            onChange={(next) =>
-              change({
-                ...draft,
-                items: draft.items.map((entry) => (entry.id === item.id ? next : entry)),
-              })
-            }
-            onRemove={() =>
-              change({
-                ...draft,
-                items: draft.items.filter((entry) => entry.id !== item.id),
-                defaultItemId: draft.defaultItemId === item.id ? null : draft.defaultItemId,
-              })
-            }
-          />
+      <div className="space-y-5">
+        {[...groups].map(([key, group]) => (
+          <section key={key} className="space-y-3">
+            <div className="flex items-center gap-2">
+              <h4 className="text-sm font-medium">{group.title}</h4>
+              <span className="text-xs text-muted-foreground">
+                {t('favorites.scheme.collectionProfile', { count: group.items.length })}
+              </span>
+            </div>
+            <div className="grid gap-3 lg:grid-cols-2">
+              {group.items.map((item) => (
+                <ModelRow
+                  key={item.id}
+                  item={item}
+                  favorite={
+                    item.source.kind === 'favorite'
+                      ? favorites?.find(
+                          (favorite) =>
+                            item.source.kind === 'favorite' &&
+                            favorite.id === item.source.favoriteId,
+                        )
+                      : undefined
+                  }
+                  onChange={(next) =>
+                    change({
+                      ...draft,
+                      items: draft.items.map((entry) => (entry.id === item.id ? next : entry)),
+                    })
+                  }
+                  onRemove={() =>
+                    change({
+                      ...draft,
+                      items: draft.items.filter((entry) => entry.id !== item.id),
+                      defaultItemId: draft.defaultItemId === item.id ? null : draft.defaultItemId,
+                    })
+                  }
+                />
+              ))}
+            </div>
+          </section>
         ))}
       </div>
       {!draft.items.length ? (
@@ -223,13 +251,7 @@ function ModelsEditor({ harness, saved }: { harness: ToolModelsHarness; saved: T
           { value: 'keep', label: t('toolModels.keepDefault') },
           ...draft.items.map((item) => ({
             value: item.id,
-            label:
-              item.source.kind === 'profile'
-                ? item.source.name
-                : (favorites?.find(
-                    (favorite) =>
-                      item.source.kind === 'favorite' && favorite.id === item.source.favoriteId,
-                  )?.name ?? t('toolModels.missing')),
+            label: toolModelLabel(item, favorites, t('toolModels.missing')),
           })),
         ]}
         onChange={(value) => change({ ...draft, defaultItemId: value === 'keep' ? null : value })}
