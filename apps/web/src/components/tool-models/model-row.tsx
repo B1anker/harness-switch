@@ -39,7 +39,11 @@ export function ModelRow({
       <div className="flex items-start justify-between gap-3">
         <div className="min-w-0">
           <p className="font-medium">
-            {source.kind === 'profile' ? source.name : (favorite?.name ?? t('toolModels.missing'))}
+            {source.kind === 'profile'
+              ? source.name
+              : connection
+                ? `${connection.label} · ${connection.requestModelId}`
+                : (favorite?.name ?? t('toolModels.missing'))}
           </p>
           {connection ? (
             <p className="break-all font-mono text-xs text-muted-foreground">

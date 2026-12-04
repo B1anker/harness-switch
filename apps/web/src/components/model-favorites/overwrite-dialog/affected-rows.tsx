@@ -58,57 +58,111 @@ export function AffectedRows({
       ? `${providerName(connection.providerId)} · ${connection.requestModelId}`
       : connectionId;
   };
+  const groups = new Map<
+    string,
+    {
+      harness: OverwriteAffected['harness'];
+      collectionId?: string;
+      title: string;
+      rows: OverwriteAffected[];
+    }
+  >();
+  for (const row of rows) {
+    const key = row.collectionId
+      ? `${row.harness}/collection/${row.collectionId}`
+      : `${row.harness}/${overwriteReferenceKey(row)}`;
+    const group = groups.get(key) ?? {
+      harness: row.harness,
+      collectionId: row.collectionId,
+      title: row.collectionId ? draft.name : (row.profile ?? t('favorites.overwrite.draftItem')),
+      rows: [],
+    };
+    group.rows.push(row);
+    groups.set(key, group);
+  }
   return (
-    <div className="space-y-2" role="table" aria-label={t('favorites.overwrite.affectedTitle')}>
-      {rows.map((row) => {
-        const key = overwriteReferenceKey(row);
-        const decision = decisions.get(key);
-        const options = candidates(row);
-        const item = items.find(
-          (entry) => entry.harness === row.harness && entry.profile === row.profile,
-        );
+    <div className="space-y-3" role="table" aria-label={t('favorites.overwrite.affectedTitle')}>
+      {[...groups.entries()].map(([groupKey, group]) => {
+        const harnessName = t(`favorites.toolNames.${group.harness}`);
+        const title = `${harnessName} · ${group.title}`;
+        const inUse = group.rows.some((row) => row.inUse);
         return (
-          <div key={key} role="row" className="rounded-xl border bg-card p-3">
-            <div className="flex flex-wrap items-center gap-2">
-              <HarnessIcon id={row.harness} className="size-5" />
-              <span className="min-w-0 flex-1 break-all text-sm font-medium">
-                {t(`favorites.toolNames.${row.harness}`)} ·{' '}
-                {row.profile ?? t('favorites.overwrite.draftItem')}
-              </span>
-              <Badge variant={row.inUse ? 'default' : 'secondary'}>
-                {t(row.inUse ? 'favorites.overwrite.inUse' : 'favorites.overwrite.idle')}
+          <section
+            key={groupKey}
+            role="rowgroup"
+            aria-label={title}
+            className="overflow-hidden rounded-xl border bg-card"
+          >
+            <div className="flex items-center gap-2 border-b bg-muted/20 px-3 py-2">
+              <HarnessIcon id={group.harness} className="size-5" />
+              <span className="min-w-0 flex-1 text-sm font-medium">{title}</span>
+              <Badge variant={inUse ? 'default' : 'secondary'}>
+                {t(inUse ? 'favorites.overwrite.inUse' : 'favorites.overwrite.idle')}
               </Badge>
-              {row.resolution === 'auto' ? (
-                <Badge variant="outline">{t('favorites.overwrite.autoMapped')}</Badge>
-              ) : null}
+              <Badge variant={group.collectionId ? 'outline' : 'secondary'}>
+                {t(
+                  group.collectionId
+                    ? 'favorites.scheme.collectionProfile'
+                    : 'favorites.overwrite.affectedCount',
+                  { count: group.rows.length },
+                )}
+              </Badge>
             </div>
-            <p className="mt-1 break-all font-mono text-xs text-muted-foreground">
-              {providerName(row.from.providerId)} · {row.from.requestModelId} →{' '}
-              {row.connectionId
-                ? labelOf(row.connectionId)
-                : t(
-                    options.length
-                      ? 'favorites.overwrite.chooseCandidate'
-                      : 'favorites.overwrite.noCandidate',
-                  )}
-            </p>
-            {options.length > 0 && (!row.connectionId || options.length > 1) ? (
-              <fieldset disabled={busy} className="mt-2">
-                <FavoriteSelect
-                  id={`overwrite-target-${key}`}
-                  label={t('favorites.overwrite.pickPrompt')}
-                  value={decision?.connectionId ?? row.connectionId ?? ''}
-                  options={options.map((connection) => ({
-                    value: connection.id,
-                    label: `${providerName(connection.providerId)} · ${connection.label} · ${connection.protocol} · ${connection.requestModelId}`,
-                  }))}
-                  onChange={(value) => decide(row, value)}
-                />
-              </fieldset>
-            ) : null}
-            <RowConsents row={row} decision={decision} consent={consent} item={item} />
-            {item ? <FavoritePreview item={item} embedded /> : null}
-          </div>
+            <div className="divide-y">
+              {group.rows.map((row) => {
+                const key = overwriteReferenceKey(row);
+                const decision = decisions.get(key);
+                const options = candidates(row);
+                const item = items.find(
+                  (entry) => entry.harness === row.harness && entry.profile === row.profile,
+                );
+                return (
+                  <div key={key} role="row" className="p-3">
+                    <div className="flex flex-col gap-3 lg:flex-row lg:items-center">
+                      <div className="min-w-0 flex-1">
+                        {!group.collectionId ? (
+                          <div className="flex flex-wrap items-center gap-2">
+                            <span className="min-w-0 flex-1 break-all text-sm font-medium">
+                              {row.profile ?? t('favorites.overwrite.draftItem')}
+                            </span>
+                            {row.resolution === 'auto' ? (
+                              <Badge variant="outline">{t('favorites.overwrite.autoMapped')}</Badge>
+                            ) : null}
+                          </div>
+                        ) : null}
+                        <p className="break-all font-mono text-xs text-muted-foreground">
+                          {providerName(row.from.providerId)} · {row.from.requestModelId} →{' '}
+                          {row.connectionId
+                            ? labelOf(row.connectionId)
+                            : t(
+                                options.length
+                                  ? 'favorites.overwrite.chooseCandidate'
+                                  : 'favorites.overwrite.noCandidate',
+                              )}
+                        </p>
+                      </div>
+                      {options.length > 0 && (!row.connectionId || options.length > 1) ? (
+                        <fieldset disabled={busy} className="lg:w-[min(24rem,45%)] lg:shrink-0">
+                          <FavoriteSelect
+                            id={`overwrite-target-${key}`}
+                            label={t('favorites.overwrite.pickPrompt')}
+                            value={decision?.connectionId ?? row.connectionId ?? ''}
+                            options={options.map((connection) => ({
+                              value: connection.id,
+                              label: `${providerName(connection.providerId)} · ${connection.label} · ${connection.protocol} · ${connection.requestModelId}`,
+                            }))}
+                            onChange={(value) => decide(row, value)}
+                          />
+                        </fieldset>
+                      ) : null}
+                    </div>
+                    <RowConsents row={row} decision={decision} consent={consent} item={item} />
+                    {item ? <FavoritePreview item={item} embedded /> : null}
+                  </div>
+                );
+              })}
+            </div>
+          </section>
         );
       })}
     </div>

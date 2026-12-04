@@ -72,8 +72,23 @@ export type TargetSpec = {
   optional?: boolean;
 };
 
+export type ToolModelOption = {
+  id: string;
+  name: string;
+  model: string;
+  baseUrl: string;
+  providerId: string;
+  providerEndpoint: string;
+};
+
 export type ProfilePublic = {
   modelFavorite?: ModelFavoriteLink;
+  /** Stable Harness × template binding identity, independent of the selected model. */
+  toolModelId?: string;
+  /** The model item currently selected inside this binding. */
+  toolModelItemId?: string;
+  /** Model choices within this single configuration, not separate configurations. */
+  toolModelOptions?: ToolModelOption[];
   harness: HarnessId;
   name: string;
   baseUrl: string;
@@ -102,6 +117,10 @@ export type OfficialEntry = {
 
 export type ActivePublic = {
   name: string;
+  /** Stable Harness × template binding identity. */
+  toolModelId?: string;
+  /** Live model item inside the binding. */
+  toolModelItemId?: string;
   baseUrl: string;
   model: string;
   /** True when the harness is using its own built-in account login. */

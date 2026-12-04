@@ -63,7 +63,7 @@ export function ActivateDialog({
     setExecuting(false);
     const preview = official
       ? previewOfficial(harness.id)
-      : previewProfile(harness.id, profileName ?? '');
+      : previewProfile(harness.id, profileName ?? '', profile?.toolModelItemId);
     void preview
       .then((result) => {
         if (!cancelled) {
@@ -78,7 +78,16 @@ export function ActivateDialog({
     return () => {
       cancelled = true;
     };
-  }, [open, harness.id, official, previewAttempt, previewOfficial, previewProfile, profileName]);
+  }, [
+    open,
+    harness.id,
+    official,
+    previewAttempt,
+    previewOfficial,
+    previewProfile,
+    profileName,
+    profile?.toolModelItemId,
+  ]);
 
   async function activate(event: MouseEvent<HTMLButtonElement>) {
     // AlertDialogAction closes by default; keep the diff visible until the write has
@@ -93,7 +102,7 @@ export function ActivateDialog({
       if (official) {
         await activateOfficial(harness.id);
       } else {
-        await activateProfile(harness.id, profileName ?? '');
+        await activateProfile(harness.id, profileName ?? '', profile?.toolModelItemId);
       }
       onOpenChange(false);
     } catch (error) {

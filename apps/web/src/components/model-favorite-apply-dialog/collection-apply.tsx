@@ -1,10 +1,11 @@
-import type { ToolModelsHarness, ToolModelsRequest } from '@seaveyon/harness-switch-shared';
+import {
+  favoriteToolModelConnections,
+  type ToolModelsHarness,
+  type ToolModelsRequest,
+} from '@seaveyon/harness-switch-shared';
 import { ArrowLeft, Check, Loader2 } from 'lucide-react';
 import { useEffect, useState } from 'react';
-import {
-  collapseProtocolCopies,
-  resolveCollapsedDefault,
-} from '@/components/model-favorites/editor/model-groups';
+import { resolveCollapsedDefault } from '@/components/model-favorites/editor/model-groups';
 import { FavoriteSelect } from '@/components/model-favorites/fields';
 import { ModelsPreview } from '@/components/tool-models/preview';
 import { Alert } from '@/components/ui/alert';
@@ -43,12 +44,7 @@ export function CollectionApply({
   const [done, setDone] = useState(false);
   const binding = favorite.toolBindings?.[harness];
   const preferredId = binding?.defaultModelId ?? favorite.defaultConnectionId;
-  const selected = favorite.connections.filter(
-    (entry) => entry.requestModelId && (!binding?.modelIds || binding.modelIds.includes(entry.id)),
-  );
-  // Protocol copies (anthropic + openai_responses for the same account) collapse to one
-  // provider — Kimi can speak both, but writing both only duplicates type.
-  const candidates = collapseProtocolCopies(selected, preferredId);
+  const candidates = favoriteToolModelConnections(favorite, harness);
   // A lone model needs no choice; several without a template default do.
   const [defaultId, setDefaultId] = useState(
     resolveCollapsedDefault(preferredId, candidates, favorite.connections),
@@ -94,10 +90,10 @@ export function CollectionApply({
       return {
         id: existing?.id ?? entry.id,
         source: { kind: 'favorite' as const, favoriteId: favorite.id, connectionId: entry.id },
-        factOverrides: {},
-        preferenceOverrides: binding?.reasoningEffort
-          ? { reasoningEffort: binding.reasoningEffort }
-          : {},
+        factOverrides: existing?.factOverrides ?? {},
+        preferenceOverrides:
+          existing?.preferenceOverrides ??
+          (binding?.reasoningEffort ? { reasoningEffort: binding.reasoningEffort } : {}),
       };
     });
     const next: ToolModelsRequest = {

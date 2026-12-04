@@ -29,9 +29,9 @@ export type HarnessSlice = {
   createProfile: (harnessId: HarnessId, input: CreateProfileRequest) => Promise<void>;
   updateProfile: (harnessId: HarnessId, name: string, input: UpdateProfileRequest) => Promise<void>;
   deleteProfile: (harnessId: HarnessId, name: string) => Promise<void>;
-  activateProfile: (harnessId: HarnessId, name: string) => Promise<void>;
+  activateProfile: (harnessId: HarnessId, name: string, itemId?: string) => Promise<void>;
   activateOfficial: (harnessId: HarnessId) => Promise<void>;
-  previewProfile: (harnessId: HarnessId, name: string) => Promise<PreviewTarget[]>;
+  previewProfile: (harnessId: HarnessId, name: string, itemId?: string) => Promise<PreviewTarget[]>;
   previewOfficial: (harnessId: HarnessId) => Promise<PreviewTarget[]>;
 };
 
@@ -85,16 +85,16 @@ export const createHarnessSlice: Slice<HarnessSlice> = (set, get) => {
       await get().loadHarnesses();
     },
 
-    activateProfile: async (harnessId, name) => {
-      await activate(profileActivatePath(harnessId, name));
+    activateProfile: async (harnessId, name, itemId) => {
+      await activate(profileActivatePath(harnessId, name, itemId));
     },
 
     activateOfficial: async (harnessId) => {
       await activate(officialActivatePath(harnessId));
     },
 
-    previewProfile: async (harnessId, name) => {
-      const result = await api<PreviewResponse>(profilePreviewPath(harnessId, name));
+    previewProfile: async (harnessId, name, itemId) => {
+      const result = await api<PreviewResponse>(profilePreviewPath(harnessId, name, itemId));
       return result.targets;
     },
 
