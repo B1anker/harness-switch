@@ -17,7 +17,7 @@ no model traffic passes through it.
 ```bash
 bun test apps/server # server suite (bun test)
 npm run --workspace @seaveyon/harness-switch-web test # web suite (rstest)
-npm run typecheck # both tsc projects
+npm run typecheck # bun check on both tsconfig projects (Bun 1.4.3+)
 npm run lint # oxlint
 npm run lint:fix # oxlint --fix; writes the braces curly asks for
 npx biome check --write <paths> # formatter + import order; run after bulk edits
