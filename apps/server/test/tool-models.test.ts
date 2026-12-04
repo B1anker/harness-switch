@@ -205,6 +205,43 @@ for (const harness of ['kimi', 'dsh'] as const) {
   });
 }
 
+test('generated profile names include the model and use readable collision suffixes', async () => {
+  const { app, favorites, request, apply } = await setup('dsh');
+  const favorite = favorites[0]!;
+  const first = favorite.connections[0]!;
+  const second = { ...first, id: randomUUID(), requestModelId: 'request-second' };
+  await app.patch(`/api/model-favorites/${favorite.id}`, {
+    expectedRevision: favorite.revision,
+    connections: [first, second],
+  });
+  app.services.get(IProfileService).upsert(
+    'dsh',
+    {
+      name: 'model-0 · shared · request-0',
+      model: 'external-model',
+      baseUrl: 'https://elsewhere.example',
+      apiKey: 'external-secret',
+    },
+    true,
+  );
+  request.draft.items = [
+    request.draft.items[0]!,
+    {
+      ...request.draft.items[0]!,
+      id: randomUUID(),
+      source: { kind: 'favorite', favoriteId: favorite.id, connectionId: second.id },
+    },
+  ];
+
+  const state = await apply();
+
+  expect(state.applied.map((entry) => entry.profile)).toEqual([
+    'model-0 · shared · request-0 · 2',
+    'model-0 · shared · request-second',
+  ]);
+  expect(state.applied.some((entry) => entry.profile.includes(entry.id.slice(0, 8)))).toBe(false);
+});
+
 test('previews are session-bound and reject changed native files', async () => {
   const { app, path, plan, files, adapter } = await setup('kimi');
   const preview = await plan();

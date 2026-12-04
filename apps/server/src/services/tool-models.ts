@@ -521,15 +521,18 @@ export class ToolModelsService implements IToolModelsService {
       }
       seen.add(identity);
       const projection = this.projectModel(harness, favorite, connection, item);
-      const baseName = `${favorite.name} · ${connection.label}`
+      const baseName = `${favorite.name} · ${connection.label} · ${connection.requestModelId}`
         .replace(/[\\/]/g, '-')
         .slice(0, 120);
       const existingName = state.applied.find((entry) => entry.id === item.id)?.profile;
-      const name =
-        existingName ??
-        (this.profiles.get(harness, baseName) || names.has(baseName)
-          ? `${baseName.slice(0, 110)}-${item.id.slice(0, 8)}`
-          : baseName);
+      let name = existingName ?? baseName;
+      if (!existingName) {
+        let suffix = 2;
+        while (this.profiles.get(harness, name) || names.has(name)) {
+          const tail = ` · ${suffix++}`;
+          name = `${baseName.slice(0, 120 - tail.length)}${tail}`;
+        }
+      }
       names.add(name);
       const prior = this.profiles.get(harness, name);
       if (
