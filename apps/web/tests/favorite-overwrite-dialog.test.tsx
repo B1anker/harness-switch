@@ -754,7 +754,10 @@ test('a save conflict opens the overwrite dialog and cancelling keeps the draft'
   fireEvent.click(save);
   await waitFor(() => expect(screen.getByText(/覆盖引用的配置/)).toBeInTheDocument());
   // Nothing was written by the refused save or by opening the preview.
-  fireEvent.click(screen.getAllByRole('button', { name: /取消/ }).at(-1)!);
+  const cancel = screen.getAllByRole('button', { name: /取消/ }).at(-1)!;
+  // The footer stays disabled until the preview request settles.
+  await waitFor(() => expect(cancel).toBeEnabled());
+  fireEvent.click(cancel);
   await waitFor(() => expect(screen.queryByText(/覆盖引用的配置/)).toBeNull());
   // The editor is still up with the draft intact, and the store holds no preview.
   expect(closed).toBe(0);
