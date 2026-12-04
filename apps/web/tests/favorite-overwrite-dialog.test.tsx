@@ -234,6 +234,8 @@ test('one expanded template deduplicates references and shows each model diff', 
 
   const disclosure = await screen.findByRole('button', { name: /daily.*2 个受影响的引用/ });
   expect(screen.getByText('daily')).toBeInTheDocument();
+  expect(screen.getByRole('rowgroup', { name: 'Pi' })).toBeInTheDocument();
+  expect(screen.getAllByRole('rowgroup')).toHaveLength(1);
   expect(screen.getAllByRole('row')).toHaveLength(2);
   expect(screen.getByText('model-first')).toBeInTheDocument();
   expect(screen.getByText('model-second')).toBeInTheDocument();
@@ -296,7 +298,7 @@ test('preview errors are grouped by cause with duplicate references removed', as
 
   expect(await screen.findByText('请为以下引用选择兼容的替代渠道。')).toBeInTheDocument();
   expect(screen.getAllByText('请为以下引用选择兼容的替代渠道。')).toHaveLength(1);
-  expect(screen.getByText('Pi · first / Pi · second')).toBeInTheDocument();
+  expect(screen.getByText('Pi · first / second')).toBeInTheDocument();
   expect(
     screen.getByText('以下工具模型的替换目标重复，请选择不同渠道或模型。'),
   ).toBeInTheDocument();
