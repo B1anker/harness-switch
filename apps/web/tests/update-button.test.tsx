@@ -1,5 +1,5 @@
-import { afterEach, expect, test } from '@rstest/core';
-import { fireEvent, render, screen } from '@testing-library/react';
+import { afterEach, expect, rs, test } from '@rstest/core';
+import { act, fireEvent, render, screen } from '@testing-library/react';
 import { UpdateButton } from '@/components/update-button';
 import { stubFetch } from './support';
 
@@ -44,14 +44,19 @@ test('posts the update and reloads once the new version answers', async () => {
   });
 
   render(<UpdateButton />);
-  fireEvent.click(await screen.findByRole('button', { name: '更新到 v99.0.0' }));
-  expect(await screen.findByText('更新中…')).toBeInTheDocument();
-
-  for (let i = 0; i < 80; i++) {
-    if (reloaded) {
-      break;
-    }
-    await new Promise((resolve) => setTimeout(resolve, 100));
+  const button = await screen.findByRole('button', { name: '更新到 v99.0.0' });
+  // The new version is polled for seconds apart; fake those waits instead of living them.
+  rs.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+  try {
+    await act(async () => {
+      fireEvent.click(button);
+    });
+    expect(screen.getByText('更新中…')).toBeInTheDocument();
+    await act(async () => {
+      await rs.advanceTimersByTimeAsync(10_000);
+    });
+    expect(reloaded).toBe(true);
+  } finally {
+    rs.useRealTimers();
   }
-  expect(reloaded).toBe(true);
 });
