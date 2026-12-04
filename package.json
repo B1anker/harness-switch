@@ -17,7 +17,7 @@
     "test": "bun run --filter @seaveyon/harness-switch test && bun run --filter @seaveyon/harness-switch-web test",
     "lint": "oxlint .",
     "lint:fix": "oxlint . --fix",
-    "typecheck": "bunx tsc -p apps/server/tsconfig.json && bunx tsc -p apps/web/tsconfig.json",
+    "typecheck": "bun check --no-script -p apps/server/tsconfig.json && bun check --no-script -p apps/web/tsconfig.json",
     "format": "biome check --write .",
     "format:check": "biome check .",
     "check": "bun run typecheck && oxlint . && biome check .",
@@ -31,7 +31,7 @@
     "semantic-release": "^24.2.7"
   },
   "engines": {
-    "bun": ">=1.2.0"
+    "bun": ">=1.4.3"
   },
-  "packageManager": "bun@1.3.14"
+  "packageManager": "bun@1.4.5"
 }

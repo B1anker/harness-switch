@@ -382,7 +382,7 @@ bun run dev:server
 bun run dev:web
 ```
 
-Quality gates are three-layered: **tsc** for type checking, **Oxlint** for diagnostics, **Biome** for format and import organization. `bun run check` runs all three.
+Quality gates are three-layered: **bun check** for type checking, **Oxlint** for diagnostics, **Biome** for format and import organization. `bun run check` runs all three.
 
 ```bash
 bun run lint
