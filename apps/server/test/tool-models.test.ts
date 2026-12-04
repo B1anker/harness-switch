@@ -456,3 +456,26 @@ test('template rename keeps stable activation and leaves every native model grou
   const storedActive = JSON.parse(files.readOptional(environment.files.active)!);
   expect(storedActive.dsh.tool_model_id).toBe(itemId);
 });
+
+test('a stale raw profile entry does not block virtual models or the harness overview', async () => {
+  const { app, request, apply, files } = await setup('dsh');
+  request.draft.defaultItemId = request.draft.items[0]!.id;
+  await apply();
+  const environment = app.services.get(IEnvironmentService);
+  const stored = JSON.parse(files.readOptional(environment.files.toolModels)!);
+  const staleId = randomUUID();
+  stored.collections.dsh.draft.items.push({
+    id: staleId,
+    source: { kind: 'profile', name: 'gpt' },
+    factOverrides: {},
+    preferenceOverrides: {},
+  });
+  stored.collections.dsh.applied.push({ id: staleId, profile: 'gpt' });
+  files.writeJson(environment.files.toolModels, stored);
+
+  const overview = await app.json<{ items: Array<{ id: string; profiles: unknown[] }> }>(
+    '/api/harnesses',
+  );
+  expect(overview.items.find((item) => item.id === 'dsh')?.profiles).toHaveLength(2);
+  expect(app.services.get(IToolModelsService).collectionItemId('dsh', 'gpt')).toBeUndefined();
+});

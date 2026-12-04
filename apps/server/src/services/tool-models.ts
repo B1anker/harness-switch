@@ -324,7 +324,15 @@ export class ToolModelsService implements IToolModelsService {
     if (!state) {
       return [];
     }
-    const request = { expectedRevision: state.revision, draft: state.draft };
+    // Raw profile items stay ordinary profiles and may already be stale. They are not
+    // virtual collection profiles, so resolving them here would hide the whole overview.
+    const request = {
+      expectedRevision: state.revision,
+      draft: {
+        ...state.draft,
+        items: state.draft.items.filter((item) => item.source.kind === 'favorite'),
+      },
+    };
     return this.resolve(collectionHarness, request, state).flatMap((model) =>
       model.item.source.kind === 'favorite' && model.link && model.input
         ? [
@@ -358,7 +366,13 @@ export class ToolModelsService implements IToolModelsService {
       return undefined;
     }
     const state = this.read().collections[parsed.data];
-    const legacy = state?.applied.find((entry) => entry.profile === profile)?.id;
+    if (!state) {
+      return undefined;
+    }
+    const legacy = state.applied.find((entry) => {
+      const item = state.draft.items.find((candidate) => candidate.id === entry.id);
+      return entry.profile === profile && item?.source.kind === 'favorite';
+    })?.id;
     return legacy ?? this.collectionProfile(harness, { name: profile })?.toolModelId;
   }
 
