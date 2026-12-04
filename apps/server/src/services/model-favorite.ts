@@ -21,7 +21,13 @@ import { IProfileService } from './profiles';
 import { IToolModelsService } from './tool-models';
 import { IVaultService } from './vault';
 
-export type FavoriteReference = { harness: HarnessId; name: string; link: ModelFavoriteLink };
+export type FavoriteReference = {
+  harness: HarnessId;
+  name: string;
+  link: ModelFavoriteLink;
+  itemId?: string;
+  modelItemId?: string;
+};
 export type FavoriteCapture = {
   harness: HarnessId;
   name: string;
@@ -76,15 +82,28 @@ export class ModelFavoriteService implements IModelFavoriteService {
   }
 
   references(id: string): FavoriteReference[] {
-    return HARNESS_IDS.flatMap((harness) =>
-      this.profiles
+    return HARNESS_IDS.flatMap((harness) => [
+      ...this.profiles
         .list(harness)
         .flatMap((profile) =>
-          profile.modelFavorite?.favoriteId === id
+          profile.modelFavorite?.favoriteId === id && !profile.modelFavorite.collectionOverrides
             ? [{ harness, name: profile.name, link: profile.modelFavorite }]
             : [],
         ),
-    );
+      ...this.toolModels.collectionProfiles(harness).flatMap((profile) =>
+        profile.modelFavorite.favoriteId === id
+          ? [
+              {
+                harness,
+                name: profile.name,
+                link: profile.modelFavorite,
+                itemId: profile.toolModelId,
+                modelItemId: profile.toolModelItemId,
+              },
+            ]
+          : [],
+      ),
+    ]);
   }
 
   create(input: FavoriteInput): ModelFavorite {
@@ -169,10 +188,16 @@ export class ModelFavoriteService implements IModelFavoriteService {
             metadata: [
               'favorites',
               'profiles',
-              ...(prepared.toolModelEntries.length ? (['toolModels'] as const) : []),
+              ...(prepared.toolModelsTouched ? (['toolModels'] as const) : []),
             ],
           },
           () => {
+            // Synchronize bindings before the template store replaces its connections.
+            this.toolModels.remapFavoriteConnectionsScoped(
+              current.id,
+              prepared.resolved,
+              prepared.toolModelEntries,
+            );
             const saved = this.store.update(current.id, prepared.resolved, revision);
             for (const remap of prepared.remaps) {
               if (remap.profile === undefined) {
@@ -186,7 +211,6 @@ export class ModelFavoriteService implements IModelFavoriteService {
                 });
               }
             }
-            this.toolModels.remapFavoriteConnectionsScoped(current.id, prepared.toolModelEntries);
             return saved;
           },
         ),
@@ -330,6 +354,9 @@ export class ModelFavoriteService implements IModelFavoriteService {
     }
     this.backups.protect('change', () => {
       for (const ref of this.references(id)) {
+        if (ref.itemId) {
+          continue;
+        }
         this.profiles.setFavoriteLink(ref.harness, ref.name, {
           ...ref.link,
           ignoredRevision: revision,

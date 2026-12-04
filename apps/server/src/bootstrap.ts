@@ -1,5 +1,6 @@
 import { InstantiationService, ServiceCollection, SyncDescriptor } from './di';
 import { ActivationService, IActivationService } from './services/activation';
+import { ActivationStore, IActivationStore } from './services/activation-store';
 import { AdapterRegistry, IAdapterRegistry } from './services/adapters';
 import { AuditService, IAuditService } from './services/audit';
 import { AuthService, IAuthService } from './services/auth';
@@ -68,6 +69,7 @@ export function createServices(): InstantiationService {
   collection.set(IHarnessRegistry, new SyncDescriptor(HarnessRegistry));
   collection.set(IAdapterRegistry, new SyncDescriptor(AdapterRegistry));
   collection.set(IProfileService, new SyncDescriptor(ProfileService));
+  collection.set(IActivationStore, new SyncDescriptor(ActivationStore));
   collection.set(IVaultService, new SyncDescriptor(VaultService));
   collection.set(IJournalService, new SyncDescriptor(JournalService));
   collection.set(IBackupService, new SyncDescriptor(BackupService, [], DELAYED));

@@ -293,7 +293,12 @@ export class DoctorService implements IDoctorService {
         unknown(`${harness}.probe`, DOCTOR_CODES.probeOfficialLogin, undefined, { probed: false }),
       ];
     }
-    const decrypted = this.profiles.decrypt(harness, active.name);
+    const decrypted = this.activation.decryptActive(harness);
+    if (!decrypted) {
+      return [
+        unknown(`${harness}.probe`, DOCTOR_CODES.probeNoProfile, undefined, { probed: false }),
+      ];
+    }
     if (!decrypted.baseUrl || !decrypted.apiKey) {
       return [
         warn(

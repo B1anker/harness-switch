@@ -377,6 +377,95 @@ test('save-only generation never writes native files, is idempotent and protects
   );
 });
 
+test('applying a template reuses and links an unlinked profile with the same name', async () => {
+  const { app, favorite, provider, plan } = await setup();
+  const profiles = app.services.get(IProfileService);
+  profiles.upsert(
+    'pi',
+    {
+      name: 'daily',
+      providerId: provider.id,
+      providerEndpoint: 'api',
+      model: 'previous-model',
+      extras: { preserved: 'value' },
+    },
+    true,
+  );
+
+  const prepared = await plan('pi', true);
+  expect(prepared.items[0]).toMatchObject({ profile: 'daily', existing: true });
+  await app.postJson(`/api/model-favorite-plans/${prepared.id}/apply`, { requestId: randomUUID() });
+
+  expect(profiles.list('pi')).toHaveLength(1);
+  expect(profiles.get('pi', 'daily-2')).toBeUndefined();
+  expect(profiles.get('pi', 'daily')).toMatchObject({
+    model: 'model',
+    extras: { preserved: 'value' },
+    modelFavorite: { favoriteId: favorite.id },
+  });
+});
+
+test('applying a template does not take over a same-name profile linked to another template', async () => {
+  const { app, favorite, provider } = await setup();
+  const profiles = app.services.get(IProfileService);
+  profiles.upsert(
+    'pi',
+    {
+      name: 'daily',
+      providerId: provider.id,
+      providerEndpoint: 'api',
+      model: 'previous-model',
+    },
+    true,
+  );
+  const favorites = app.services.get(IModelFavoriteService);
+  const other = favorites.create({
+    name: 'other',
+    notes: '',
+    defaults: {},
+    preferences: {},
+    connections: favorite.connections,
+  });
+  const apply = app.services.get(IModelFavoriteApplyService);
+  const otherPlan = apply.plan(
+    {
+      favoriteId: other.id,
+      expectedRevision: other.revision,
+      items: [
+        {
+          harness: 'pi',
+          connectionId: other.connections[0]!.id,
+          profile: 'daily',
+          existing: false,
+          mode: 'save',
+          overwriteDiverged: false,
+          ignorePreference: false,
+        },
+      ],
+    },
+    'session',
+  );
+  apply.apply(otherPlan.id, randomUUID(), 'session');
+
+  await expectResponseError(
+    await app.post('/api/model-favorite-plans', {
+      favoriteId: favorite.id,
+      expectedRevision: favorite.revision,
+      items: [
+        {
+          harness: 'pi',
+          connectionId: favorite.connections[0]!.id,
+          profile: 'daily',
+          existing: false,
+          mode: 'save',
+        },
+      ],
+    }),
+    ERROR_CODES.favoriteInUse,
+  );
+  expect(profiles.get('pi', 'daily')?.modelFavorite?.favoriteId).toBe(other.id);
+});
+
 test('references prevent deleting unused provider endpoints and linked favorites', async () => {
   const { app, provider, favorite, plan } = await setup();
   await expectResponseError(
@@ -741,11 +830,12 @@ test('collapsing protocol copies remaps tool-models drafts and bumps their revis
   });
   const state = models.get('kimi');
   expect(state.revision).toBe(2);
-  expect(state.draft.items[0]!.source).toEqual({
+  expect(state.draft.items[0]!.source).toMatchObject({
     kind: 'favorite',
     favoriteId: collapsed.id,
     connectionId: anthropic.id,
   });
+  expect(state.draft.items[0]!.source).not.toHaveProperty('snapshot');
   const preview = await app.postJson<{ data: unknown }>(`/api/tool-models/kimi/preview`, {
     expectedRevision: state.revision,
     draft: state.draft,

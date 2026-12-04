@@ -17,6 +17,7 @@ import { ILogService } from './log';
 import { IProbeCacheService } from './probe-cache';
 import { IProfileService } from './profiles';
 import { IHarnessRegistry } from './registry';
+import { IToolModelsService } from './tool-models';
 
 export interface IHarnessService {
   readonly _serviceBrand: undefined;
@@ -42,6 +43,7 @@ export const IHarnessService = createDecorator<IHarnessService>('harnessService'
   IActivationService,
   IProbeCacheService,
   ILogService,
+  IToolModelsService,
 )
 export class HarnessService implements IHarnessService {
   declare readonly _serviceBrand: undefined;
@@ -55,6 +57,7 @@ export class HarnessService implements IHarnessService {
     private readonly activation: IActivationService,
     private readonly probeCache: IProbeCacheService,
     private readonly log: ILogService,
+    private readonly toolModels: IToolModelsService,
   ) {}
 
   overview(): HarnessesResponse {
@@ -73,7 +76,27 @@ export class HarnessService implements IHarnessService {
         )
       : {};
     const capability = adapter.official?.(current);
-    const profiles = this.profiles.list(harness);
+    const profiles = [
+      ...this.profiles
+        .list(harness)
+        .filter((profile) => !profile.modelFavorite?.collectionOverrides),
+      ...this.toolModels.collectionProfiles(harness).map((profile) => ({
+        harness,
+        name: profile.name,
+        toolModelId: profile.toolModelId,
+        toolModelItemId: profile.toolModelItemId,
+        toolModelOptions: profile.toolModelOptions,
+        modelFavorite: profile.modelFavorite,
+        baseUrl: profile.baseUrl,
+        model: profile.model,
+        notes: '',
+        extras: profile.extras,
+        overriddenTargets: [],
+        providerId: profile.providerId,
+        providerEndpoint: profile.providerEndpoint,
+        updatedAt: '',
+      })),
+    ];
     const linkedProfile = capability?.matchesProfile
       ? profiles.find(capability.matchesProfile)
       : undefined;

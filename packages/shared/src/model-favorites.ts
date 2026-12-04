@@ -336,6 +336,30 @@ export const modelFavoriteSchema = favoriteFields
   })
   .superRefine(validateFavorite);
 export type ModelFavorite = z.infer<typeof modelFavoriteSchema>;
+
+/** The single model list used by collection editors, apply previews and template updates. */
+export function favoriteToolModelConnections(
+  favorite: FavoriteInput,
+  harness: HarnessId,
+): FavoriteConnection[] {
+  const binding = favorite.toolBindings?.[harness];
+  const preferredId = binding?.defaultModelId ?? favorite.defaultConnectionId;
+  const selected = favorite.connections.filter(
+    (entry) =>
+      entry.requestModelId &&
+      pickProtocolForHarness(entry, harness) &&
+      (!binding?.connectionId || (entry.groupId ?? entry.id) === binding.connectionId) &&
+      (!binding?.modelIds || binding.modelIds.includes(entry.id)),
+  );
+  const collapsed = new Map<string, FavoriteConnection>();
+  for (const entry of selected) {
+    const key = `${entry.providerId}\0${entry.endpointKey}\0${entry.requestModelId}`;
+    if (!collapsed.has(key) || entry.id === preferredId) {
+      collapsed.set(key, entry);
+    }
+  }
+  return [...collapsed.values()];
+}
 export const favoriteStoreSchema = z
   .object({ schemaVersion: z.literal(1), favorites: z.array(modelFavoriteSchema).max(1000) })
   .refine(
@@ -399,6 +423,8 @@ export type OverwritePreviewRequest = z.infer<typeof overwritePreviewRequestSche
 export type OverwriteAffected = OverwriteReferenceId & {
   inUse: boolean;
   collectionManaged: boolean;
+  /** Harness × template binding shown as one configuration in the overwrite dialog. */
+  collectionId?: string;
   from: {
     connectionId: string;
     providerId: string;

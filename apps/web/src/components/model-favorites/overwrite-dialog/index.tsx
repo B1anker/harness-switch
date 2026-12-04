@@ -156,7 +156,7 @@ export function OverwriteDialog({
 
 function BlockerSummary({ blockers }: { blockers: OverwritePreview['blockers'] }) {
   const { t } = useTranslation();
-  const summaries = new Map<string, Set<string>>();
+  const summaries = new Map<string, Map<string, Set<string>>>();
   for (const blocker of blockers) {
     const message =
       blocker.code === ERROR_CODES.favoriteConnectionInUse && blocker.model
@@ -164,18 +164,17 @@ function BlockerSummary({ blockers }: { blockers: OverwritePreview['blockers'] }
         : blocker.code === ERROR_CODES.toolModelsConflict && blocker.otherModel
           ? t('favorites.overwrite.collectionCollision')
           : t(catalogKey(blocker.code), blocker.data);
-    const subject = [
-      blocker.harness && t(`favorites.toolNames.${blocker.harness}`),
-      blocker.profile ?? blocker.model,
-      blocker.otherModel,
-    ]
+    const harness = blocker.harness ? t(`favorites.toolNames.${blocker.harness}`) : '';
+    const subject = [blocker.profile ?? blocker.model, blocker.otherModel]
       .filter(Boolean)
       .join(' · ');
-    const subjects = summaries.get(message) ?? new Set<string>();
-    if (subject) {
+    const groups = summaries.get(message) ?? new Map<string, Set<string>>();
+    const subjects = groups.get(harness) ?? new Set<string>();
+    if (harness || subject) {
       subjects.add(subject);
     }
-    summaries.set(message, subjects);
+    groups.set(harness, subjects);
+    summaries.set(message, groups);
   }
   return (
     <div
@@ -183,14 +182,21 @@ function BlockerSummary({ blockers }: { blockers: OverwritePreview['blockers'] }
       className="max-h-[min(9rem,22dvh)] space-y-1 overflow-auto break-words text-sm text-destructive"
     >
       <p className="font-medium">{t('favorites.overwrite.blockedTitle')}</p>
-      {[...summaries].map(([message, subjects]) => (
-        <p key={message}>
-          {message}
-          {subjects.size ? (
-            <span className="block text-xs">{[...subjects].join(' / ')}</span>
-          ) : null}
-        </p>
-      ))}
+      {[...summaries].map(([message, groups]) => {
+        const subjects = [...groups].flatMap(([harness, values]) => {
+          if (!values.size) {
+            return [];
+          }
+          const subject = [...values].filter(Boolean).join(' / ');
+          return [harness ? `${harness}${subject ? ` · ${subject}` : ''}` : subject];
+        });
+        return (
+          <p key={message}>
+            {message}
+            {subjects.length ? <span className="block text-xs">{subjects.join(' / ')}</span> : null}
+          </p>
+        );
+      })}
     </div>
   );
 }

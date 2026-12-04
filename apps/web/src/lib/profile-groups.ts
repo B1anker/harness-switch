@@ -27,7 +27,12 @@ export function profileGroups(harness: HarnessSummary): ProfileGroup[] {
     const id = favoriteId ? `collection/${favoriteId}` : `profile/${profile.name}`;
     const group = groups.get(id) ?? { id, favoriteId, profiles: [], selected: profile };
     group.profiles.push(profile);
-    if (!harness.active?.official && harness.active?.name === profile.name) {
+    if (
+      !harness.active?.official &&
+      (profile.toolModelId
+        ? harness.active?.toolModelId === profile.toolModelId
+        : harness.active?.name === profile.name)
+    ) {
       group.selected = profile;
     }
     groups.set(id, group);
