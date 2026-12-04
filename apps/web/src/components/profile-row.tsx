@@ -1,12 +1,36 @@
-import type { HarnessSummary, ProfilePublic } from '@seaveyon/harness-switch-shared';
+import {
+  type FavoriteConnection,
+  favoriteToolModelConnections,
+  type HarnessSummary,
+  type ProfilePublic,
+} from '@seaveyon/harness-switch-shared';
 import { Copy, Pencil, Play, Trash2 } from 'lucide-react';
+import { useEffect, useState } from 'react';
 import { FavoriteLinkStatus } from '@/components/model-favorites/link-status';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from '@/components/ui/select';
 import { configuredModel } from '@/lib/configured-model';
 import { harnessWords } from '@/lib/harness-words';
 import { useTranslation } from '@/lib/i18n';
 import { cn } from '@/lib/utils';
+import { useAppStore } from '@/stores/app-store';
+import type { FavoriteListItem } from '@/stores/slices/model-favorites';
+
+function connectionOptionLabel(
+  option: FavoriteConnection,
+  all: readonly FavoriteConnection[],
+): string {
+  const duplicate =
+    all.filter((entry) => entry.requestModelId === option.requestModelId).length > 1;
+  return duplicate ? `${option.requestModelId} (${option.label})` : option.requestModelId;
+}
 
 export function ProfileRow({
   profile,
@@ -14,6 +38,8 @@ export function ProfileRow({
   active,
   switching,
   onOpenTemplate,
+  onInspectUpdate,
+  onSwitchTemplateModel,
   onEdit,
   onCopy,
   setActivating,
@@ -24,6 +50,12 @@ export function ProfileRow({
   active: boolean;
   switching?: boolean;
   onOpenTemplate?(id: string): void;
+  onInspectUpdate?(favorite: FavoriteListItem, profile: ProfilePublic): void;
+  onSwitchTemplateModel?(
+    favorite: FavoriteListItem,
+    profile: ProfilePublic,
+    connectionId: string,
+  ): void;
   onEdit(profile: ProfilePublic): void;
   onCopy?(profile: ProfilePublic): void;
   setActivating(profile: ProfilePublic): void;
@@ -31,7 +63,37 @@ export function ProfileRow({
 }) {
   const { t } = useTranslation();
   const words = harnessWords(harness.id);
+  const favorites = useAppStore((state) => state.favorites);
+  const loadFavorites = useAppStore((state) => state.loadFavorites);
   const favoriteId = profile.modelFavorite?.favoriteId;
+  useEffect(() => {
+    if (favoriteId && favorites === null) {
+      void loadFavorites();
+    }
+  }, [favoriteId, favorites, loadFavorites]);
+
+  const favorite = favorites?.find((entry) => entry.id === favoriteId);
+  const reference = favorite?.references.find(
+    (entry) => entry.harness === profile.harness && entry.name === profile.name,
+  );
+  const tiersMode = harness.id === 'claude' && favorite?.toolBindings?.claude?.mode === 'tiers';
+  const modelOptions =
+    favorite && !tiersMode && profile.overriddenTargets.length === 0
+      ? favoriteToolModelConnections(favorite, harness.id)
+      : [];
+  const currentConnectionId = profile.modelFavorite?.connectionId ?? '';
+  const [chosenId, setChosenId] = useState('');
+  const showModelSelect =
+    modelOptions.length > 1 ||
+    (modelOptions.length === 1 && modelOptions[0]!.id !== currentConnectionId);
+  const selectedOption =
+    modelOptions.find((entry) => entry.id === (chosenId || currentConnectionId)) ?? modelOptions[0];
+  const modelChanged =
+    showModelSelect && !!selectedOption && selectedOption.id !== currentConnectionId;
+  const selectedActive = active && !modelChanged;
+  const shownModel =
+    showModelSelect && selectedOption ? selectedOption.requestModelId : configuredModel(profile, t);
+
   return (
     <div
       key={profile.name}
@@ -65,36 +127,65 @@ export function ProfileRow({
               </Button>
             ) : null}
             {active ? <Badge>{t(words.appliedBadge)}</Badge> : null}
+            {reference?.needsUpdate && favorite ? (
+              <Button
+                size="sm"
+                variant="outline"
+                className="h-6 rounded-full border-amber-500/30 bg-amber-500/10 px-2.5 text-xs font-medium text-amber-700 hover:bg-amber-500/20 dark:text-amber-300"
+                disabled={!onInspectUpdate}
+                onClick={() => onInspectUpdate?.(favorite, profile)}
+              >
+                {t('favorites.needsUpdate')}
+              </Button>
+            ) : null}
             {profile.overriddenTargets.length > 0 ? (
               <Badge variant="outline">{t('harness.manualOverride')}</Badge>
             ) : null}
           </div>
           <p className="mt-1 truncate font-mono text-xs text-muted-foreground">{profile.baseUrl}</p>
-          {
-            <p
-              title={configuredModel(profile, t)}
-              className="mt-0.5 truncate font-mono text-xs text-muted-foreground"
-            >
-              {configuredModel(profile, t)}
-            </p>
-          }
+          <p title={shownModel} className="mt-0.5 truncate font-mono text-xs text-muted-foreground">
+            {shownModel}
+          </p>
           {profile.modelFavorite ? <FavoriteLinkStatus profile={profile} /> : null}
         </div>
       </div>
-      <div className="flex shrink-0 items-center gap-1.5 self-end sm:self-auto">
+      <div className="flex shrink-0 flex-wrap items-center gap-1.5 self-end sm:self-auto">
+        {showModelSelect && selectedOption ? (
+          <Select value={selectedOption.id} onValueChange={setChosenId}>
+            <SelectTrigger
+              aria-label={t('favorites.scheme.startModel')}
+              className="h-9 w-56 font-mono text-xs"
+            >
+              <SelectValue />
+            </SelectTrigger>
+            <SelectContent>
+              {modelOptions.map((option) => (
+                <SelectItem key={option.id} value={option.id} className="font-mono text-xs">
+                  {connectionOptionLabel(option, modelOptions)}
+                </SelectItem>
+              ))}
+            </SelectContent>
+          </Select>
+        ) : null}
         <Button
           size="sm"
-          variant={active ? 'secondary' : 'outline'}
-          onClick={() => setActivating(profile)}
-          disabled={active}
+          variant={selectedActive ? 'secondary' : 'outline'}
+          onClick={() => {
+            if (modelChanged && favorite && selectedOption) {
+              onSwitchTemplateModel?.(favorite, profile, selectedOption.id);
+            } else {
+              setActivating(profile);
+            }
+          }}
+          disabled={selectedActive}
         >
-          {!active ? <Play /> : null}
+          {!selectedActive ? <Play /> : null}
           {t(
             switching
-              ? active
+              ? selectedActive
                 ? 'workspace.activeNow'
                 : 'workspace.useConfiguration'
-              : active
+              : selectedActive
                 ? words.appliedBadge
                 : words.apply,
           )}

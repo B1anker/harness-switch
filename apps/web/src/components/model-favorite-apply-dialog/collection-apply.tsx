@@ -25,6 +25,7 @@ import type { ApplyDialogProps } from './use-apply-workflow';
 export function CollectionApply({
   harness,
   favorite,
+  inspectUpdate,
   onApplied,
   onBusyChange,
   onClose,
@@ -54,6 +55,14 @@ export function CollectionApply({
     clear();
     return clear;
   }, [clear]);
+  const autoReviewed = useState(() => ({ ran: false }))[0];
+  useEffect(() => {
+    if (!inspectUpdate || autoReviewed.ran) {
+      return;
+    }
+    autoReviewed.ran = true;
+    void review();
+  });
   const run = async (action: () => Promise<void>) => {
     setBusy(true);
     onBusyChange(true);

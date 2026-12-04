@@ -23,6 +23,9 @@ export type ApplyDialogProps = {
   initialPreview?: boolean;
   onApplied?(): void;
   quickHarness?: HarnessSummary;
+  initialChannel?: string;
+  targetProfile?: string;
+  inspectUpdate?: boolean;
   onEditConnections?(): void;
 };
 
@@ -36,6 +39,8 @@ export function useApplyWorkflow({
   initialPreview = false,
   onApplied,
   quickHarness,
+  initialChannel,
+  targetProfile,
 }: ApplyDialogProps) {
   const { t } = useTranslation();
   const plan = useAppStore((state) => state.favoritePlan);
@@ -59,7 +64,7 @@ export function useApplyWorkflow({
   const [results, setResults] = useState<ApplyResult[]>([]);
   const [uncertain, setUncertain] = useState(false);
   const [needsPreview, setNeedsPreview] = useState(false);
-  const [channel, setChannel] = useState('');
+  const [channel, setChannel] = useState(initialChannel ?? '');
   const [quickReady, setQuickReady] = useState(false);
   const [previewAttempt, setPreviewAttempt] = useState(0);
   const [requestId, setRequestId] = useState(() => crypto.randomUUID());
@@ -106,6 +111,7 @@ export function useApplyWorkflow({
     const selection = [
       {
         ...favoriteSelection(favorite, quickHarness, targets),
+        ...(targetProfile ? { profile: targetProfile, existing: true } : {}),
         connectionId: selectedChannel,
       },
     ];
@@ -129,7 +135,18 @@ export function useApplyWorkflow({
     return () => {
       active = false;
     };
-  }, [quickHarness, selectedChannel, favorite, targets, clear, makePlan, t, previewAttempt, step]);
+  }, [
+    quickHarness,
+    selectedChannel,
+    targetProfile,
+    favorite,
+    targets,
+    clear,
+    makePlan,
+    t,
+    previewAttempt,
+    step,
+  ]);
 
   const run = async (action: () => Promise<void>) => {
     if (running.current) {

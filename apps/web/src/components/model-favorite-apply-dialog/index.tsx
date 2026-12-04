@@ -34,11 +34,11 @@ export function ModelFavoriteApplyDialog(props: ApplyDialogProps) {
 }
 
 function SingleFavoriteApplyDialog(props: ApplyDialogProps) {
-  const { favorite, quickHarness, onEditConnections } = props;
+  const { favorite, quickHarness, inspectUpdate, onEditConnections } = props;
   const { t } = useTranslation();
   const flow = useApplyWorkflow(props);
   const { step, plan, busy, items } = flow;
-  const [reviewTab, setReviewTab] = useState('route');
+  const [reviewTab, setReviewTab] = useState(inspectUpdate ? 'diff' : 'route');
   const title = useRef<HTMLHeadingElement>(null);
   const noChannel = !!quickHarness && !!flow.targets && !flow.connections.length;
   const blocked = plan?.items.some((item) => item.projection.blockers.length > 0);
@@ -160,6 +160,7 @@ function SingleFavoriteApplyDialog(props: ApplyDialogProps) {
                     quickHarness={quickHarness}
                     templateName={favorite.name}
                     quickReady={flow.quickReady}
+                    inspectUpdate={inspectUpdate}
                     plan={plan}
                   />
                 ) : plan ? (

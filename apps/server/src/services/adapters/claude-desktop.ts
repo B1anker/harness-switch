@@ -243,6 +243,7 @@ export class ClaudeDesktopAdapter extends BaseAdapter implements HarnessAdapter 
         path: this.gatewayPath('gateway.mjs'),
         format: 'text',
         optional: true,
+        untracked: true,
       },
     ];
   }

@@ -70,6 +70,11 @@ export type TargetSpec = {
    * for it; a file that does exist is still checked for permissions and parseability.
    */
   optional?: boolean;
+  /**
+   * Managed runtime artifact overwritten unconditionally on apply (such as Claude
+   * Desktop's local gateway script). Omitted from drift, doctor, and diff previews.
+   */
+  untracked?: boolean;
 };
 
 export type ToolModelOption = {

@@ -3,6 +3,7 @@ import { CircleUserRound, Eye, FileCode2, Pencil, Plus, ShieldCheck } from 'luci
 import { type ReactNode, useState } from 'react';
 import { ActivateDialog } from '@/components/activate-dialog';
 import { CollectionProfileCard } from '@/components/collection-profile-card';
+import { ModelFavoriteApplyDialog } from '@/components/model-favorite-apply-dialog';
 import { ProfileRow } from '@/components/profile-row';
 import {
   AlertDialog,
@@ -23,6 +24,14 @@ import { useTranslation } from '@/lib/i18n';
 import { specText } from '@/lib/messages';
 import { profileDisplayName, profileGroups } from '@/lib/profile-groups';
 import { useAppStore } from '@/stores/app-store';
+import type { FavoriteListItem } from '@/stores/slices/model-favorites';
+
+type TemplateDialogState = {
+  favorite: FavoriteListItem;
+  connectionId?: string;
+  targetProfile?: string;
+  inspectUpdate?: boolean;
+};
 
 type HarnessCardProps = {
   harness: HarnessSummary;
@@ -50,6 +59,7 @@ export function HarnessCard({
   const [activating, setActivating] = useState<ProfilePublic | null>(null);
   const [activatingOfficial, setActivatingOfficial] = useState(false);
   const [previewTargetKey, setPreviewTargetKey] = useState<string | null>(null);
+  const [templateDialog, setTemplateDialog] = useState<TemplateDialogState | null>(null);
   const official = harness.official;
   const linkedOfficialProfile = official?.linkedProfileName
     ? harness.profiles.find((profile) => profile.name === official.linkedProfileName)
@@ -235,6 +245,9 @@ export function HarnessCard({
                     switching={switching}
                     onActivate={setActivating}
                     onOpenTemplate={onOpenTemplate}
+                    onInspectUpdate={(favorite) =>
+                      setTemplateDialog({ favorite, inspectUpdate: true })
+                    }
                   />
                 );
               }
@@ -249,6 +262,21 @@ export function HarnessCard({
                   active={active}
                   switching={switching}
                   onOpenTemplate={onOpenTemplate}
+                  onInspectUpdate={(favorite, target) =>
+                    setTemplateDialog({
+                      favorite,
+                      connectionId: target.modelFavorite?.connectionId,
+                      targetProfile: target.name,
+                      inspectUpdate: true,
+                    })
+                  }
+                  onSwitchTemplateModel={(favorite, target, connectionId) =>
+                    setTemplateDialog({
+                      favorite,
+                      connectionId,
+                      targetProfile: target.name,
+                    })
+                  }
                   onEdit={onEdit}
                   onCopy={onCopy}
                   setActivating={setActivating}
@@ -281,6 +309,22 @@ export function HarnessCard({
           initialKey={previewTargetKey}
           open
           onOpenChange={(open) => !open && setPreviewTargetKey(null)}
+        />
+      ) : null}
+      {templateDialog ? (
+        <ModelFavoriteApplyDialog
+          key={`${templateDialog.favorite.id}/${templateDialog.targetProfile ?? ''}/${templateDialog.connectionId ?? ''}/${templateDialog.inspectUpdate ? 'update' : 'switch'}`}
+          favorite={templateDialog.favorite}
+          quickHarness={harness}
+          initialChannel={templateDialog.connectionId}
+          targetProfile={templateDialog.targetProfile}
+          inspectUpdate={templateDialog.inspectUpdate}
+          initialMode="activate"
+          initialPreview
+          onClose={() => setTemplateDialog(null)}
+          onEditConnections={
+            onOpenTemplate ? () => onOpenTemplate(templateDialog.favorite.id) : undefined
+          }
         />
       ) : null}
       <AlertDialog

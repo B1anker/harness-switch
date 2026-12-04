@@ -24,6 +24,7 @@ export function QuickPreview({
   quickHarness,
   templateName,
   quickReady,
+  inspectUpdate,
   plan,
 }: {
   connections: FavoriteConnection[];
@@ -37,6 +38,7 @@ export function QuickPreview({
   quickHarness: HarnessSummary;
   templateName: string;
   quickReady: boolean;
+  inspectUpdate?: boolean;
   plan: FavoritePlan | null;
 }) {
   const { t } = useTranslation();
@@ -72,7 +74,7 @@ export function QuickPreview({
   }
   return (
     <>
-      {connections.length > 1 || (connections.length === 1 && !connection) ? (
+      {!inspectUpdate && (connections.length > 1 || (connections.length === 1 && !connection)) ? (
         <FavoriteSelect
           id="quick-channel"
           label={t('favorites.connection')}
@@ -115,7 +117,11 @@ export function QuickPreview({
             ) : quickReady && plan ? (
               <div className="space-y-4">
                 {plan.items.map((item) => (
-                  <FavoritePreview key={item.harness} item={item} />
+                  <FavoritePreview
+                    key={item.harness}
+                    item={item}
+                    expandSavedDiff={!!inspectUpdate}
+                  />
                 ))}
               </div>
             ) : (

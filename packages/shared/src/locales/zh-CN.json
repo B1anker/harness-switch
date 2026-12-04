@@ -1064,7 +1064,6 @@
     "missingBaseUrl": "请先填写至少一个 endpoint URL 再测试。"
   },
   "favorites": {
-    "linked": "关联模板",
     "sourceMissing": "模板来源不存在",
     "connectionMissing": "来源渠道不存在",
     "importCount": "{{count}} 个模板",

@@ -13,9 +13,11 @@ import { useAppStore } from '@/stores/app-store';
 export function FavoritePreview({
   item,
   embedded = false,
+  expandSavedDiff = false,
 }: {
   item: FavoritePlanItem;
   embedded?: boolean;
+  expandSavedDiff?: boolean;
 }) {
   const { t } = useTranslation();
   const harness = useAppStore((state) =>
@@ -88,6 +90,7 @@ export function FavoritePreview({
           </div>
         ) : null}
         <Disclosure
+          defaultOpen={expandSavedDiff && item.diff.length > 0}
           title={t(item.diff.length ? 'favorites.savedComparison' : 'favorites.savedUnchanged')}
         >
           <p className="mb-3 text-xs text-muted-foreground">{t('favorites.savedComparisonHint')}</p>

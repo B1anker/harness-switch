@@ -115,7 +115,8 @@ test.each([{ id: 'kimi' as const }, { id: 'dsh' as const }])(
       screen.queryByRole('button', { name: '编辑 Daily template · channel · model-one' }),
     ).toBeNull();
     fireEvent.click(screen.getByRole('combobox', { name: '启动默认模型' }));
-    expect(screen.getByRole('option', { name: /model-one/ })).toBeVisible();
-    expect(screen.getByRole('option', { name: /model-two/ })).toBeVisible();
+    expect(screen.getByRole('option', { name: 'model-one' })).toBeVisible();
+    expect(screen.getByRole('option', { name: 'model-two' })).toBeVisible();
+    expect(screen.queryByText(/channel · model-one/)).toBeNull();
   },
 );

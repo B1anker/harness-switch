@@ -1,4 +1,8 @@
-import type { HarnessSummary, ProfilePublic } from '@seaveyon/harness-switch-shared';
+import type {
+  HarnessSummary,
+  ProfilePublic,
+  ToolModelOption,
+} from '@seaveyon/harness-switch-shared';
 import { Play } from 'lucide-react';
 import { useState } from 'react';
 import { Badge } from '@/components/ui/badge';
@@ -15,6 +19,12 @@ import { useTranslation } from '@/lib/i18n';
 import type { ProfileGroup } from '@/lib/profile-groups';
 import { cn } from '@/lib/utils';
 import { useAppStore } from '@/stores/app-store';
+import type { FavoriteListItem } from '@/stores/slices/model-favorites';
+
+function collectionOptionLabel(option: ToolModelOption, all: readonly ToolModelOption[]): string {
+  const duplicate = all.filter((entry) => entry.model === option.model).length > 1;
+  return duplicate ? `${option.model} (${option.providerId})` : option.model;
+}
 
 /**
  * One template binding is one configuration. Its model menu only selects the default
@@ -26,12 +36,14 @@ export function CollectionProfileCard({
   switching,
   onActivate,
   onOpenTemplate,
+  onInspectUpdate,
 }: {
   group: ProfileGroup;
   harness: HarnessSummary;
   switching?: boolean;
   onActivate(profile: ProfilePublic): void;
   onOpenTemplate?(id: string): void;
+  onInspectUpdate?(favorite: FavoriteListItem): void;
 }) {
   const { t } = useTranslation();
   const words = harnessWords(harness.id);
@@ -63,6 +75,13 @@ export function CollectionProfileCard({
     ? selected.toolModelId === activeId &&
       selected.toolModelItemId === harness.active?.toolModelItemId
     : selected.name === activeName;
+  const needsUpdate = !!favorite?.references.some(
+    (ref) =>
+      ref.harness === harness.id &&
+      ref.needsUpdate &&
+      (group.profiles.some((profile) => profile.name === ref.name) ||
+        options.some((option) => option.name === ref.name)),
+  );
   return (
     <div
       className={cn(
@@ -95,6 +114,17 @@ export function CollectionProfileCard({
               </Button>
             ) : null}
             {active ? <Badge>{t(words.appliedBadge)}</Badge> : null}
+            {needsUpdate && favorite ? (
+              <Button
+                size="sm"
+                variant="outline"
+                className="h-6 rounded-full border-amber-500/30 bg-amber-500/10 px-2.5 text-xs font-medium text-amber-700 hover:bg-amber-500/20 dark:text-amber-300"
+                disabled={!onInspectUpdate}
+                onClick={() => onInspectUpdate?.(favorite)}
+              >
+                {t('favorites.needsUpdate')}
+              </Button>
+            ) : null}
             <Badge variant="outline">
               {t('favorites.scheme.collectionProfile', { count: options.length })}
             </Badge>
@@ -121,7 +151,7 @@ export function CollectionProfileCard({
           <SelectContent>
             {options.map((option) => (
               <SelectItem key={option.id} value={option.id} className="font-mono text-xs">
-                {option.name}
+                {collectionOptionLabel(option, options)}
               </SelectItem>
             ))}
           </SelectContent>

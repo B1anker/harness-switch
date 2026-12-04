@@ -145,7 +145,10 @@ export class DriftService implements IDriftService {
    * activation dialog shows (overrides included), compared against the live file.
    */
   private namedFiles(harness: HarnessId): DriftFileState[] {
-    const targets = this.adapters.get(harness).targets();
+    const targets = this.adapters
+      .get(harness)
+      .targets()
+      .filter((target) => !target.untracked);
     let preview: PreviewTarget[];
     try {
       const active = this.activation.getActive(harness)!;
@@ -184,12 +187,14 @@ export class DriftService implements IDriftService {
       const writes = this.activation.expectedWrites(harness);
       targets = adapter
         .targets()
-        .filter((target) => writes.some((write) => write.path === target.path));
+        .filter(
+          (target) => !target.untracked && writes.some((write) => write.path === target.path),
+        );
     } catch {
       // A corrupt participating file can prevent the official renderer from planning its
       // cleanup. Still inspect normal targets as invalid, but never turn Codex's unmanaged
       // login cache into a required official-login file.
-      targets = adapter.targets().filter((target) => target.key !== 'auth');
+      targets = adapter.targets().filter((target) => !target.untracked && target.key !== 'auth');
     }
     return targets.map((target) => {
       const read = this.files.readForReport(target.path);

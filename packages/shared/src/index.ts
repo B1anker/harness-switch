@@ -162,6 +162,7 @@ export type {
   TargetFileInspection,
   TargetFilesResponse,
   TargetSpec,
+  ToolModelOption,
   TransferConflict,
   TransferConflictPolicy,
   TransferEnvelope,

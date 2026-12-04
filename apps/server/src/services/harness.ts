@@ -85,37 +85,41 @@ export class HarnessService implements IHarnessService {
       ...this.vault.credentialsForRedaction(),
     ].filter(Boolean);
 
-    return adapter.targets().map((target) => {
-      const read = this.files.readForReport(target.path);
-      if (!read.ok) {
-        return { ...target, status: 'invalid' as const, content: null };
-      }
-      if (read.content === undefined) {
-        return { ...target, status: 'missing' as const, content: null };
-      }
-      try {
-        return {
-          ...target,
-          status: 'present' as const,
-          content: redactNativeTarget(
-            target.format,
-            read.content,
-            secrets,
-            target.key === 'credentials',
-          ),
-        };
-      } catch {
-        return { ...target, status: 'invalid' as const, content: null };
-      }
-    });
+    return adapter
+      .targets()
+      .filter((target) => !target.untracked)
+      .map((target) => {
+        const read = this.files.readForReport(target.path);
+        if (!read.ok) {
+          return { ...target, status: 'invalid' as const, content: null };
+        }
+        if (read.content === undefined) {
+          return { ...target, status: 'missing' as const, content: null };
+        }
+        try {
+          return {
+            ...target,
+            status: 'present' as const,
+            content: redactNativeTarget(
+              target.format,
+              read.content,
+              secrets,
+              target.key === 'credentials',
+            ),
+          };
+        } catch {
+          return { ...target, status: 'invalid' as const, content: null };
+        }
+      });
   }
 
   summary(harness: HarnessId): HarnessSummary {
     const adapter = this.adapters.get(harness);
-    const targets = adapter.targets();
+    const allTargets = adapter.targets();
+    const targets = allTargets.filter((target) => !target.untracked);
     const current = adapter.officialNeedsCurrent
       ? Object.fromEntries(
-          targets.map((target) => [target.key, this.files.readOptional(target.path)]),
+          allTargets.map((target) => [target.key, this.files.readOptional(target.path)]),
         )
       : {};
     const capability = adapter.official?.(current);

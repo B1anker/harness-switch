@@ -2,7 +2,18 @@ import { beforeEach, expect, test } from '@rstest/core';
 import type { ProfilePublic } from '@seaveyon/harness-switch-shared';
 import { fireEvent, render, screen } from '@testing-library/react';
 import { HarnessCard } from '@/components/harness-card';
-import { harnessFixture, profileFixture, status, stubFetch, stubStoreActions } from './support';
+import {
+  favoriteFixture,
+  favoritePlanFixture,
+  favoriteTargetFixture,
+  harnessFixture,
+  profileFixture,
+  renderWithI18n,
+  setStoreState,
+  status,
+  stubFetch,
+  stubStoreActions,
+} from './support';
 
 beforeEach(() => {
   // The activation dialog fetches a preview on open; keep it offline in unit tests.
@@ -435,4 +446,125 @@ test('lists all write targets with full paths and previews redacted file content
   expect(await screen.findByText(/尚未生成该文件/)).toBeInTheDocument();
   fireEvent.click(screen.getByRole('tab', { name: /settings\.json/ }));
   expect(await screen.findByText(/ANTHROPIC_AUTH_TOKEN/)).toBeInTheDocument();
+});
+
+test('template-linked rows omit redundant linked text, inspect updates inline, and quick-switch models', async () => {
+  const baseFavorite = favoriteFixture('cpa', 'agent-router/deepseek-v4.1-flash');
+  const firstConnection = {
+    ...baseFavorite.connections[0]!,
+    protocol: 'anthropic-messages' as const,
+    protocols: ['anthropic-messages' as const],
+  };
+  const secondConnection = {
+    ...firstConnection,
+    id: '00000000-0000-4000-8000-000000000099',
+    requestModelId: 'kimi/k3.1-pro',
+  };
+  const favorite = {
+    ...baseFavorite,
+    connections: [firstConnection, secondConnection],
+    references: [
+      {
+        harness: 'claude-desktop' as const,
+        name: 'cpa',
+        needsUpdate: true,
+        diverged: false,
+        sourceMissing: false,
+        connectionMissing: false,
+      },
+    ],
+  };
+  const plan = favoritePlanFixture(favorite);
+  setStoreState({
+    favorites: [favorite],
+    favoriteTargets: {
+      [favorite.id]: [
+        {
+          ...favoriteTargetFixture(favorite),
+          harness: 'claude-desktop',
+          connections: [
+            favoriteTargetFixture(favorite).connections[0]!,
+            {
+              ...favoriteTargetFixture(favorite).connections[0]!,
+              id: secondConnection.id,
+            },
+          ],
+        },
+      ],
+    },
+    planFavorite: async (request) => {
+      setStoreState({
+        favoritePlan: {
+          ...plan,
+          items: [
+            {
+              ...plan.items[0]!,
+              harness: 'claude-desktop',
+              profile: 'cpa',
+              connectionId: request.items[0]!.connectionId,
+              mode: 'activate',
+              diff: [{ field: 'extras.effortLevel', before: 'medium', after: 'high' }],
+            },
+          ],
+        },
+      });
+    },
+  });
+  stubStoreActions(['loadFavoriteTargets', 'loadFavorites']);
+
+  const linkedProfile = profileFixture({
+    harness: 'claude-desktop',
+    name: 'cpa',
+    model: 'agent-router/deepseek-v4.1-flash',
+    modelFavorite: {
+      favoriteId: favorite.id,
+      connectionId: favorite.connections[0]!.id,
+      appliedRevision: 1,
+      projectionVersion: 1,
+      baseline: {
+        harness: 'claude-desktop',
+        model: 'agent-router/deepseek-v4.1-flash',
+        providerId: '',
+        providerEndpoint: '',
+        extras: {},
+      },
+    },
+  });
+
+  renderWithI18n(
+    <HarnessCard
+      harness={harnessFixture({
+        id: 'claude-desktop',
+        label: 'Claude Desktop',
+        active: {
+          name: 'cpa',
+          baseUrl: linkedProfile.baseUrl,
+          model: linkedProfile.model,
+        },
+        profiles: [linkedProfile],
+      })}
+      onAdd={() => {}}
+      onEdit={() => {}}
+      onOpenTemplate={() => {}}
+      switching
+    />,
+  );
+
+  expect(screen.queryByText(/关联模板/)).toBeNull();
+  const updateButton = screen.getByRole('button', { name: '有更新' });
+  expect(updateButton).toBeInTheDocument();
+
+  // Clicking "有更新" opens the diff tab with the saved parameter diff expanded.
+  fireEvent.click(updateButton);
+  expect(await screen.findByText('extras.effortLevel')).toBeVisible();
+  fireEvent.click(screen.getByRole('button', { name: '关闭对话框' }));
+
+  // Picking another model from the inline dropdown enables quick-switching.
+  expect(screen.getByRole('button', { name: '生效中' })).toBeDisabled();
+  fireEvent.click(screen.getByRole('combobox', { name: '启动默认模型' }));
+  fireEvent.click(screen.getByRole('option', { name: 'kimi/k3.1-pro' }));
+  const switchButton = screen.getByRole('button', { name: '使用此配置' });
+  expect(switchButton).toBeEnabled();
+  fireEvent.click(switchButton);
+  expect(await screen.findByRole('dialog')).toBeInTheDocument();
 });

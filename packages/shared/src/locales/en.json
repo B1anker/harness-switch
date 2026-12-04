@@ -1064,7 +1064,6 @@
     "missingBaseUrl": "Add an endpoint URL before testing."
   },
   "favorites": {
-    "linked": "Linked template",
     "sourceMissing": "Template source is missing",
     "connectionMissing": "Source connection is missing",
     "importCount": "{{count}} templates",
