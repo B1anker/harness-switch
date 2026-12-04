@@ -82,7 +82,7 @@ export function resolveCollapsedDefault(
   return candidates.length === 1 ? candidates[0]!.id : '';
 }
 
-const TOOL_LABEL_SUFFIX = /\s·\s(?:claude|codex|kimi|dsh|pi)$/i;
+const TOOL_LABEL_SUFFIX = /\s·\s(?:claude-desktop|claude|codex|kimi|dsh|pi)$/i;
 
 /** Strip the " · codex" style suffix the protocol-copy button stamps on. */
 export function accountLabel(cluster: FavoriteConnection[], fallback: string) {

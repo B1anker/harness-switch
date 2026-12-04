@@ -115,7 +115,7 @@ export function driftAdoptPath(harnessId: HarnessId | string): string {
   return `${driftPath(harnessId)}/adopt`;
 }
 
-/** Read-only inspection of the config the five tools already have on disk. */
+/** Read-only inspection of the config the supported tools already have on disk. */
 export function scanPath(): string {
   return '/api/scan';
 }

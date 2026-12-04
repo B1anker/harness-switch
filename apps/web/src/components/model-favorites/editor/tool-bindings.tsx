@@ -2,6 +2,7 @@ import {
   connectionProtocols,
   type FavoriteInput,
   favoriteEffortSchema,
+  HARNESS_EFFORT_RULES,
   type HarnessId,
   resolveFavorite,
 } from '@seaveyon/harness-switch-shared';
@@ -27,7 +28,11 @@ export function ToolBindings({
   const binding = draft.toolBindings?.[tool] ?? {};
   const multi = tool === 'kimi' || tool === 'dsh';
   const requiredProtocol =
-    tool === 'claude' ? 'anthropic-messages' : tool === 'codex' ? 'openai-responses' : undefined;
+    tool === 'claude' || tool === 'claude-desktop'
+      ? 'anthropic-messages'
+      : tool === 'codex'
+        ? 'openai-responses'
+        : undefined;
   const groups = modelGroups(draft.connections).filter(
     ([connection]) =>
       connection &&
@@ -72,7 +77,9 @@ export function ToolBindings({
       <TabList
         idPrefix="template-tools"
         label={t('favorites.scheme.toolSettings')}
-        items={(['claude', 'codex', 'kimi', 'dsh'] as const).map((id) => ({ id }))}
+        items={(['claude', 'claude-desktop', 'codex', 'kimi', 'dsh'] as const).map((id) => ({
+          id,
+        }))}
         value={tool}
         onChange={(id) => setTool(id as HarnessId)}
         className="flex flex-wrap gap-1 border-b pb-2"
@@ -180,7 +187,7 @@ export function ToolBindings({
                   : undefined
               }
             />
-            {tool === 'codex' || tool === 'dsh' ? (
+            {tool === 'codex' || tool === 'dsh' || tool === 'claude-desktop' ? (
               <FavoriteSelect
                 id={`binding-${tool}-effort`}
                 label={t('favorites.scheme.reasoningEffort')}
@@ -196,6 +203,11 @@ export function ToolBindings({
                       (effort) =>
                         tool !== 'codex' ||
                         ['minimal', 'low', 'medium', 'high', 'xhigh'].includes(effort),
+                    )
+                    .filter(
+                      (effort) =>
+                        tool !== 'claude-desktop' ||
+                        HARNESS_EFFORT_RULES['claude-desktop'].accepts.includes(effort),
                     )
                     .map((value) => ({ value, label: value })),
                 ]}

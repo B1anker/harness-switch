@@ -313,6 +313,7 @@ export const probeRequestSchema = z.object({
 
 /** Probe with the credential and base URL already stored for an entity. */
 export const probeStoredRequestSchema = z.object({
+  strictProtocol: z.boolean().optional(),
   /** Named vault endpoint to test; defaults to the entry's first endpoint. */
   endpoint: optionalText(MAX_NAME).optional(),
   completion: z.boolean().optional(),

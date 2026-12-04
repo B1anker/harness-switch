@@ -1,5 +1,5 @@
 import { expect, test } from '@rstest/core';
-import { ERROR_CODES, type FavoriteOperation, HARNESS_IDS } from '@seaveyon/harness-switch-shared';
+import { ERROR_CODES, type FavoriteOperation } from '@seaveyon/harness-switch-shared';
 import { favoriteApplyPath } from '@/lib/api';
 import { useAppStore } from '@/stores/app-store';
 import {
@@ -16,10 +16,10 @@ test('apply notices count actual saved, switched, unchanged and unfinished resul
   const base = favoritePlanFixture(favoriteFixture('daily', 'model'));
   const plan = {
     ...base,
-    items: HARNESS_IDS.map((harness, index) => ({
+    items: (['claude-desktop', 'codex', 'kimi', 'pi', 'dsh'] as const).map((harness) => ({
       ...base.items[0]!,
       harness,
-      mode: index === 1 ? ('activate' as const) : ('save' as const),
+      mode: harness === 'codex' ? ('activate' as const) : ('save' as const),
     })),
   };
   setStoreState({ favoritePlan: plan, currentUser: 'owner' });
@@ -28,7 +28,7 @@ test('apply notices count actual saved, switched, unchanged and unfinished resul
     data: {
       requestId: 'request',
       items: [
-        { harness: 'claude', profile: 'daily', status: 'applied' },
+        { harness: 'claude-desktop', profile: 'daily', status: 'applied' },
         { harness: 'codex', profile: 'daily', status: 'applied' },
         { harness: 'kimi', profile: 'daily', status: 'unchanged' },
         { harness: 'pi', profile: 'daily', status: 'failed', code: ERROR_CODES.requestFailed },

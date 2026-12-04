@@ -191,7 +191,7 @@ export function cliUsage(): string {
     '  official <harness>            return a harness to its built-in login',
     '  users                         list manageable local Unix users',
     '  sync --from USER --to USER    copy profiles and credentials between users',
-    '  scan                          find configuration the five tools already have',
+    '  scan                          find configuration the supported tools already have',
     '  import <id>... [--vault]      save scanned configuration as profiles',
     '  operations                    list operation receipts, newest first',
     '  undo <operation-id>           revert one complete operation',

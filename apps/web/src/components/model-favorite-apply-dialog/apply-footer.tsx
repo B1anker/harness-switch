@@ -20,6 +20,7 @@ export function ApplyFooter({
 }) {
   const { t } = useTranslation();
   const { step, busy, plan, items } = flow;
+  const noChannel = quick && step === 1 && !!flow.targets && !flow.connections.length;
   const blockers =
     plan?.items.flatMap((item) =>
       item.projection.blockers.map((blocker) => ({
@@ -61,20 +62,13 @@ export function ApplyFooter({
           </div>
         </Alert>
       ) : null}
-      {quick && step === 1 && !!flow.targets && !flow.connections.length && onEditConnections ? (
-        <Button variant="outline" onClick={onEditConnections}>
-          {t('favorites.editForCompatibility')}
-        </Button>
-      ) : null}
-      <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between [&>button]:h-auto [&>button]:min-h-10 [&>button]:max-w-full [&>button]:whitespace-normal">
+      <div className="flex flex-wrap items-center justify-end gap-2 [&>button]:h-auto [&>button]:min-h-10 [&>button]:max-w-full [&>button]:whitespace-normal">
         {step === 2 && flow.failed ? (
           <Button variant="outline" disabled={busy} onClick={flow.close}>
             {t('favorites.closeResults')}
           </Button>
-        ) : step === 2 ? (
-          <span />
-        ) : step === 0 ? (
-          <p className="text-xs text-muted-foreground">
+        ) : step === 2 ? null : step === 0 ? (
+          <p className="me-auto text-xs text-muted-foreground">
             {t('favorites.selectedCount', { count: items.length })}
           </p>
         ) : quick && !blocked ? (
@@ -94,7 +88,11 @@ export function ApplyFooter({
             {t('favorites.backToSelection')}
           </Button>
         )}
-        {step === 0 ? (
+        {noChannel ? (
+          onEditConnections ? (
+            <Button onClick={onEditConnections}>{t('favorites.editForCompatibility')}</Button>
+          ) : null
+        ) : step === 0 ? (
           <Button
             disabled={busy || !items.length || items.some((item) => !item.connectionId)}
             onClick={() => void flow.run(() => flow.preview())}
@@ -120,7 +118,7 @@ export function ApplyFooter({
             {busy ? <Loader2 className="animate-spin" /> : null}
             {t('favorites.refreshPreview')}
           </Button>
-        ) : (
+        ) : plan?.items.length ? (
           <Button
             disabled={busy || !plan || blocked || (quick && !flow.quickReady)}
             onClick={() => void flow.submit()}
@@ -130,7 +128,7 @@ export function ApplyFooter({
               count: plan?.items.length ?? 0,
             })}
           </Button>
-        )}
+        ) : null}
       </div>
     </div>
   );

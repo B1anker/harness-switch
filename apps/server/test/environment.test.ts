@@ -13,6 +13,7 @@ afterEach(() => sandbox.dispose());
 
 test('a default sandbox ignores inherited native config locations and restores their values', () => {
   const inherited = {
+    CLAUDE_DESKTOP_3P_HOME: sandbox.root('claude-desktop'),
     CODEX_HOME: sandbox.root('codex'),
     KIMI_CODE_HOME: sandbox.root('kimi'),
     PI_CODING_AGENT_DIR: sandbox.root('pi'),
@@ -26,8 +27,15 @@ test('a default sandbox ignores inherited native config locations and restores t
   const isolated = createSandbox('hsw-isolated');
   try {
     const environment = new EnvironmentService();
+    const expectedClaudeDesktop =
+      process.platform === 'darwin'
+        ? isolated.home('Library', 'Application Support', 'Claude-3p')
+        : process.platform === 'win32'
+          ? isolated.home('AppData', 'Local', 'Claude-3p')
+          : isolated.home('.config', 'Claude-3p');
     expect(environment.harnessHomes).toEqual({
       claude: isolated.home('.claude'),
+      claudeDesktop: expectedClaudeDesktop,
       codex: isolated.home('.codex'),
       kimiCode: isolated.home('.kimi-code'),
       piAgent: isolated.home('.pi', 'agent'),

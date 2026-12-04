@@ -38,6 +38,7 @@ type HarnessEffortRule = {
  */
 export const HARNESS_EFFORT_RULES: Record<HarnessId, HarnessEffortRule> = {
   claude: { accepts: ['low', 'medium', 'high', 'xhigh', 'max'], none: 'unset' },
+  'claude-desktop': { accepts: ['low', 'medium', 'high', 'xhigh', 'max'], none: 'unset' },
   codex: { accepts: ['minimal', 'low', 'medium', 'high', 'xhigh'], none: 'minimal' },
   kimi: { accepts: ['minimal', 'low', 'medium', 'high'], none: 'unset' },
   pi: { accepts: ['minimal', 'low', 'medium', 'high'], none: 'unset' },

@@ -167,7 +167,7 @@ test('ambiguous channels require an explicit choice instead of silently switchin
   await waitFor(() =>
     expect(screen.getByRole('combobox', { name: '选择渠道' })).toBeInTheDocument(),
   );
-  expect(screen.getByRole('button', { name: '确认保存并切换 0 个工具' })).toBeDisabled();
+  expect(screen.queryByRole('button', { name: /确认保存并切换/ })).toBeNull();
   fireEvent.click(screen.getByRole('combobox', { name: '选择渠道' }));
   fireEvent.click(screen.getByRole('option', { name: 'alternate · model' }));
   await waitFor(() => expect(actions.planFavorite).toHaveLength(1));

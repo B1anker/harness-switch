@@ -4,7 +4,7 @@
 
 English | [简体中文](https://github.com/B1anker/harness-switch/blob/main/README.zh-CN.md)
 
-**harness-switch** is a local control plane for switching the API configuration used by **Claude Code**, **Codex**, **Kimi Code**, **Pi**, and **DeepSeek Harness (DSH)**. Run it on the computer that runs those tools; open its browser UI, choose a saved profile, and activate it.
+**harness-switch** is a local control plane for switching the API configuration used by **Claude Code**, **Claude Desktop**, **Codex**, **Kimi Code**, **Pi**, and **DeepSeek Harness (DSH)**. Run it on the computer that runs those tools; open its browser UI, choose a saved profile, and activate it.
 
 It writes the tools’ native configuration files directly. It is not a proxy, never receives model traffic, and does not need you to source a shell script.
 
@@ -81,6 +81,7 @@ Activation writes each tool's own configuration file. Changes apply to the machi
 
 | Harness | File written | Write mode | Takes effect |
 |---|---|---|---|
+| Claude Desktop | `Claude-3p/claude_desktop_config.json` and `configLibrary/`, plus `hsw-gateway/` for models Desktop cannot address itself | replace | Quit and reopen Claude Desktop after switching |
 | Claude Code | `~/.claude/settings.json` (`env` block) | replace | Immediately; Claude Code re-reads the file and its `env` values win over inherited shell variables |
 | Codex | `$CODEX_HOME/config.toml`, plus `auth.json` only if you pick that auth mode | replace | Next `codex` start |
 | Kimi Code | `$KIMI_CODE_HOME/config.toml` (`~/.kimi-code`) | additive | Next `kimi` start |
@@ -91,6 +92,7 @@ Activation writes each tool's own configuration file. Changes apply to the machi
 
 Notes on individual harnesses:
 
+- **Claude Desktop** uses an Anthropic Messages gateway. For models such as Kimi, GLM, DeepSeek or GPT, enter the upstream model ID as usual. When Desktop needs a compatible model ID, harness-switch supplies one through a small gateway it writes into `Claude-3p/hsw-gateway/`, beside Desktop's own configuration. Claude Desktop starts that gateway itself through its credential helper whenever it needs it, and the gateway exits on its own once Desktop is gone, so harness-switch does not have to stay running. Gateways must serve Anthropic Messages. A Claude-compatible alias already served by the upstream can still be entered as a direct model ID. Select **Back to official** and reopen the app to return to your Claude account.
 - **Claude Code** defaults to `ANTHROPIC_AUTH_TOKEN`, which is what most third-party relays require. Switch the profile to `ANTHROPIC_API_KEY` for the official API.
 - **Codex** defaults to putting the token in `config.toml` as `experimental_bearer_token`. The alternative that writes `auth.json` will overwrite your ChatGPT login cache, so it is opt-in; the previous `auth.json` is captured in a backup first either way.
 - **Kimi Code** (`~/.kimi-code`) is a different product from Kimi CLI (`~/.kimi`), even though both provide a `kimi` command. This project targets Kimi Code, which does not read credentials from the shell at all. Its config holds many providers plus one pointer, so switching back to official login only moves `default_model` to the managed provider that `/login` provisioned — every third-party entry stays on disk for the next switch, and the OAuth cache under `credentials/` is never touched. If `config.toml` holds no managed entry (you never completed `/login`), the switch is refused with a hint to log in once in a terminal.
@@ -145,7 +147,7 @@ Writing `active.json` now happens inside the same transaction as the native file
 
 If you configured these tools by hand before installing harness-switch, **Import existing config** in the top bar adopts that setup instead of making you retype it.
 
-The scan reads what the five tools currently have on disk and lists every provider it finds. The additive tools (Codex, Kimi Code, Pi, DeepSeek Harness) report one candidate per provider entry, with the one currently in use flagged; Claude Code holds a single routing, so it yields at most one. Credentials are not returned with the scan — the UI only ever sees a mask — and an import re-reads them from disk server-side, so the plaintext never passes through the browser.
+The scan lists providers it can read from the supported tools’ native configuration. Claude Desktop reports the gateway entry harness-switch manages for it, except while its models are served through the local gateway, since that entry holds no credential to import. The additive tools (Codex, Kimi Code, Pi, DeepSeek Harness) report one candidate per provider entry, with the one currently in use flagged; Claude Code holds a single routing, so it yields at most one. Credentials are not returned with the scan — the UI only ever sees a mask — and an import re-reads them from disk server-side, so the plaintext never passes through the browser.
 
 Each candidate is decided on its own: store it as a standalone profile, or extract the credential into the Provider Vault and reference it. When the vault already holds the identical credential, the wizard offers to reuse that entry instead of creating a duplicate. A name collision is skipped unless you explicitly ask to overwrite. Some providers read their key from the environment instead of a file (Codex's `env_key` mode, for example); those have nothing on disk to import, so the wizard asks you to supply one.
 
@@ -235,7 +237,7 @@ harness-switch activate codex main --user alice --yes
 harness-switch sync --from root --to alice   # one-time copy; skips conflicts
 harness-switch sync --from root --to alice --overwrite
 harness-switch sync --from root --to alice --copy-codex-auth  # explicitly copy Codex auth.json
-harness-switch scan                          # providers the five tools already have on disk
+harness-switch scan                          # providers the supported tools already have on disk
 harness-switch import codex:alpha --name main   # save as a profile; tools untouched
 harness-switch import claude:claude --vault  # extract the credential into the vault
 harness-switch operations                    # operation receipts, newest first
@@ -273,8 +275,9 @@ This protects against accidental plaintext disclosure in profile storage, but do
 | `HSW_BACKUP_RETAIN` | `10` | Number of snapshots to keep. |
 | `HSW_JOURNAL_RETAIN` | `50` | Number of operation receipts to keep. |
 | `HSW_PUBLIC_DIR` | auto | Optional override for the built frontend directory. |
+| `HSW_DESKTOP_GATEWAY_PORT` | `18788` | Loopback port of the Claude Desktop gateway written to `Claude-3p/hsw-gateway/`. Read when a profile is activated, so change it only if another program needs the port. |
 
-The tools' own overrides are honoured when locating their config: `CODEX_HOME`, `KIMI_CODE_HOME`, and `PI_CODING_AGENT_DIR`.
+The tools' own overrides are honoured when locating their config: `CLAUDE_DESKTOP_3P_HOME`, `CODEX_HOME`, `KIMI_CODE_HOME`, and `PI_CODING_AGENT_DIR`.
 
 ## HTTP API
 
@@ -314,7 +317,7 @@ The UI is a React SPA. Authentication uses an HttpOnly `hsw_session` cookie.
 | `POST` | `/api/drift/:harnessId/reapply` | Rewrite live files from the active profile |
 | `POST` | `/api/drift/:harnessId/adopt` | Read live files back into the profile record |
 | `GET` | `/api/doctor` | Read-only diagnostics (`?probe=1` also tests each active profile's endpoint) |
-| `GET` | `/api/scan` | Providers the five tools already have on disk; read-only, credentials masked |
+| `GET` | `/api/scan` | Providers the supported tools already have on disk; read-only, credentials masked |
 | `POST` | `/api/scan/import` | Save selected candidates as profiles or vault entries; the tools' own config is untouched |
 | `GET` | `/api/operations` | Operation receipts, newest first (`?harness=claude` to filter) |
 | `GET` | `/api/operations/:id` | One receipt |

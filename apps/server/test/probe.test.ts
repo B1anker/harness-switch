@@ -372,6 +372,28 @@ describe('completion probe', () => {
     }
   });
 
+  test('a strict Anthropic probe does not fall back when the gateway rejects the route', async () => {
+    const relay = startCompletionRelay((path) =>
+      path === '/v1/messages'
+        ? new Response(null, { status: 404 })
+        : Response.json({ choices: [{ message: { content: 'OK' } }] }),
+    );
+    try {
+      const result = await probe.probe({
+        baseUrl: `http://127.0.0.1:${relay.port}`,
+        apiKey: 'sk-test',
+        completion: true,
+        model: 'claude-opus',
+        protocol: 'anthropic-messages',
+        strictProtocol: true,
+      });
+      expect(result.completion).toMatchObject({ ok: false, status: 404 });
+      expect(relay.completions.map(({ path }) => path)).toEqual(['/v1/messages']);
+    } finally {
+      relay.stop();
+    }
+  });
+
   test('a 500 ends the attempt instead of blaming the next protocol', async () => {
     const relay = startCompletionRelay(() => new Response(null, { status: 502 }));
     try {

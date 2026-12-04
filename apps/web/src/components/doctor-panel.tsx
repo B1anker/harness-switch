@@ -113,34 +113,32 @@ export function HealthBanner({ harness }: DoctorPanelProps) {
         </span>
       </div>
 
-      <div className="mt-4 space-y-3">
-        {health.unhealthy && health.report ? (
-          <SummaryBadges report={health.report} statuses={['error', 'warn']} />
-        ) : null}
-        {health.drifted && health.driftReport ? (
-          <div className="space-y-2">
-            <DriftBadge report={health.driftReport} />
-            {health.changed.length > 0 ? (
-              <ul className="space-y-1">
-                {health.changed.slice(0, 3).map((file) => (
-                  <li key={file.key} className="flex items-center gap-2 text-xs">
-                    <span className="size-1.5 shrink-0 rounded-full bg-destructive/70" />
-                    <span className="truncate font-mono text-muted-foreground">
-                      {file.path.split('/').pop()}
-                    </span>
-                    <span className="ml-auto shrink-0 font-mono text-[11px] text-muted-foreground">
-                      {t(`drift.status.${file.status}`)}
-                    </span>
-                  </li>
-                ))}
-                {health.changed.length > 3 ? (
-                  <li className="pl-3.5 text-xs text-muted-foreground">
-                    {t('drift.moreFiles', { count: health.changed.length - 3 })}
-                  </li>
-                ) : null}
-              </ul>
+      <div className="mt-4 space-y-2.5">
+        <div className="flex flex-wrap items-center gap-2">
+          {health.unhealthy && health.report ? (
+            <SummaryBadges report={health.report} statuses={['error', 'warn']} inline />
+          ) : null}
+          {health.drifted && health.driftReport ? <DriftBadge report={health.driftReport} /> : null}
+        </div>
+        {health.drifted && health.changed.length > 0 ? (
+          <ul className="space-y-1">
+            {health.changed.slice(0, 3).map((file) => (
+              <li key={file.key} className="flex items-center gap-2 text-xs">
+                <span className="size-1.5 shrink-0 rounded-full bg-destructive/70" />
+                <span className="truncate font-mono text-muted-foreground">
+                  {file.path.split('/').pop()}
+                </span>
+                <span className="ml-auto shrink-0 font-mono text-[11px] text-muted-foreground">
+                  {t(`drift.status.${file.status}`)}
+                </span>
+              </li>
+            ))}
+            {health.changed.length > 3 ? (
+              <li className="pl-3.5 text-xs text-muted-foreground">
+                {t('drift.moreFiles', { count: health.changed.length - 3 })}
+              </li>
             ) : null}
-          </div>
+          </ul>
         ) : null}
       </div>
 
@@ -225,34 +223,34 @@ function RefreshButton({ refreshing, onClick }: { refreshing: boolean; onClick()
 function SummaryBadges({
   report,
   statuses = ['error', 'warn', 'ok', 'unknown'],
+  inline = false,
 }: {
   report: DoctorReport;
   /** The banner lists only what is wrong; the details row lists everything. */
   statuses?: readonly DoctorCheckStatus[];
+  inline?: boolean;
 }) {
   const { t } = useTranslation();
   const summary = countByStatus(report);
   const entries = statuses.filter((status) => summary[status] > 0);
 
   if (entries.length === 0) {
-    return <p className="text-sm text-muted-foreground">{t('doctor.noChecks')}</p>;
+    return inline ? null : <p className="text-sm text-muted-foreground">{t('doctor.noChecks')}</p>;
   }
 
-  return (
-    <div className="flex flex-wrap gap-2">
-      {entries.map((status) => (
-        <Badge
-          key={status}
-          variant={badgeVariant(status)}
-          className={
-            status === 'warn' ? 'border-amber-500/30 text-amber-700 dark:text-amber-300' : undefined
-          }
-        >
-          {t(`doctor.count${capitalize(status)}`, { count: summary[status] })}
-        </Badge>
-      ))}
-    </div>
-  );
+  const badges = entries.map((status) => (
+    <Badge
+      key={status}
+      variant={badgeVariant(status)}
+      className={
+        status === 'warn' ? 'border-amber-500/30 text-amber-700 dark:text-amber-300' : undefined
+      }
+    >
+      {t(`doctor.count${capitalize(status)}`, { count: summary[status] })}
+    </Badge>
+  ));
+
+  return inline ? <>{badges}</> : <div className="flex flex-wrap gap-2">{badges}</div>;
 }
 
 function DriftBadge({ report }: { report: DriftSummary }) {

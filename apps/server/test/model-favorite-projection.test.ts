@@ -116,7 +116,30 @@ describe('favorite contracts and adapter projections', () => {
     ).toBe(false);
   });
 
-  test('five adapters enforce their protocol matrix and map existing fields', () => {
+  test('Desktop keeps Anthropic models from a mixed template group for local routing', () => {
+    const adapter = createTestServices().get(IAdapterRegistry).get('claude-desktop');
+    const favorite = fixture();
+    const groupId = randomUUID();
+    const shared = {
+      ...favorite.connections[0]!,
+      groupId,
+      protocol: 'anthropic-messages' as const,
+      protocols: ['anthropic-messages' as const],
+    };
+    const claude = { ...shared, requestModelId: 'ar/claude-opus-5' };
+    const kimi = { ...shared, id: randomUUID(), requestModelId: 'kimi/K3-256k' };
+    favorite.connections = [claude, kimi];
+    favorite.defaultConnectionId = kimi.id;
+    const result = adapter.projectFavorite(favorite, claude);
+    expect(result.blockers).toEqual([]);
+    expect(JSON.parse(result.projection.extras.modelCatalog!)).toMatchObject([
+      { model: 'ar/claude-opus-5' },
+      { model: 'kimi/K3-256k' },
+    ]);
+    expect(adapter.projectFavorite(favorite, kimi).blockers).toEqual([]);
+  });
+
+  test('adapters enforce their protocol matrix and map existing fields', () => {
     const adapters = createTestServices().get(IAdapterRegistry);
     const value = fixture();
     const connection = value.connections[0]!;
@@ -126,11 +149,13 @@ describe('favorite contracts and adapter projections', () => {
           ...connection,
           protocol,
           protocols: [protocol],
+          requestModelId:
+            adapter.id === 'claude-desktop' ? 'claude-sonnet-relay' : connection.requestModelId,
         });
         const allowed =
           adapter.id === 'codex'
             ? protocol === 'openai-responses'
-            : adapter.id === 'claude'
+            : adapter.id === 'claude' || adapter.id === 'claude-desktop'
               ? protocol === 'anthropic-messages'
               : true;
         expect(result.blockers.length === 0).toBe(allowed);
@@ -178,6 +203,18 @@ describe('favorite contracts and adapter projections', () => {
     expect(() =>
       adapters.get('claude').extractFavorite({ ...profile, model: 'model[1m]' }),
     ).toThrow();
+    expect(() =>
+      adapters.get('claude-desktop').extractFavorite({ ...profile, model: 'model[1m]' }),
+    ).toThrow();
+    expect(
+      adapters
+        .get('claude-desktop')
+        .extractFavorite({ ...profile, extras: { effortLevel: 'high' } }),
+    ).toMatchObject({
+      protocol: 'anthropic-messages',
+      requestModelId: 'model',
+      preferences: { reasoningEffort: 'high' },
+    });
   });
 });
 
@@ -227,6 +264,16 @@ describe('reasoning effort normalization', () => {
       code: 'favoriteEffortMapped',
       data: { from: 'ultra', to: 'max' },
     });
+
+    const claudeDesktop = adapters.get('claude-desktop').projectFavorite(withEffort('ultra'), {
+      ...connection,
+      protocol: 'anthropic-messages',
+      protocols: ['anthropic-messages'],
+      requestModelId: 'claude-sonnet-relay',
+    });
+    expect(claudeDesktop.blockers).toEqual([]);
+    expect(claudeDesktop.projection.extras.effortLevel).toBe('max');
+    expect(JSON.parse(claudeDesktop.projection.extras.modelCatalog!)).toHaveLength(1);
 
     expect(
       adapters.get('codex').projectFavorite(withEffort('max'), connection).projection.extras

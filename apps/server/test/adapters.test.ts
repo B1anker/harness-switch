@@ -5,6 +5,12 @@ import { CATALOGS, ERROR_CODES, LANGUAGES } from '@seaveyon/harness-switch-share
 import { parse as parseToml } from 'smol-toml';
 import { parse as parseYaml } from 'yaml';
 import { ClaudeAdapter } from '../src/services/adapters/claude';
+import {
+  CLAUDE_DESKTOP_ENTRY_ID,
+  ClaudeDesktopAdapter,
+} from '../src/services/adapters/claude-desktop';
+import { GATEWAY_SCRIPT_SOURCE } from '../src/services/adapters/claude-desktop-gateway-script';
+import { desktopGatewayToken } from '../src/services/adapters/claude-desktop-models';
 import { CodexAdapter } from '../src/services/adapters/codex';
 import { DshAdapter } from '../src/services/adapters/dsh';
 import { KimiAdapter } from '../src/services/adapters/kimi';
@@ -17,12 +23,15 @@ import { expectHttpError } from './support/http-error';
 const environment = {
   harnessHomes: {
     claude: '/home/tester/.claude',
+    claudeDesktop: '/home/tester/.config/Claude-3p',
     codex: '/home/tester/.codex',
     kimiCode: '/home/tester/.kimi-code',
     piAgent: '/home/tester/.pi/agent',
     dsh: '/home/tester/.dsh',
   },
   dshProfile: 'desktop',
+  currentUser: { username: 'tester' },
+  defaultUser: { username: 'tester' },
 } as IEnvironmentService;
 
 type ProviderTable = Record<string, Record<string, unknown>>;
@@ -1310,6 +1319,389 @@ describe('dsh adapter', () => {
   });
 });
 
+describe('claude-desktop adapter', () => {
+  test('writes 3p deployment mode, preserves sibling configLibrary entries, and orders models with primary first', () => {
+    const adapter = new ClaudeDesktopAdapter(environment);
+    const rendered = adapter.render(
+      profile({
+        name: 'cliproxy-kimi',
+        baseUrl: 'https://gateway.example.com/v1/',
+        apiKey: 'sk-cliproxy',
+        model: 'claude-sonnet-relay',
+        extras: {
+          authScheme: 'bearer',
+          effortLevel: 'high',
+          models: 'claude-opus-relay=GLM-5.4\nclaude-sonnet-4-5[1m]',
+        },
+      }),
+      {
+        desktopConfig: JSON.stringify({ mcpServers: { demo: { command: 'npx' } } }),
+        libraryMeta: JSON.stringify({
+          appliedId: '4e486149-40b7-48b3-b7d4-25f4f7b13b42',
+          hybridPointer: { bootstrapUrl: 'https://old.example.com' },
+          entries: [{ id: '4e486149-40b7-48b3-b7d4-25f4f7b13b42', name: 'Z.AI · Claude Code' }],
+        }),
+      },
+    );
+
+    const desktopConfig = JSON.parse(rendered.desktopConfig);
+    expect(desktopConfig).toEqual({
+      mcpServers: { demo: { command: 'npx' } },
+      deploymentMode: '3p',
+    });
+
+    const meta = JSON.parse(rendered.libraryMeta);
+    expect(meta.appliedId).toBe(CLAUDE_DESKTOP_ENTRY_ID);
+    expect(meta.hybridPointer).toBeUndefined();
+    expect(meta.entries).toEqual([
+      { id: '4e486149-40b7-48b3-b7d4-25f4f7b13b42', name: 'Z.AI · Claude Code' },
+      { id: CLAUDE_DESKTOP_ENTRY_ID, name: 'cliproxy-kimi' },
+    ]);
+
+    const entry = JSON.parse(rendered.gatewayEntry);
+    expect(entry).toMatchObject({
+      inferenceProvider: 'gateway',
+      inferenceCredentialKind: 'static',
+      inferenceGatewayBaseUrl: 'https://gateway.example.com',
+      inferenceGatewayAuthScheme: 'bearer',
+      inferenceGatewayApiKey: 'sk-cliproxy',
+      defaultModelEffort: 'high',
+      alwaysStartWithDefaultModel: true,
+      chatTabEnabled: true,
+      inferenceModels: [
+        { name: 'claude-sonnet-relay' },
+        { name: 'claude-opus-relay', labelOverride: 'GLM-5.4' },
+        { name: 'claude-sonnet-4-5', supports1m: true },
+      ],
+    });
+  });
+
+  test('keeps OS Keychain-sealed apiKey in sync when key is unchanged, and rewrites plaintext when rotated', () => {
+    const adapter = new ClaudeDesktopAdapter(environment);
+    const active = profile({ apiKey: 'sk-same', model: 'claude-sonnet-relay' });
+    const first = adapter.render(active, {});
+    const firstEntry = JSON.parse(first.gatewayEntry);
+
+    // Simulate Claude Desktop's startup sweep sealing the plaintext key in-place.
+    const sealedOnDisk = JSON.stringify({
+      ...firstEntry,
+      inferenceGatewayApiKey: '__sealed__:v1:ciphertext-for-sk-same',
+    });
+
+    const reRenderedSameKey = JSON.parse(
+      adapter.render(active, {
+        desktopConfig: first.desktopConfig,
+        libraryMeta: first.libraryMeta,
+        gatewayEntry: sealedOnDisk,
+      }).gatewayEntry,
+    );
+    expect(reRenderedSameKey.inferenceGatewayApiKey).toBe('__sealed__:v1:ciphertext-for-sk-same');
+
+    const rotated = JSON.parse(
+      adapter.render(profile({ apiKey: 'sk-rotated', model: 'claude-sonnet-relay' }), {
+        desktopConfig: first.desktopConfig,
+        libraryMeta: first.libraryMeta,
+        gatewayEntry: sealedOnDisk,
+      }).gatewayEntry,
+    );
+    expect(rotated.inferenceGatewayApiKey).toBe('sk-rotated');
+  });
+
+  test('backfill and detect never leak or adopt a Keychain-sealed ciphertext as plaintext apiKey', () => {
+    const adapter = new ClaudeDesktopAdapter(environment);
+    const current = {
+      desktopConfig: JSON.stringify({ deploymentMode: '3p' }),
+      libraryMeta: JSON.stringify({
+        appliedId: CLAUDE_DESKTOP_ENTRY_ID,
+        entries: [{ id: CLAUDE_DESKTOP_ENTRY_ID, name: 'cliproxy' }],
+      }),
+      gatewayEntry: JSON.stringify({
+        inferenceProvider: 'gateway',
+        inferenceGatewayBaseUrl: 'https://gateway.example.com',
+        inferenceGatewayAuthScheme: 'x-api-key',
+        inferenceGatewayApiKey: '__sealed__:v1:opaque-blob',
+        inferenceModels: [
+          { name: 'claude-sonnet-relay' },
+          { name: 'claude-opus-relay', labelOverride: 'GLM-5.4' },
+        ],
+        defaultModelEffort: 'max',
+        alwaysStartWithDefaultModel: false,
+        chatTabEnabled: false,
+      }),
+    };
+
+    const backfilled = adapter.backfill(
+      profile({ name: 'cliproxy', apiKey: 'sk-stored' }),
+      current,
+    );
+    expect(backfilled.apiKey).toBe('sk-stored');
+    expect(backfilled.model).toBe('claude-sonnet-relay');
+    expect(backfilled.extras).toMatchObject({
+      authScheme: 'x-api-key',
+      effortLevel: 'max',
+      alwaysStartWithDefault: 'false',
+      chatTabEnabled: 'false',
+      models: 'claude-opus-relay=GLM-5.4',
+    });
+
+    const detected = adapter.detect(current);
+    expect(detected).toHaveLength(1);
+    expect(detected[0]).toMatchObject({
+      key: 'cliproxy',
+      baseUrl: 'https://gateway.example.com',
+      model: 'claude-sonnet-relay',
+      apiKey: '',
+      active: true,
+    });
+  });
+
+  test('refuses to overwrite malformed metadata', () => {
+    const adapter = new ClaudeDesktopAdapter(environment);
+    expectHttpError(
+      () =>
+        adapter.render(profile({ model: 'claude-sonnet-relay' }), {
+          libraryMeta: JSON.stringify({ entries: {} }),
+        }),
+      ERROR_CODES.nativeConfigInvalid,
+      400,
+    );
+  });
+
+  test('renderOfficial sets deploymentMode to 1p while leaving MCP servers intact', () => {
+    const adapter = new ClaudeDesktopAdapter(environment);
+    const rendered = adapter.renderOfficial(undefined, {
+      desktopConfig: JSON.stringify({
+        deploymentMode: '3p',
+        mcpServers: { local: { command: 'node' } },
+      }),
+    });
+    expect(rendered).toEqual({
+      desktopConfig: `${JSON.stringify(
+        { deploymentMode: '1p', mcpServers: { local: { command: 'node' } } },
+        null,
+        2,
+      )}\n`,
+    });
+  });
+
+  test('projects favorite modelCatalog with primary model first, 1M context flag, and maxEffort', () => {
+    const adapter = new ClaudeDesktopAdapter(environment);
+    const rendered = adapter.render(
+      profile({
+        model: 'claude-sonnet-relay',
+        extras: {
+          modelCatalog: JSON.stringify([
+            {
+              model: 'claude-haiku-relay',
+              facts: { contextWindow: 200000, supportedReasoningEfforts: ['low', 'medium'] },
+            },
+            {
+              model: 'claude-sonnet-relay',
+              facts: {
+                contextWindow: 1000000,
+                supportedReasoningEfforts: ['low', 'high', 'xhigh'],
+              },
+            },
+          ]),
+        },
+      }),
+      {},
+    );
+    const entry = JSON.parse(rendered.gatewayEntry);
+    expect(entry.inferenceModels).toEqual([
+      { name: 'claude-sonnet-relay', supports1m: true, maxEffort: 'xhigh' },
+      { name: 'claude-haiku-relay', maxEffort: 'medium' },
+    ]);
+  });
+
+  test('writes a helper-script entry and the gateway files for models Desktop cannot route itself', () => {
+    const sandbox = createSandbox('hsw-desktop-routed');
+    try {
+      sandbox.setEnv('HSW_DESKTOP_GATEWAY_PORT', '19000');
+      const adapter = new ClaudeDesktopAdapter(environment);
+      const routed = profile({
+        model: 'kimi/k3.1-pro',
+        baseUrl: 'https://gateway.example.com/cliproxy/v1',
+        apiKey: 'sk-cliproxy',
+        extras: { models: 'glm-5.4', authScheme: 'x-api-key' },
+      });
+      const rendered = adapter.render(routed, {});
+      const script = join(environment.harnessHomes.claudeDesktop, 'hsw-gateway', 'gateway.mjs');
+
+      // Only what render produces is written and inspected, so a direct profile below
+      // never drags the gateway along.
+      expect(Object.keys(rendered).toSorted()).toEqual([
+        'desktopConfig',
+        'gatewayConfig',
+        'gatewayEntry',
+        'gatewayScript',
+        'libraryMeta',
+      ]);
+      const entry = JSON.parse(rendered.gatewayEntry);
+      expect(entry).toMatchObject({
+        inferenceProvider: 'gateway',
+        inferenceCredentialKind: 'helper-script',
+        inferenceGatewayBaseUrl: 'http://127.0.0.1:19000',
+        inferenceGatewayAuthScheme: 'bearer',
+        inferenceCredentialHelperArgs: [script, '--helper'],
+        inferenceModels: [
+          {
+            name: expect.stringMatching(/^hsw-claude-route-[0-9a-f]{24}$/),
+            labelOverride: 'kimi/k3.1-pro',
+          },
+          {
+            name: expect.stringMatching(/^hsw-claude-route-[0-9a-f]{24}$/),
+            labelOverride: 'glm-5.4',
+          },
+        ],
+      });
+      expect(entry).not.toHaveProperty('inferenceGatewayApiKey');
+      expect(entry).not.toHaveProperty('$schema');
+      expect(rendered.gatewayEntry).not.toContain('sk-cliproxy');
+
+      const config = JSON.parse(rendered.gatewayConfig);
+      expect(config).toEqual({
+        version: 1,
+        host: '127.0.0.1',
+        port: 19000,
+        token: desktopGatewayToken(routed),
+        upstreamBaseUrl: routed.baseUrl,
+        upstreamApiKey: 'sk-cliproxy',
+        upstreamAuthScheme: 'x-api-key',
+        routes: [
+          {
+            id: entry.inferenceModels[0].name,
+            upstream: 'kimi/k3.1-pro',
+            displayName: 'kimi/k3.1-pro',
+          },
+          { id: entry.inferenceModels[1].name, upstream: 'glm-5.4', displayName: 'glm-5.4' },
+        ],
+      });
+      expect(rendered.gatewayScript).toBe(GATEWAY_SCRIPT_SOURCE);
+    } finally {
+      sandbox.dispose();
+    }
+  });
+
+  test('clears the other credential mode when switching between direct and routed models', () => {
+    const adapter = new ClaudeDesktopAdapter(environment);
+    const helperKeys = [
+      'inferenceCredentialHelper',
+      'inferenceCredentialHelperWindows',
+      'inferenceCredentialHelperArgs',
+      'inferenceCredentialHelperTtlSec',
+      'inferenceCredentialHelperTimeoutSec',
+      'inferenceCredentialHelperSilentRefreshEnabled',
+    ];
+    const routed = adapter.render(profile({ model: 'kimi/k3.1-pro' }), {});
+
+    const direct = JSON.parse(
+      adapter.render(profile({ model: 'claude-sonnet-relay' }), routed).gatewayEntry,
+    );
+    expect(direct).toMatchObject({
+      inferenceCredentialKind: 'static',
+      inferenceGatewayApiKey: 'sk-new',
+    });
+    for (const key of helperKeys) {
+      expect(direct).not.toHaveProperty(key);
+    }
+
+    const sealed = JSON.stringify({ ...direct, inferenceGatewayApiKey: '__sealed__:v1:cipher' });
+    const back = JSON.parse(
+      adapter.render(profile({ model: 'kimi/k3.1-pro' }), { ...routed, gatewayEntry: sealed })
+        .gatewayEntry,
+    );
+    expect(back.inferenceCredentialKind).toBe('helper-script');
+    expect(back).not.toHaveProperty('inferenceGatewayApiKey');
+    expect(back).not.toHaveProperty('$schema');
+  });
+
+  test('refuses local routing for another account, which could not run this helper', () => {
+    const other = new ClaudeDesktopAdapter({
+      ...environment,
+      currentUser: { username: 'someone-else' },
+    } as IEnvironmentService);
+    expectHttpError(
+      () => other.render(profile({ model: 'kimi/k3.1-pro' }), {}),
+      ERROR_CODES.claudeDesktopGatewayOwnerRequired,
+      400,
+    );
+    expect(
+      JSON.parse(other.render(profile({ model: 'claude-sonnet-relay' }), {}).gatewayEntry),
+    ).toMatchObject({
+      inferenceCredentialKind: 'static',
+    });
+  });
+
+  test('leaves a helper entry out of backfill and scan, since its key lives in the gateway config', () => {
+    const adapter = new ClaudeDesktopAdapter(environment);
+    const script = join(environment.harnessHomes.claudeDesktop, 'hsw-gateway', 'gateway.mjs');
+    const current = {
+      desktopConfig: JSON.stringify({ deploymentMode: '3p' }),
+      libraryMeta: JSON.stringify({
+        appliedId: CLAUDE_DESKTOP_ENTRY_ID,
+        entries: [{ id: CLAUDE_DESKTOP_ENTRY_ID, name: 'cliproxy' }],
+      }),
+      gatewayEntry: JSON.stringify({
+        inferenceProvider: 'gateway',
+        inferenceCredentialKind: 'helper-script',
+        inferenceGatewayBaseUrl: 'http://127.0.0.1:18788',
+        inferenceCredentialHelperArgs: [script, '--helper'],
+        inferenceModels: [{ name: 'hsw-claude-route-abc', labelOverride: 'kimi/k3.1-pro' }],
+      }),
+    };
+    expect(adapter.backfill(profile({ name: 'cliproxy', apiKey: 'sk-stored' }), current)).toEqual(
+      {},
+    );
+    expect(adapter.detect(current)).toEqual([]);
+    // Recognized by its arguments as well, should the kind have been edited away.
+    const untyped = {
+      ...current,
+      gatewayEntry: JSON.stringify({
+        ...JSON.parse(current.gatewayEntry),
+        inferenceCredentialKind: 'static',
+      }),
+    };
+    expect(adapter.detect(untyped)).toEqual([]);
+
+    const legacyStaticGateway = {
+      ...current,
+      gatewayEntry: JSON.stringify({
+        inferenceProvider: 'gateway',
+        inferenceCredentialKind: 'static',
+        inferenceGatewayBaseUrl: 'http://127.0.0.1:8787/claude-desktop-gateway',
+        inferenceModels: [
+          { name: 'hsw-claude-route-9bc9e5b364291c807530bf5b', labelOverride: 'kimi/k3.1-pro' },
+        ],
+      }),
+    };
+    expect(
+      adapter.backfill(profile({ name: 'cliproxy', apiKey: 'sk-stored' }), legacyStaticGateway),
+    ).toEqual({});
+    expect(adapter.detect(legacyStaticGateway)).toEqual([]);
+  });
+
+  test('recovers a profile whose primary model was backfilled with a synthetic route ID', () => {
+    const adapter = new ClaudeDesktopAdapter(environment);
+    const rendered = adapter.render(
+      profile({
+        model: 'hsw-claude-route-9bc9e5b364291c807530bf5b',
+        extras: {
+          modelCatalog: JSON.stringify([
+            { model: 'or/z-ai/glm-5.3', facts: {} },
+            { model: 'kimi/k3.1-pro', facts: {} },
+          ]),
+        },
+      }),
+      {},
+    );
+    const entry = JSON.parse(rendered.gatewayEntry);
+    expect(
+      entry.inferenceModels.map((item: { labelOverride: string }) => item.labelOverride),
+    ).toEqual(['kimi/k3.1-pro', 'or/z-ai/glm-5.3']);
+  });
+});
+
 describe('provider ids', () => {
   test('names without ascii letters still get distinct ids', () => {
     const adapter = new KimiAdapter(environment);
@@ -1326,6 +1718,7 @@ describe('form field localization', () => {
   // contract every adapter serves to the UI, and the optional members live there.
   const adapters: HarnessAdapter[] = [
     new ClaudeAdapter(environment),
+    new ClaudeDesktopAdapter(environment),
     new CodexAdapter(environment),
     new KimiAdapter(environment),
     new PiAdapter(environment),

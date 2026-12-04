@@ -6,7 +6,8 @@ const nativeValueSchema = z.json();
 type NativeValue = z.infer<typeof nativeValueSchema>;
 // Match credential fields, not containers such as env or settings such as max_tokens.
 const CREDENTIAL_FIELD =
-  /(?:api[_-]?key|(?:^|[_-])(?:key|token|secret|password|passwd|credentials?|authorization|cookie)$|^tokens$|accessToken$|refreshToken$|idToken$|authToken$|clientSecret$|privateKey$)/i;
+  /(?:api[_-]?key|(?:^|[_-])(?:key|token|secret|password|passwd|credentials?|authorization|cookie)$|^tokens$|accessToken$|refreshToken$|idToken$|authToken$|bearerToken$|clientSecret$|privateKey$)/i;
+const SEALED_VALUE_PREFIX = '__sealed__:v1:';
 
 export function favoriteNativePreview(
   format: ConfigFormat,
@@ -16,6 +17,13 @@ export function favoriteNativePreview(
 ): string | null {
   if (content === undefined) {
     return null;
+  }
+  if (format === 'text') {
+    // A text file has no field names to judge by, so only the known values can be masked.
+    return credentials.reduce(
+      (text, credential) => (credential ? text.replaceAll(credential, '[redacted]') : text),
+      redactAll ? '[redacted]' : content,
+    );
   }
   const parsed =
     format === 'json'
@@ -31,7 +39,11 @@ export function favoriteNativePreview(
 
 function redact(value: NativeValue, credentials: readonly string[], secret = false): NativeValue {
   if (typeof value === 'string') {
-    if (secret || credentials.some((credential) => credential && value.includes(credential))) {
+    if (
+      secret ||
+      value.trimStart().startsWith(SEALED_VALUE_PREFIX) ||
+      credentials.some((credential) => credential && value.includes(credential))
+    ) {
       return '[redacted]';
     }
     // Public endpoints remain useful; URL-embedded authentication is still a credential.

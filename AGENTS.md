@@ -1,8 +1,11 @@
 # harness-switch — working notes for agents
 
-A local control plane that switches the API configuration of five coding harnesses
-(claude, codex, kimi, pi, dsh) by writing their **native config files**. Not a proxy —
-no model traffic passes through it.
+A local control plane that switches the API configuration of six tools
+(claude, claude-desktop, codex, kimi, pi, dsh) by writing their **native config files**.
+Not a proxy — no model traffic passes through it. Claude Desktop is the one exception in
+shape only: for model IDs Desktop cannot address, the adapter writes a self-contained
+gateway script into `Claude-3p/hsw-gateway/` that Desktop starts through its credential
+helper, and that script runs beside Desktop, apart from this server.
 
 ## Layout
 
@@ -34,6 +37,9 @@ The shell here is fish. Wrap every command in `bash -c '...'`.
   `InstantiationService`.
 - `services/` — all domain logic, one concern per file. `adapters/` is the only subtree:
   one file per harness over a shared `base.ts`, which owns validation and field tables.
+  `claude-desktop-gateway-script.ts` embeds that gateway as a string because the script has
+  to run standalone, under whatever runtime launched the server: Node built-ins only, no
+  imports, and bump `SCRIPT_VERSION` on any change so a running gateway is replaced.
 - `http/` — thin route handlers plus the middleware they share (`assets`, `localize`,
   `error-handler`, `params`, `validate`).
 - `common/` — `errors.ts` (`HttpError`), `localize.ts`, `paths.ts`, `guards.ts`.

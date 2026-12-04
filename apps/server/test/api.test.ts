@@ -10,6 +10,7 @@ import type {
 } from '@seaveyon/harness-switch-shared';
 import { ERROR_CODES } from '@seaveyon/harness-switch-shared';
 import { instanceFingerprint } from '../src/common/instance';
+import { CLAUDE_DESKTOP_ENTRY_ID } from '../src/services/adapters/claude-desktop';
 import {
   asSession,
   createSandbox,
@@ -626,6 +627,71 @@ describe('rest api', () => {
     ) as { defaultProvider: string; defaultModel: string };
     expect(settings.defaultProvider).toBe('main');
     expect(settings.defaultModel).toBe('gpt-5.6-sol');
+  });
+
+  test('switches Claude Desktop independently and can return to official login', async () => {
+    const home = sandbox.home('Claude-3p');
+    sandbox.setEnv('CLAUDE_DESKTOP_3P_HOME', home);
+    const library = sandbox.home('Claude-3p', 'configLibrary');
+    const previousId = '628cc8b8-2d0c-4e4d-ad80-2a3b413d6a99';
+    const previousEntry = sandbox.home('Claude-3p', 'configLibrary', previousId + '.json');
+    const previousContent = JSON.stringify({ inferenceProvider: 'bedrock' });
+    const metaPath = sandbox.home('Claude-3p', 'configLibrary', '_meta.json');
+    const modePath = sandbox.home('Claude-3p', 'claude_desktop_config.json');
+    const cliPath = sandbox.home('.claude', 'settings.json');
+    const cliSettings = JSON.stringify({ env: { ANTHROPIC_MODEL: 'cli-model' } });
+
+    await mkdir(library, { recursive: true });
+    await mkdir(sandbox.home('.claude'));
+    await writeFile(cliPath, cliSettings);
+    await writeFile(previousEntry, previousContent);
+    await writeFile(
+      metaPath,
+      JSON.stringify({
+        appliedId: previousId,
+        entries: [{ id: previousId, name: 'Existing' }],
+      }),
+    );
+    await writeFile(modePath, JSON.stringify({ deploymentMode: '1p' }));
+
+    const context = await createTestApp();
+    const harness = 'claude-desktop';
+    for (const [name, model] of [
+      ['daily', 'claude-sonnet-relay'],
+      ['other', 'claude-opus-relay'],
+    ]) {
+      expect(
+        (
+          await createProfile(context, harness, {
+            name,
+            model,
+            baseUrl: 'https://gateway.example.com',
+            apiKey: 'test-key',
+          })
+        ).status,
+      ).toBe(201);
+      expect((await activate(context, harness, name)).status).toBe(200);
+      const entry = sandbox.home('Claude-3p', 'configLibrary', CLAUDE_DESKTOP_ENTRY_ID + '.json');
+      expect(JSON.parse(await readFile(entry, 'utf8')).inferenceModels[0].name).toBe(model);
+      expect((await summary(context, harness)).active?.model).toBe(model);
+    }
+
+    expect(JSON.parse(await readFile(metaPath, 'utf8'))).toMatchObject({
+      appliedId: CLAUDE_DESKTOP_ENTRY_ID,
+      entries: [
+        { id: previousId, name: 'Existing' },
+        { id: CLAUDE_DESKTOP_ENTRY_ID, name: 'other' },
+      ],
+    });
+    expect(JSON.parse(await readFile(modePath, 'utf8')).deploymentMode).toBe('3p');
+    expect(await readFile(previousEntry, 'utf8')).toBe(previousContent);
+    expect(await readFile(cliPath, 'utf8')).toBe(cliSettings);
+
+    expect((await context.post('/api/harnesses/claude-desktop/official/activate')).status).toBe(
+      200,
+    );
+    expect(JSON.parse(await readFile(modePath, 'utf8')).deploymentMode).toBe('1p');
+    expect((await summary(context, harness)).active?.official).toBe(true);
   });
 
   test('creates, activates and switches a claude profile', async () => {

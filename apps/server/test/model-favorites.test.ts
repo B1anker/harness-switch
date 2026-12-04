@@ -59,6 +59,57 @@ async function setup() {
   return { app, favorite, provider, plan };
 }
 
+test('activates non-Claude template models on Desktop through the local gateway', async () => {
+  const { app, favorite } = await setup();
+  const connection = {
+    ...favorite.connections[0]!,
+    requestModelId: 'kimi/K3-256k',
+  };
+  const updated = await app.patch('/api/model-favorites/' + favorite.id, {
+    expectedRevision: favorite.revision,
+    connections: [connection],
+  });
+  expect(updated.status).toBe(200);
+  const { data: saved } = (await updated.json()) as { data: ModelFavorite };
+  expect(saved.connections[0]).toMatchObject(connection);
+  const { data: plan } = await app.postJson<{ data: FavoritePlan }>('/api/model-favorite-plans', {
+    favoriteId: saved.id,
+    expectedRevision: saved.revision,
+    items: ['claude', 'claude-desktop'].map((harness) => ({
+      harness,
+      connectionId: connection.id,
+      mode: 'activate',
+    })),
+  });
+  expect(plan.items.map((item) => item.projection.projection.model)).toEqual([
+    'kimi/K3-256k',
+    'kimi/K3-256k',
+  ]);
+  const result = await app.postJson<{ data: { items: Array<{ status: string }> } }>(
+    '/api/model-favorite-plans/' + plan.id + '/apply',
+    { requestId: randomUUID() },
+  );
+  expect(result.data.items.map((item) => item.status)).toEqual(['applied', 'applied']);
+  const active = app.services.get(IActivationService).getActive('claude-desktop');
+  expect(active?.model).toBe('kimi/K3-256k');
+  // Desktop gets the helper entry plus the gateway files; the preview redacts what they hold.
+  const files = plan.items[1]!.nativeFiles;
+  const byKey = Object.fromEntries(files.map((file) => [file.key, file]));
+  expect(Object.keys(byKey).toSorted()).toEqual([
+    'desktopConfig',
+    'gatewayConfig',
+    'gatewayEntry',
+    'gatewayScript',
+    'libraryMeta',
+  ]);
+  expect(byKey.gatewayEntry?.after).toContain('"inferenceCredentialKind": "helper-script"');
+  expect(byKey.gatewayEntry?.after).toContain('kimi/K3-256k');
+  expect(byKey.gatewayConfig?.after).toContain('"upstreamApiKey": "[redacted]"');
+  expect(byKey.gatewayConfig?.after).toContain('"token": "[redacted]"');
+  expect(byKey.gatewayScript?.after).toContain('--helper');
+  expect(JSON.stringify(files)).not.toContain('test-secret-never-return');
+}, 15_000);
+
 test('PATCH preserves omitted notes, facts and connections', async () => {
   const { app, favorite } = await setup();
   await app.patch(`/api/model-favorites/${favorite.id}`, {
@@ -255,7 +306,6 @@ test('removing unreferenced Responses and Chat copies accumulates their protocol
     'openai-responses',
   ]);
 });
-
 async function applyCodexLoginCache() {
   const { app, provider } = await setup();
   const profiles = app.services.get(IProfileService);

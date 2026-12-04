@@ -42,8 +42,13 @@ export function favoriteSelection(
   );
   const existing = current ?? (linked.length === 1 ? linked[0] : sameName);
   const remembered = existing?.modelFavorite?.connectionId;
+  const toolDefault = favorite.toolBindings?.[harness.id]?.defaultModelId;
+  const inherited = favorite.defaultConnectionId;
   const preferred =
-    favorite.toolBindings?.[harness.id]?.defaultModelId ?? favorite.defaultConnectionId;
+    toolDefault ??
+    (harness.id !== 'claude-desktop' || connections.some((entry) => entry.id === inherited)
+      ? inherited
+      : undefined);
   return {
     harness: harness.id,
     connectionId: preferred

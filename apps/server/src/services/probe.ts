@@ -9,6 +9,7 @@ import { createDecorator, inject } from '../di';
 import { IHttpClient } from './http-client';
 
 export type ProbeInput = {
+  strictProtocol?: boolean;
   baseUrl: string;
   apiKey: string;
   /**
@@ -197,7 +198,8 @@ export class ProbeService implements IProbeService {
    * 500 for it must report that 500, not fall through and blame the next protocol.
    */
   private async complete(base: URL, input: ProbeInput, model: string): Promise<ProbeCompletion> {
-    const protocols = ordered(input.protocol);
+    const protocols =
+      input.strictProtocol && input.protocol ? [input.protocol] : ordered(input.protocol);
     let last: ProbeCompletion | undefined;
     for (let index = 0; index < protocols.length; index++) {
       const protocol = protocols[index]!;

@@ -108,7 +108,12 @@ export function HarnessCard({
             <span className="flex size-8 shrink-0 items-center justify-center rounded-lg bg-primary/[0.08] text-primary">
               <ShieldCheck className="size-4" />
             </span>
-            <p className="pt-1 leading-relaxed">{t('harness.overwriteWarning')}</p>
+            <div className="space-y-1 pt-1 leading-relaxed">
+              <p>{t('harness.overwriteWarning')}</p>
+              {harness.id === 'claude-desktop' && harness.envNoteCode ? (
+                <p>{t(harness.envNoteCode)}</p>
+              ) : null}
+            </div>
           </div>
         </CardContent>
       </Card>
