@@ -87,7 +87,15 @@ export function ProfileRow({
   const currentConnectionId = profile.modelFavorite?.connectionId ?? '';
   const [switchingModel, setSwitchingModel] = useState(false);
   const [optimisticId, setOptimisticId] = useState('');
-  const effectiveId = switchingModel && optimisticId ? optimisticId : currentConnectionId;
+  const [chosenInactiveId, setChosenInactiveId] = useState('');
+  useEffect(() => {
+    setChosenInactiveId('');
+  }, [currentConnectionId, active]);
+  const effectiveId = active
+    ? switchingModel && optimisticId
+      ? optimisticId
+      : currentConnectionId
+    : chosenInactiveId || currentConnectionId;
   const showModelSelect =
     modelOptions.length > 1 ||
     (modelOptions.length === 1 && modelOptions[0]!.id !== currentConnectionId);
@@ -175,7 +183,11 @@ export function ProfileRow({
             value={selectedOption.id}
             disabled={switchingModel}
             onValueChange={(nextId) => {
-              if (active && nextId === currentConnectionId) {
+              if (!active) {
+                setChosenInactiveId(nextId);
+                return;
+              }
+              if (nextId === currentConnectionId) {
                 return;
               }
               void switchTemplateModel(nextId);
@@ -203,20 +215,14 @@ export function ProfileRow({
             variant="outline"
             disabled={switchingModel}
             onClick={() => {
-              const targetConnectionId = selectedOption?.id || currentConnectionId;
-              if (
-                favorite &&
-                targetConnectionId &&
-                !reference?.diverged &&
-                profile.overriddenTargets.length === 0
-              ) {
-                void switchTemplateModel(targetConnectionId);
+              if (favorite && selectedOption && selectedOption.id !== currentConnectionId) {
+                onSwitchTemplateModel?.(favorite, profile, selectedOption.id);
               } else {
                 setActivating(profile);
               }
             }}
           >
-            {switchingModel ? <Loader2 className="animate-spin" /> : <Play />}
+            <Play />
             {t(switching ? 'workspace.useConfiguration' : words.apply)}
           </Button>
         ) : null}

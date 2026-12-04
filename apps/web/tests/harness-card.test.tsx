@@ -572,7 +572,7 @@ test('template-linked rows omit redundant linked text, inspect updates inline, a
   expect(await screen.findByText('extras.effortLevel')).toBeVisible();
   fireEvent.click(screen.getByRole('button', { name: '关闭对话框' }));
 
-  // Picking another model from the inline dropdown switches immediately without extra button clicks.
+  // Picking another model from the inline dropdown on an active template switches immediately.
   expect(screen.queryByRole('button', { name: '生效中' })).toBeNull();
   expect(screen.queryByRole('button', { name: '使用此配置' })).toBeNull();
   fireEvent.click(screen.getByRole('combobox', { name: '启动默认模型' }));
@@ -581,4 +581,49 @@ test('template-linked rows omit redundant linked text, inspect updates inline, a
     expect(switchCalls).toEqual([[favorite, 'claude-desktop', 'cpa', secondConnection.id]]),
   );
   expect(screen.queryByRole('dialog')).toBeNull();
+});
+
+test('switching between an active configuration and another template opens the confirmation dialog', () => {
+  const favorite = favoriteFixture('cpa', 'agent-router/deepseek-v4.1-flash');
+  favorite.connections[0]!.protocol = 'anthropic-messages';
+  favorite.connections[0]!.protocols = ['anthropic-messages'];
+  setStoreState({ favorites: [favorite] });
+  stubStoreActions(['loadFavorites']);
+
+  const linkedProfile = profileFixture({
+    harness: 'claude-desktop',
+    name: 'cpa',
+    model: 'agent-router/deepseek-v4.1-flash',
+    modelFavorite: {
+      favoriteId: favorite.id,
+      connectionId: favorite.connections[0]!.id,
+      appliedRevision: 1,
+      projectionVersion: 1,
+      baseline: {
+        harness: 'claude-desktop',
+        model: 'agent-router/deepseek-v4.1-flash',
+        providerId: '',
+        providerEndpoint: '',
+        extras: {},
+      },
+    },
+  });
+
+  renderWithI18n(
+    <HarnessCard
+      harness={harnessFixture({
+        id: 'claude-desktop',
+        label: 'Claude Desktop',
+        active: { official: true, name: 'official', baseUrl: '', model: '' },
+        profiles: [linkedProfile],
+      })}
+      onAdd={() => {}}
+      onEdit={() => {}}
+      onOpenTemplate={() => {}}
+      switching
+    />,
+  );
+
+  fireEvent.click(screen.getByRole('button', { name: '使用此配置' }));
+  expect(screen.getByRole('heading', { name: '激活配置？' })).toBeInTheDocument();
 });

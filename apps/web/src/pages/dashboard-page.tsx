@@ -179,42 +179,44 @@ export function DashboardPage() {
           <RecoveryTimeline key={currentUser} />
         ) : (
           <div className="grid xl:grid-cols-[17rem_minmax(0,1fr)]">
-            <div className="xl:row-span-2">
-              <HarnessTabs
-                harnesses={harnesses}
-                value={selectedHarness?.id}
-                onChange={selectHarness}
-              />
+            <HarnessTabs
+              harnesses={harnesses}
+              value={selectedHarness?.id}
+              onChange={selectHarness}
+            />
+            <div className="min-w-0">
+              {selectedHarness ? (
+                <Breadcrumb backLabel={t('workspace.back')} onBack={() => setView('workspace')}>
+                  {selectedHarness.label}
+                </Breadcrumb>
+              ) : null}
+              {selectedHarness ? (
+                <TabPanel
+                  as="main"
+                  idPrefix="harness"
+                  value={selectedHarness.id}
+                  className="min-w-0 space-y-6 p-4 sm:p-6 xl:p-8"
+                >
+                  <HealthBanner harness={selectedHarness} />
+                  <ConfigurationSwitcher
+                    harness={selectedHarness}
+                    onNewProfile={() =>
+                      setEditing({ harnessId: selectedHarness.id, profile: null })
+                    }
+                    onEditProfile={(profile) =>
+                      setEditing({ harnessId: selectedHarness.id, profile })
+                    }
+                    onCopyProfile={(copySource) =>
+                      setEditing({ harnessId: selectedHarness.id, profile: null, copySource })
+                    }
+                    onOpenTemplate={(id) => openTemplates({ id, create: false, edit: true })}
+                    onManageTemplates={() => openTemplates({ id: '', create: false })}
+                    onCreateTemplate={() => openTemplates({ id: '', create: true })}
+                  />
+                  <ToolDetails harness={selectedHarness} />
+                </TabPanel>
+              ) : null}
             </div>
-            {selectedHarness ? (
-              <Breadcrumb backLabel={t('workspace.back')} onBack={() => setView('workspace')}>
-                {selectedHarness.label}
-              </Breadcrumb>
-            ) : null}
-            {selectedHarness ? (
-              <TabPanel
-                as="main"
-                idPrefix="harness"
-                value={selectedHarness.id}
-                className="min-w-0 space-y-6 p-4 sm:p-6 xl:p-8"
-              >
-                <HealthBanner harness={selectedHarness} />
-                <ConfigurationSwitcher
-                  harness={selectedHarness}
-                  onNewProfile={() => setEditing({ harnessId: selectedHarness.id, profile: null })}
-                  onEditProfile={(profile) =>
-                    setEditing({ harnessId: selectedHarness.id, profile })
-                  }
-                  onCopyProfile={(copySource) =>
-                    setEditing({ harnessId: selectedHarness.id, profile: null, copySource })
-                  }
-                  onOpenTemplate={(id) => openTemplates({ id, create: false, edit: true })}
-                  onManageTemplates={() => openTemplates({ id: '', create: false })}
-                  onCreateTemplate={() => openTemplates({ id: '', create: true })}
-                />
-                <ToolDetails harness={selectedHarness} />
-              </TabPanel>
-            ) : null}
           </div>
         )}
       </TabPanel>

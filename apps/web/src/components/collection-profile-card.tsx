@@ -1,6 +1,10 @@
-import type { HarnessSummary, ToolModelOption } from '@seaveyon/harness-switch-shared';
+import type {
+  HarnessSummary,
+  ProfilePublic,
+  ToolModelOption,
+} from '@seaveyon/harness-switch-shared';
 import { Loader2, Play } from 'lucide-react';
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import {
@@ -31,12 +35,14 @@ export function CollectionProfileCard({
   group,
   harness,
   switching,
+  onActivate,
   onOpenTemplate,
   onInspectUpdate,
 }: {
   group: ProfileGroup;
   harness: HarnessSummary;
   switching?: boolean;
+  onActivate(profile: ProfilePublic): void;
   onOpenTemplate?(id: string): void;
   onInspectUpdate?(favorite: FavoriteListItem): void;
 }) {
@@ -48,6 +54,7 @@ export function CollectionProfileCard({
   const favorite = favorites?.find((entry) => entry.id === group.favoriteId);
   const [switchingModel, setSwitchingModel] = useState(false);
   const [optimisticItemId, setOptimisticItemId] = useState('');
+  const [chosenInactiveId, setChosenInactiveId] = useState('');
   const base = group.selected;
   const options = base.toolModelOptions ?? [];
   const activeName = harness.active?.official ? undefined : harness.active?.name;
@@ -55,14 +62,30 @@ export function CollectionProfileCard({
   const active = group.profiles.some((profile) =>
     profile.toolModelId ? profile.toolModelId === activeId : profile.name === activeName,
   );
-  const currentItemId = active ? harness.active?.toolModelItemId : base.toolModelItemId;
-  const effectiveItemId = switchingModel && optimisticItemId ? optimisticItemId : currentItemId;
+  useEffect(() => {
+    setChosenInactiveId('');
+  }, [active, base.toolModelItemId]);
+  const currentItemId = active
+    ? harness.active?.toolModelItemId
+    : chosenInactiveId || base.toolModelItemId;
+  const effectiveItemId =
+    active && switchingModel && optimisticItemId ? optimisticItemId : currentItemId;
   const selectedOption =
     options.find((option) => option.id === effectiveItemId) ??
     options.find((option) => option.id === base.toolModelItemId) ??
     options[0];
-  const shownBaseUrl = selectedOption?.baseUrl ?? base.baseUrl;
-  const shownModel = selectedOption?.model ?? base.model;
+  const selected: ProfilePublic = selectedOption
+    ? {
+        ...base,
+        toolModelItemId: selectedOption.id,
+        model: selectedOption.model,
+        baseUrl: selectedOption.baseUrl,
+        providerId: selectedOption.providerId,
+        providerEndpoint: selectedOption.providerEndpoint,
+      }
+    : base;
+  const shownBaseUrl = selected.baseUrl;
+  const shownModel = selected.model;
 
   async function switchCollectionModel(itemId?: string) {
     if (switchingModel) {
@@ -144,7 +167,11 @@ export function CollectionProfileCard({
           value={selectedOption?.id ?? base.name}
           disabled={switchingModel}
           onValueChange={(nextId) => {
-            if (active && nextId === harness.active?.toolModelItemId) {
+            if (!active) {
+              setChosenInactiveId(nextId);
+              return;
+            }
+            if (nextId === harness.active?.toolModelItemId) {
               return;
             }
             void switchCollectionModel(nextId);
@@ -170,9 +197,9 @@ export function CollectionProfileCard({
             size="sm"
             variant="outline"
             disabled={switchingModel}
-            onClick={() => void switchCollectionModel(selectedOption?.id)}
+            onClick={() => onActivate(selected)}
           >
-            {switchingModel ? <Loader2 className="animate-spin" /> : <Play />}
+            <Play />
             {t(switching ? 'workspace.useConfiguration' : words.apply)}
           </Button>
         ) : null}

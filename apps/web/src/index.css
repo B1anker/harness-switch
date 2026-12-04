@@ -95,6 +95,11 @@
     min-width: 320px;
   }
 
+  button:not(:disabled),
+  [role="button"]:not([aria-disabled="true"]) {
+    cursor: pointer;
+  }
+
   * {
     scrollbar-color: var(--muted-foreground) var(--muted);
     scrollbar-width: thin;

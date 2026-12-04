@@ -61,7 +61,7 @@ export function Workspace({
         <button
           type="button"
           onClick={onHistory}
-          className="workspace-history-link group flex w-full flex-wrap items-center justify-between gap-4 rounded-2xl border bg-card/60 p-5 text-left focus-visible:outline-2 focus-visible:outline-ring"
+          className="workspace-history-link group flex w-full cursor-pointer flex-wrap items-center justify-between gap-4 rounded-2xl border bg-card/60 p-5 text-left focus-visible:outline-2 focus-visible:outline-ring"
         >
           <span className="flex items-center gap-4">
             <History className="size-6 shrink-0 text-primary" />

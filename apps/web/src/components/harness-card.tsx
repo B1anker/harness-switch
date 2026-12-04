@@ -206,6 +206,7 @@ export function HarnessCard({
                     group={group}
                     harness={harness}
                     switching={switching}
+                    onActivate={setActivating}
                     onOpenTemplate={onOpenTemplate}
                     onInspectUpdate={(favorite) =>
                       setTemplateDialog({ favorite, inspectUpdate: true })

@@ -102,10 +102,9 @@ test('saving a second template selects it immediately and clears an old search',
   fireEvent.click(screen.getByRole('button', { name: '复制模板' }));
   fireEvent.click(screen.getByRole('button', { name: '保存模板' }));
   await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
-  expect(screen.getByRole('button', { name: /new-template/ })).toHaveAttribute(
-    'aria-pressed',
-    'true',
-  );
+  const selectedButton = screen.getByRole('button', { name: /new-template/ });
+  expect(selectedButton).toHaveAttribute('aria-pressed', 'true');
+  expect(selectedButton.className).toContain('cursor-pointer');
   expect(screen.getByLabelText('搜索名称、模型或渠道')).toHaveValue('');
   expect(screen.getByRole('button', { name: '下一步：添加模型连接' })).toBeInTheDocument();
 });
