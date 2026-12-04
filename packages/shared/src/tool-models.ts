@@ -1,6 +1,10 @@
 import { z } from 'zod';
 import { ERROR_CODES } from './errors';
-import { favoriteConnectionFieldsSchema, favoriteConnectionSchema } from './model-favorites';
+import {
+  type FavoriteInput,
+  favoriteConnectionFieldsSchema,
+  favoriteToolModelConnections,
+} from './model-favorites';
 
 export const toolModelsHarnessSchema = z.enum(['kimi', 'dsh']);
 export type ToolModelsHarness = z.infer<typeof toolModelsHarnessSchema>;
@@ -12,8 +16,6 @@ export const toolModelItemSchema = z.object({
       kind: z.literal('favorite'),
       favoriteId: z.uuid(),
       connectionId: z.uuid(),
-      /** Local copy that keeps this model usable after the template removes the channel. */
-      snapshot: favoriteConnectionSchema.optional(),
     }),
   ]),
   factOverrides: favoriteConnectionFieldsSchema.shape.factOverrides,
@@ -37,6 +39,79 @@ export const toolModelDraftSchema = z
     }
   });
 export type ToolModelDraft = z.infer<typeof toolModelDraftSchema>;
+
+/** Keep a Harness binding aligned with the template's current tool-adaptation selection. */
+export function synchronizeToolModelDraft(
+  draft: ToolModelDraft,
+  favoriteId: string,
+  resolved: FavoriteInput,
+  harness: ToolModelsHarness,
+  remaps: ReadonlyArray<{ itemId: string; connectionId: string }>,
+  createId: (connectionId: string) => string = (connectionId) => connectionId,
+): ToolModelDraft {
+  const existing = draft.items.filter(
+    (item) => item.source.kind === 'favorite' && item.source.favoriteId === favoriteId,
+  );
+  if (!existing.length) {
+    return draft;
+  }
+  const scoped = new Map(remaps.map((entry) => [entry.itemId, entry.connectionId]));
+  const used = new Set<string>();
+  const synchronized = new Map<string, ToolModelItem>();
+  const candidates = favoriteToolModelConnections(resolved, harness);
+  const items = candidates.map((connection): ToolModelItem => {
+    const current = existing.find((item) => {
+      if (used.has(item.id) || item.source.kind !== 'favorite') {
+        return false;
+      }
+      return item.source.connectionId === connection.id || scoped.get(item.id) === connection.id;
+    });
+    if (current) {
+      used.add(current.id);
+      const item = {
+        ...current,
+        source: { kind: 'favorite' as const, favoriteId, connectionId: connection.id },
+      };
+      synchronized.set(current.id, item);
+      return item;
+    }
+    return {
+      id: createId(connection.id),
+      source: { kind: 'favorite', favoriteId, connectionId: connection.id },
+      factOverrides: {},
+      preferenceOverrides: {},
+    };
+  });
+  // Retain every unchanged slot so unrelated template edits do not reorder or rewrite drafts.
+  const nextItems = [
+    ...draft.items.flatMap((item) => {
+      if (item.source.kind !== 'favorite' || item.source.favoriteId !== favoriteId) {
+        return [item];
+      }
+      const current = synchronized.get(item.id);
+      return current ? [current] : [];
+    }),
+    ...items.filter((item) => !synchronized.has(item.id)),
+  ];
+  const currentDefault = nextItems.some((item) => item.id === draft.defaultItemId)
+    ? draft.defaultItemId
+    : undefined;
+  const binding = resolved.toolBindings?.[harness];
+  const preferred = [binding?.defaultModelId, resolved.defaultConnectionId, candidates[0]?.id];
+  const defaultItemId =
+    currentDefault ??
+    preferred
+      .map((connectionId) =>
+        items.find(
+          (item) => item.source.kind === 'favorite' && item.source.connectionId === connectionId,
+        ),
+      )
+      .find(Boolean)?.id ??
+    null;
+  const next = { items: nextItems, defaultItemId };
+  return JSON.stringify(next) === JSON.stringify(draft) ? draft : next;
+}
+
 export const toolModelsRequestSchema = z.object({
   expectedRevision: z.number().int().nonnegative(),
   draft: toolModelDraftSchema,

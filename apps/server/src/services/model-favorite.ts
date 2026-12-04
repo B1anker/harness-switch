@@ -180,7 +180,7 @@ export class ModelFavoriteService implements IModelFavoriteService {
             ],
           },
           () => {
-            // Capture removed channels before the template store replaces them.
+            // Synchronize bindings before the template store replaces its connections.
             this.toolModels.remapFavoriteConnectionsScoped(
               current.id,
               prepared.resolved,

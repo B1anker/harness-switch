@@ -745,11 +745,8 @@ test('collapsing protocol copies remaps tool-models drafts and bumps their revis
     kind: 'favorite',
     favoriteId: collapsed.id,
     connectionId: anthropic.id,
-    snapshot: {
-      id: anthropic.id,
-      protocols: ['anthropic-messages', 'openai-responses'],
-    },
   });
+  expect(state.draft.items[0]!.source).not.toHaveProperty('snapshot');
   const preview = await app.postJson<{ data: unknown }>(`/api/tool-models/kimi/preview`, {
     expectedRevision: state.revision,
     draft: state.draft,

@@ -595,8 +595,8 @@ export class ModelFavoriteApplyService implements IModelFavoriteApplyService {
     draft: FavoriteInput,
     remaps: OverwriteRemap[],
   ) {
-    // Tool-model options are local to each Harness. Only ordinary linked profiles
-    // participate in the overwrite dialog; equivalent protocol copies still merge automatically.
+    // Tool-model options follow the template selection without per-model decisions.
+    // Only ordinary linked profiles participate in the overwrite dialog.
     const draftItems = this.toolModels.favoriteDraftItems(favorite.id);
     const refs: OverwriteReference[] = this.linkedReferences(favorite.id);
     const resolution = resolveOverwriteRemaps({ current: favorite, draft, refs, remaps });
