@@ -60,11 +60,25 @@ type Model = {
   link?: ModelFavoriteLink;
   summary: ToolModelsPreview['items'][number];
 };
-export type CollectionProfile = DecryptedProfile & {
+export type CollectionModelProfile = DecryptedProfile & {
+  /** Model item identity, used only when registering native model choices. */
   toolModelId: string;
   modelFavorite: ModelFavoriteLink;
   providerId: string;
   providerEndpoint: string;
+};
+export type CollectionProfile = Omit<CollectionModelProfile, 'toolModelId'> & {
+  /** Stable Harness × template binding identity. */
+  toolModelId: string;
+  toolModelItemId: string;
+  toolModelOptions: Array<{
+    id: string;
+    name: string;
+    model: string;
+    baseUrl: string;
+    providerId: string;
+    providerEndpoint: string;
+  }>;
 };
 type Plan = {
   user: string;
@@ -90,11 +104,13 @@ export interface IToolModelsService {
     session: string,
   ): ToolModelsPreview;
   apply(harness: ToolModelsHarness, planId: string, session: string): ToolModelsState;
-  /** Virtual collection profiles, resolved on demand instead of persisted in profiles.json. */
+  /** Native model choices, kept separate from the single user-facing binding profile. */
+  collectionModelProfiles(harness: HarnessId): CollectionModelProfile[];
+  /** One virtual profile per Harness × template binding. */
   collectionProfiles(harness: HarnessId): CollectionProfile[];
   collectionProfile(
     harness: HarnessId,
-    reference: { name?: string; itemId?: string },
+    reference: { name?: string; itemId?: string; modelItemId?: string },
   ): CollectionProfile | undefined;
   /** Legacy active.json migration through the last applied item/profile mapping. */
   collectionItemId(harness: HarnessId, profile: string): string | undefined;
@@ -102,6 +118,7 @@ export interface IToolModelsService {
   favoriteDraftItems(favoriteId: string): Array<{
     harness: ToolModelsHarness;
     itemId: string;
+    favoriteId: string;
     connectionId: string;
     profile: string | undefined;
   }>;
@@ -212,6 +229,7 @@ export class ToolModelsService implements IToolModelsService {
     const active = this.activation.get(harness);
     const activeRemoved = removed.some(
       (entry) =>
+        entry.id === active?.tool_model_item_id ||
         entry.id === active?.tool_model_id ||
         (!active?.tool_model_id && entry.profile === active?.name),
     );
@@ -314,7 +332,54 @@ export class ToolModelsService implements IToolModelsService {
     return preview;
   }
 
+  collectionModelProfiles(harness: HarnessId): CollectionModelProfile[] {
+    return this.collectionModels(harness).map((model) => this.asCollectionModel(model));
+  }
+
   collectionProfiles(harness: HarnessId): CollectionProfile[] {
+    return this.collectionBindings(harness, this.collectionModels(harness));
+  }
+
+  collectionProfile(
+    harness: HarnessId,
+    reference: { name?: string; itemId?: string; modelItemId?: string },
+  ): CollectionProfile | undefined {
+    const models = this.collectionModels(harness);
+    const legacy = reference.name
+      ? models.find((model) => model.profile.name === reference.name)
+      : undefined;
+    const itemId =
+      reference.modelItemId ??
+      (reference.itemId && models.some((model) => model.item.id === reference.itemId)
+        ? reference.itemId
+        : legacy?.item.id);
+    return this.collectionBindings(harness, models, itemId).find(
+      (profile) =>
+        (reference.itemId !== undefined &&
+          (profile.toolModelId === reference.itemId ||
+            profile.toolModelOptions.some((option) => option.id === reference.itemId))) ||
+        (reference.name !== undefined &&
+          (profile.name === reference.name || profile.toolModelId === legacy?.link?.favoriteId)),
+    );
+  }
+
+  collectionItemId(harness: HarnessId, profile: string): string | undefined {
+    const parsed = toolModelsHarnessSchema.safeParse(harness);
+    if (!parsed.success) {
+      return undefined;
+    }
+    const state = this.read().collections[parsed.data];
+    if (!state) {
+      return undefined;
+    }
+    const legacy = state.applied.find((entry) => {
+      const item = state.draft.items.find((candidate) => candidate.id === entry.id);
+      return entry.profile === profile && item?.source.kind === 'favorite';
+    })?.id;
+    return legacy ?? this.collectionProfile(harness, { name: profile })?.toolModelItemId;
+  }
+
+  private collectionModels(harness: HarnessId): Model[] {
     const parsed = toolModelsHarnessSchema.safeParse(harness);
     if (!parsed.success) {
       return [];
@@ -333,47 +398,83 @@ export class ToolModelsService implements IToolModelsService {
         items: state.draft.items.filter((item) => item.source.kind === 'favorite'),
       },
     };
-    return this.resolve(collectionHarness, request, state).flatMap((model) =>
-      model.item.source.kind === 'favorite' && model.link && model.input
-        ? [
-            {
-              ...model.profile,
-              overrides: {},
-              toolModelId: model.item.id,
-              modelFavorite: model.link,
-              providerId: model.input.providerId!,
-              providerEndpoint: model.input.providerEndpoint!,
-            },
-          ]
-        : [],
+    return this.resolve(collectionHarness, request, state).filter(
+      (model) => model.item.source.kind === 'favorite' && model.link && model.input,
     );
   }
 
-  collectionProfile(
+  private asCollectionModel(model: Model): CollectionModelProfile {
+    return {
+      ...model.profile,
+      overrides: {},
+      toolModelId: model.item.id,
+      modelFavorite: model.link!,
+      providerId: model.input!.providerId!,
+      providerEndpoint: model.input!.providerEndpoint!,
+    };
+  }
+
+  private collectionBindings(
     harness: HarnessId,
-    reference: { name?: string; itemId?: string },
-  ): CollectionProfile | undefined {
-    return this.collectionProfiles(harness).find(
-      (profile) =>
-        (reference.itemId !== undefined && profile.toolModelId === reference.itemId) ||
-        (reference.name !== undefined && profile.name === reference.name),
-    );
-  }
-
-  collectionItemId(harness: HarnessId, profile: string): string | undefined {
+    models: Model[],
+    modelItemId?: string,
+  ): CollectionProfile[] {
+    const groups = new Map<string, Model[]>();
+    for (const model of models) {
+      const favoriteId = model.link!.favoriteId;
+      const group = groups.get(favoriteId) ?? [];
+      group.push(model);
+      groups.set(favoriteId, group);
+    }
     const parsed = toolModelsHarnessSchema.safeParse(harness);
-    if (!parsed.success) {
-      return undefined;
-    }
-    const state = this.read().collections[parsed.data];
-    if (!state) {
-      return undefined;
-    }
-    const legacy = state.applied.find((entry) => {
-      const item = state.draft.items.find((candidate) => candidate.id === entry.id);
-      return entry.profile === profile && item?.source.kind === 'favorite';
-    })?.id;
-    return legacy ?? this.collectionProfile(harness, { name: profile })?.toolModelId;
+    const defaultItemId = parsed.success
+      ? this.read().collections[parsed.data]?.draft.defaultItemId
+      : undefined;
+    const active = this.activation.get(harness);
+    const activeItemId = active?.tool_model_item_id ?? active?.tool_model_id;
+    const names = new Set<string>();
+    return [...groups].flatMap(([favoriteId, entries]): CollectionProfile[] => {
+      const selected = modelItemId
+        ? entries.find((model) => model.item.id === modelItemId)
+        : (entries.find((model) => model.item.id === activeItemId) ??
+          entries.find((model) => model.item.id === defaultItemId) ??
+          entries[0]);
+      if (!selected) {
+        return [];
+      }
+      const favorite = this.favorites.get(favoriteId);
+      const baseName = favorite.name.replace(/[\\/]/g, '-').slice(0, 120);
+      let name = baseName;
+      let suffix = 2;
+      while (true) {
+        const prior = this.profiles.get(harness, name);
+        const ownedLegacy =
+          prior?.modelFavorite?.collectionOverrides !== undefined &&
+          prior.modelFavorite.favoriteId === favoriteId;
+        if (!names.has(name) && (!prior || ownedLegacy)) {
+          break;
+        }
+        const tail = ` · ${suffix++}`;
+        name = `${baseName.slice(0, 120 - tail.length)}${tail}`;
+      }
+      names.add(name);
+      return [
+        {
+          ...this.asCollectionModel(selected),
+          name,
+          toolModelId: favoriteId,
+          toolModelItemId: selected.item.id,
+          toolModelOptions: entries.map((model) => ({
+            id: model.item.id,
+            name: model.profile.name,
+            model: model.profile.model,
+            baseUrl: model.profile.baseUrl,
+            providerId: model.input!.providerId!,
+            providerEndpoint: model.input!.providerEndpoint!,
+          })),
+        },
+      ];
+    });
   }
 
   favoriteDraftItems(favoriteId: string) {
@@ -385,6 +486,7 @@ export class ToolModelsService implements IToolModelsService {
         .map((item) => ({
           harness,
           itemId: item.id,
+          favoriteId,
           connectionId: item.source.kind === 'favorite' ? item.source.connectionId : '',
           profile: state?.applied.find((entry) => entry.id === item.id)?.profile,
         }));
@@ -530,19 +632,25 @@ export class ToolModelsService implements IToolModelsService {
       })),
     };
     const selected = plan.models.find((model) => model.item.id === next.draft.defaultItemId);
+    const selectedBinding =
+      selected?.item.source.kind === 'favorite'
+        ? this.collectionBindings(harness, plan.models, selected.item.id)[0]
+        : undefined;
+    const selectedProfile = selectedBinding ?? selected?.profile;
     this.liveWrite.transaction(
       {
         kind: 'favorite-apply',
         harness,
-        profile: selected?.profile.name ?? harness,
+        profile: selectedProfile?.name ?? harness,
         writes: plan.writes,
         metadata: ['profiles', 'active', 'toolModels'],
-        beforeWrites: selected
+        beforeWrites: selectedProfile
           ? () =>
               this.commitActive(
                 harness,
-                selected.profile,
-                selected.item.source.kind === 'favorite' ? selected.item.id : undefined,
+                selectedProfile,
+                selectedBinding?.toolModelId,
+                selectedBinding?.toolModelItemId,
               )
           : undefined,
       },
@@ -837,7 +945,12 @@ export class ToolModelsService implements IToolModelsService {
     }
   }
 
-  private commitActive(harness: ToolModelsHarness, profile: AdapterProfile, itemId?: string): void {
+  private commitActive(
+    harness: ToolModelsHarness,
+    profile: AdapterProfile,
+    bindingId?: string,
+    modelItemId?: string,
+  ): void {
     const previous = this.activation.get(harness);
     const adapter = this.adapters.get(harness);
     if (
@@ -866,7 +979,7 @@ export class ToolModelsService implements IToolModelsService {
         this.log.error(`failed to backfill ${harness}/${previous.name}`, error);
       }
     }
-    this.activation.commitFavorite(harness, profile, itemId);
+    this.activation.commitFavorite(harness, profile, bindingId, modelItemId);
   }
 
   private read() {

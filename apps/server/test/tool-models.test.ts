@@ -386,7 +386,7 @@ test('duplicate native model routes and inconsistent per-tool reasoning settings
 });
 
 for (const harness of ['kimi', 'dsh'] as const) {
-  test(`${harness}: legacy internal profiles are cleaned and active pointers migrate to stable item ids`, async () => {
+  test(`${harness}: legacy internal profiles are cleaned and active pointers migrate to binding ids`, async () => {
     const { app, request, apply, models, files } = await setup(harness);
     request.draft.defaultItemId = request.draft.items[0]!.id;
     const state = await apply();
@@ -415,15 +415,27 @@ for (const harness of ['kimi', 'dsh'] as const) {
     const serialized = files.readOptional(environment.files.toolModels)!;
     expect(serialized).not.toContain('collection-test-secret');
     const activeStore = JSON.parse(files.readOptional(environment.files.active)!);
-    delete activeStore[harness].tool_model_id;
+    activeStore[harness].tool_model_id = itemId;
+    delete activeStore[harness].tool_model_item_id;
     files.writeJson(environment.files.active, activeStore);
 
     expect(app.services.get(IActivationService).getActive(harness)).toMatchObject({
-      toolModelId: itemId,
+      toolModelId: virtual.toolModelId,
+      toolModelItemId: itemId,
       name: virtual.name,
     });
     const migrated = JSON.parse(files.readOptional(environment.files.active)!);
-    expect(migrated[harness].tool_model_id).toBe(itemId);
+    expect(migrated[harness].tool_model_id).toBe(virtual.toolModelId);
+    expect(migrated[harness].tool_model_item_id).toBe(itemId);
+
+    delete migrated[harness].tool_model_id;
+    delete migrated[harness].tool_model_item_id;
+    files.writeJson(environment.files.active, migrated);
+    expect(app.services.get(IActivationService).getActive(harness)).toMatchObject({
+      toolModelId: virtual.toolModelId,
+      toolModelItemId: itemId,
+      name: virtual.name,
+    });
   });
 }
 
@@ -441,20 +453,97 @@ test('template rename keeps stable activation and leaves every native model grou
   });
 
   const active = app.services.get(IActivationService).getActive('dsh')!;
-  expect(active.toolModelId).toBe(itemId);
-  expect(active.name).toBe('renamed-template · shared · request-0');
+  expect(active.toolModelId).toBe(favorite.id);
+  expect(active.toolModelItemId).toBe(itemId);
+  expect(active.name).toBe('renamed-template');
   expect(active.model).toBe('request-0');
+  expect(models.collectionProfiles('dsh')).toHaveLength(2);
   expect(models.get('dsh').nativeStatus).toBe('in-sync');
   expect(models.get('dsh').revision).toBe(state.revision);
   expect(current()).toEqual(before);
 
   app.services.get(IActivationService).activate('dsh', active.name);
   expect(adapter.detect!(current())).toHaveLength(2);
-  expect(app.services.get(IActivationService).getActive('dsh')?.toolModelId).toBe(itemId);
+  expect(app.services.get(IActivationService).getActive('dsh')).toMatchObject({
+    toolModelId: favorite.id,
+    toolModelItemId: itemId,
+  });
   expect(app.services.get(IProfileService).list('dsh')).toHaveLength(0);
   const environment = app.services.get(IEnvironmentService);
   const storedActive = JSON.parse(files.readOptional(environment.files.active)!);
-  expect(storedActive.dsh.tool_model_id).toBe(itemId);
+  expect(storedActive.dsh.tool_model_id).toBe(favorite.id);
+  expect(storedActive.dsh.tool_model_item_id).toBe(itemId);
+});
+
+test('one template binding activates another model without changing configuration identity', async () => {
+  const { app, favorites, request, apply, models, files, current, adapter } = await setup('dsh');
+  const favorite = favorites[0]!;
+  const first = favorite.connections[0]!;
+  const second = { ...first, id: randomUUID(), requestModelId: 'request-second' };
+  await app.patch(`/api/model-favorites/${favorite.id}`, {
+    expectedRevision: favorite.revision,
+    connections: [first, second],
+  });
+  const firstItem = request.draft.items[0]!;
+  const secondItem = {
+    ...firstItem,
+    id: randomUUID(),
+    source: { kind: 'favorite' as const, favoriteId: favorite.id, connectionId: second.id },
+  };
+  request.draft.items = [firstItem, secondItem];
+  request.draft.defaultItemId = firstItem.id;
+  await apply();
+
+  const bindings = models.collectionProfiles('dsh');
+  expect(bindings).toHaveLength(1);
+  const binding = bindings[0]!;
+  expect(binding).toMatchObject({
+    name: 'model-0',
+    toolModelId: favorite.id,
+    toolModelItemId: firstItem.id,
+  });
+  expect(binding.toolModelOptions.map((option) => option.model)).toEqual([
+    'request-0',
+    'request-second',
+  ]);
+  expect(models.collectionModelProfiles('dsh')).toHaveLength(2);
+
+  const path = `/api/harnesses/dsh/profiles/${encodeURIComponent(binding.name)}/activate`;
+  const response = await app.post(`${path}?itemId=${secondItem.id}`, {});
+  expect(response.ok).toBe(true);
+  const activation = app.services.get(IActivationService);
+  expect(activation.getActive('dsh')).toMatchObject({
+    name: 'model-0',
+    toolModelId: favorite.id,
+    toolModelItemId: secondItem.id,
+    model: 'request-second',
+  });
+  const environment = app.services.get(IEnvironmentService);
+  const legacy = JSON.parse(files.readOptional(environment.files.active)!);
+  legacy.dsh.tool_model_id = secondItem.id;
+  delete legacy.dsh.tool_model_item_id;
+  files.writeJson(environment.files.active, legacy);
+  expect(activation.getActive('dsh')).toMatchObject({
+    toolModelId: favorite.id,
+    toolModelItemId: secondItem.id,
+    model: 'request-second',
+  });
+  expect(activation.decryptActive('dsh')?.model).toBe('request-second');
+  expect(models.collectionProfiles('dsh')[0]).toMatchObject({
+    toolModelId: favorite.id,
+    toolModelItemId: secondItem.id,
+    model: 'request-second',
+  });
+  expect(adapter.detect!(current())).toHaveLength(2);
+  expect(adapter.detect!(current()).find((item) => item.active)?.model).toBe('request-second');
+  expect(activation.expectedWrites('dsh').map(({ key, content }) => ({ key, content }))).toEqual(
+    adapter.targets().map((target) => ({ key: target.key, content: current()[target.key]! })),
+  );
+  const overview = await app.json<{ items: Array<{ id: string; profiles: unknown[] }> }>(
+    '/api/harnesses',
+  );
+  expect(overview.items.find((item) => item.id === 'dsh')?.profiles).toHaveLength(1);
+  expect((await app.post(`${path}?itemId=not-a-uuid`, {})).status).toBe(400);
 });
 
 test('a stale raw profile entry does not block virtual models or the harness overview', async () => {

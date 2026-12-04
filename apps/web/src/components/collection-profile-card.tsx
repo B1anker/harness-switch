@@ -17,9 +17,8 @@ import { cn } from '@/lib/utils';
 import { useAppStore } from '@/stores/app-store';
 
 /**
- * One template applied to a collection tool (Kimi, DSH) lands as one profile per model.
- * They are listed as a single row shaped like `ProfileRow`, with the start model chosen
- * inline, so the tool page reads the same as the single-profile tools.
+ * One template binding is one configuration. Its model menu only selects the default
+ * model inside that configuration; it never creates another profile identity.
  */
 export function CollectionProfileCard({
   group,
@@ -39,14 +38,30 @@ export function CollectionProfileCard({
   const favorites = useAppStore((state) => state.favorites);
   const favorite = favorites?.find((entry) => entry.id === group.favoriteId);
   const [chosen, setChosen] = useState('');
-  const selected = group.profiles.find((profile) => profile.name === chosen) ?? group.selected;
+  const base = group.selected;
+  const options = base.toolModelOptions ?? [];
+  const selectedOption =
+    options.find((option) => option.id === chosen) ??
+    options.find((option) => option.id === base.toolModelItemId) ??
+    options[0];
+  const selected: ProfilePublic = selectedOption
+    ? {
+        ...base,
+        toolModelItemId: selectedOption.id,
+        model: selectedOption.model,
+        baseUrl: selectedOption.baseUrl,
+        providerId: selectedOption.providerId,
+        providerEndpoint: selectedOption.providerEndpoint,
+      }
+    : base;
   const activeName = harness.active?.official ? undefined : harness.active?.name;
   const activeId = harness.active?.official ? undefined : harness.active?.toolModelId;
   const active = group.profiles.some((profile) =>
     profile.toolModelId ? profile.toolModelId === activeId : profile.name === activeName,
   );
   const selectedActive = selected.toolModelId
-    ? selected.toolModelId === activeId
+    ? selected.toolModelId === activeId &&
+      selected.toolModelItemId === harness.active?.toolModelItemId
     : selected.name === activeName;
   return (
     <div
@@ -69,7 +84,7 @@ export function CollectionProfileCard({
             <p className="font-medium">{favorite?.name ?? group.selected.name}</p>
             {active ? <Badge>{t(words.appliedBadge)}</Badge> : null}
             <Badge variant="outline">
-              {t('favorites.scheme.collectionProfile', { count: group.profiles.length })}
+              {t('favorites.scheme.collectionProfile', { count: options.length })}
             </Badge>
           </div>
           <p className="mt-1 truncate font-mono text-xs text-muted-foreground">
@@ -84,7 +99,7 @@ export function CollectionProfileCard({
         </div>
       </div>
       <div className="flex shrink-0 flex-wrap items-center gap-1.5 self-end sm:self-auto">
-        <Select value={selected.name} onValueChange={setChosen}>
+        <Select value={selectedOption?.id ?? selected.name} onValueChange={setChosen}>
           <SelectTrigger
             aria-label={t('favorites.scheme.startModel')}
             className="h-9 w-56 font-mono text-xs"
@@ -92,9 +107,9 @@ export function CollectionProfileCard({
             <SelectValue />
           </SelectTrigger>
           <SelectContent>
-            {group.profiles.map((profile) => (
-              <SelectItem key={profile.name} value={profile.name} className="font-mono text-xs">
-                {profile.name}
+            {options.map((option) => (
+              <SelectItem key={option.id} value={option.id} className="font-mono text-xs">
+                {option.name}
               </SelectItem>
             ))}
           </SelectContent>

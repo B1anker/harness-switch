@@ -131,8 +131,9 @@ export class ProviderService implements IProviderService {
       }
       const profile = this.toolModels.collectionProfile(harness, {
         itemId: active.toolModelId,
+        modelItemId: active.toolModelItemId,
       });
-      if (profile?.providerId !== id) {
+      if (!profile?.toolModelOptions.some((option) => option.providerId === id)) {
         continue;
       }
       if (!provider.endpoints.some((endpoint) => endpoint.key === profile.providerEndpoint)) {
@@ -142,7 +143,7 @@ export class ProviderService implements IProviderService {
         });
       }
       try {
-        this.activation.activate(harness, profile.name);
+        this.activation.activate(harness, profile.name, active.toolModelItemId);
       } catch (error) {
         const reason = (error as Error).message;
         this.log.error(`providers update: failed to re-apply ${harness}/${profile.name}`, error);

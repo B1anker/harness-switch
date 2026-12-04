@@ -598,6 +598,7 @@ export class ModelFavoriteApplyService implements IModelFavoriteApplyService {
       ...this.toolModels.favoriteDraftItems(favorite.id).map((item) => ({
         harness: item.harness,
         itemId: item.itemId,
+        collectionId: item.favoriteId,
         connectionId: item.connectionId,
       })),
     ];
@@ -612,7 +613,7 @@ export class ModelFavoriteApplyService implements IModelFavoriteApplyService {
         ...row,
         inUse:
           row.itemId !== undefined
-            ? active?.toolModelId === row.itemId
+            ? active?.toolModelId === row.collectionId
             : row.profile !== undefined && active?.name === row.profile,
       };
     });

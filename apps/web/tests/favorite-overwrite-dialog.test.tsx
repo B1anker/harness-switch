@@ -234,8 +234,9 @@ test('one expanded template deduplicates references and shows each model diff', 
 
   const disclosure = await screen.findByRole('button', { name: /daily.*2 个受影响的引用/ });
   expect(screen.getByText('daily')).toBeInTheDocument();
-  expect(screen.getByRole('rowgroup', { name: 'Pi' })).toBeInTheDocument();
-  expect(screen.getAllByRole('rowgroup')).toHaveLength(1);
+  expect(screen.getByRole('rowgroup', { name: 'Pi · first' })).toBeInTheDocument();
+  expect(screen.getByRole('rowgroup', { name: 'Pi · second' })).toBeInTheDocument();
+  expect(screen.getAllByRole('rowgroup')).toHaveLength(2);
   expect(screen.getAllByRole('row')).toHaveLength(2);
   expect(screen.getByText('model-first')).toBeInTheDocument();
   expect(screen.getByText('model-second')).toBeInTheDocument();

@@ -1,12 +1,15 @@
 import type { ProbeResponse } from '@seaveyon/harness-switch-shared';
 import {
   createProfileRequestSchema,
+  ERROR_CODES,
   FAVORITE_CODES,
   favoriteDetachRequestSchema,
   probeStoredRequestSchema,
+  toolModelItemSchema,
   updateProfileRequestSchema,
 } from '@seaveyon/harness-switch-shared';
 import { Hono } from 'hono';
+import { HttpError } from '../../common/errors';
 import type { InstantiationService } from '../../di';
 import { IActivationService } from '../../services/activation';
 import { AUDIT_EVENTS, IAuditService } from '../../services/audit';
@@ -60,7 +63,8 @@ export function createHarnessRoutes(services: InstantiationService): Hono {
 
   app.get('/:harnessId/profiles/:name/preview', (c) => {
     const harnessId = registry.require(c.req.param('harnessId'));
-    return c.json({ targets: activation.preview(harnessId, param(c, 'name')) });
+    const itemId = modelItemId(c.req.query('itemId'));
+    return c.json({ targets: activation.preview(harnessId, param(c, 'name'), itemId) });
   });
 
   app.get('/:harnessId/official/preview', (c) => {
@@ -82,7 +86,8 @@ export function createHarnessRoutes(services: InstantiationService): Hono {
   app.post('/:harnessId/profiles/:name/activate', (c) => {
     const harnessId = registry.require(c.req.param('harnessId'));
     const name = param(c, 'name');
-    const result = activation.activate(harnessId, name);
+    const itemId = modelItemId(c.req.query('itemId'));
+    const result = activation.activate(harnessId, name, itemId);
     audit.record(AUDIT_EVENTS.profileActivated, { harness: harnessId, profile: name });
     return c.json({ ok: true, envFile: result.envFile, warnings: result.warnings });
   });
@@ -95,4 +100,12 @@ export function createHarnessRoutes(services: InstantiationService): Hono {
   });
 
   return app;
+}
+
+function modelItemId(value: string | undefined): string | undefined {
+  const parsed = toolModelItemSchema.shape.id.optional().safeParse(value);
+  if (!parsed.success) {
+    throw new HttpError(400, ERROR_CODES.invalidRequest, { code: ERROR_CODES.invalidRequest });
+  }
+  return parsed.data;
 }

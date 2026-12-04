@@ -399,6 +399,8 @@ export type OverwritePreviewRequest = z.infer<typeof overwritePreviewRequestSche
 export type OverwriteAffected = OverwriteReferenceId & {
   inUse: boolean;
   collectionManaged: boolean;
+  /** Harness × template binding shown as one configuration in the overwrite dialog. */
+  collectionId?: string;
   from: {
     connectionId: string;
     providerId: string;

@@ -52,36 +52,54 @@ test.each([{ id: 'kimi' as const }, { id: 'dsh' as const }])(
   '%s presents one template configuration with multiple selectable models',
   ({ id }) => {
     const favorite = favoriteFixture('Daily template', 'model-one');
-    const profiles = ['model-one', 'model-two'].map((model, index) =>
-      profileFixture({
-        harness: id,
-        name: `Daily template · channel · ${model}`,
-        toolModelId: `00000000-0000-4000-8000-00000000000${index}`,
+    const itemIds = [
+      '00000000-0000-4000-8000-000000000001',
+      '00000000-0000-4000-8000-000000000002',
+    ];
+    const profile = profileFixture({
+      harness: id,
+      name: 'Daily template',
+      toolModelId: favorite.id,
+      toolModelItemId: itemIds[1],
+      toolModelOptions: ['model-one', 'model-two'].map((model, index) => ({
+        id: itemIds[index]!,
+        name: `channel · ${model}`,
         model,
-        modelFavorite: {
-          favoriteId: favorite.id,
-          connectionId: favorite.connections[0]!.id,
-          appliedRevision: 1,
-          projectionVersion: 1,
-          baseline: { harness: id, model, providerId: '', providerEndpoint: '', extras: {} },
-          collectionOverrides: { factOverrides: {}, preferenceOverrides: {} },
+        baseUrl: 'https://example.com/v1',
+        providerId: 'provider',
+        providerEndpoint: 'api',
+      })),
+      model: 'model-two',
+      modelFavorite: {
+        favoriteId: favorite.id,
+        connectionId: favorite.connections[0]!.id,
+        appliedRevision: 1,
+        projectionVersion: 1,
+        baseline: {
+          harness: id,
+          model: 'model-two',
+          providerId: '',
+          providerEndpoint: '',
+          extras: {},
         },
-      }),
-    );
+        collectionOverrides: { factOverrides: {}, preferenceOverrides: {} },
+      },
+    });
     const harness = harnessFixture({
       id,
-      profiles,
+      profiles: [profile],
       official: undefined,
       active: {
-        name: 'legacy-generated-name',
-        toolModelId: '00000000-0000-4000-8000-000000000001',
-        baseUrl: profiles[1]!.baseUrl,
+        name: 'Daily template',
+        toolModelId: favorite.id,
+        toolModelItemId: itemIds[1],
+        baseUrl: profile.baseUrl,
         model: 'model-two',
       },
     });
     expect(profileGroups(harness)).toHaveLength(1);
     expect(profileGroups(harness)[0]!.selected.model).toBe('model-two');
-    expect(profileGroups(harnessFixture({ profiles }))).toHaveLength(2);
+    expect(profileGroups(harnessFixture({ profiles: [profile] }))).toHaveLength(1);
     setStoreState({ favorites: [favorite] });
     renderWithI18n(
       <HarnessCard

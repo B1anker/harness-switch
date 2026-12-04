@@ -30,12 +30,17 @@ export interface IActivationService {
   /** Decrypted active values for diagnostics; collection items fall back to their active snapshot. */
   decryptActive(harness: HarnessId): DecryptedProfile | null;
   prepareFavorite(harness: HarnessId, profile: AdapterProfile): PlannedWrite[];
-  commitFavorite(harness: HarnessId, profile: AdapterProfile, toolModelId?: string): void;
+  commitFavorite(
+    harness: HarnessId,
+    profile: AdapterProfile,
+    toolModelId?: string,
+    toolModelItemId?: string,
+  ): void;
   refreshEnv(): void;
-  activate(harness: HarnessId, name: string): ActivationResult;
+  activate(harness: HarnessId, name: string, modelItemId?: string): ActivationResult;
   activateOfficial(harness: HarnessId): ActivationResult;
   syncProfile(harness: HarnessId, name: string): void;
-  preview(harness: HarnessId, name: string): PreviewTarget[];
+  preview(harness: HarnessId, name: string, modelItemId?: string): PreviewTarget[];
   previewOfficial(harness: HarnessId): PreviewTarget[];
   /**
    * The exact writes the current ACTIVE state would produce (named profile or official
@@ -77,28 +82,22 @@ export class ActivationService implements IActivationService {
   ) {}
 
   getActive(harness: HarnessId): ActivePublic | null {
-    let stored = this.store.get(harness);
+    const stored = this.store.get(harness);
     if (!stored) {
       return null;
     }
-    if (!stored.official && !stored.tool_model_id) {
-      const toolModelId = this.toolModels.collectionItemId(harness, stored.name);
-      if (toolModelId) {
-        const active = this.store.read();
-        stored = { ...stored, tool_model_id: toolModelId };
-        active[harness] = stored;
-        this.store.write(active);
-      }
-    }
-    const current = stored.tool_model_id
-      ? this.toolModels.collectionProfile(harness, { itemId: stored.tool_model_id })
-      : undefined;
+    const current = this.activeCollection(harness, stored);
     return {
       name: current?.name ?? stored.name,
       baseUrl: stored.base_url || '',
       model: stored.model || '',
       official: stored.official === true,
-      ...(stored.tool_model_id ? { toolModelId: stored.tool_model_id } : {}),
+      ...((current?.toolModelId ?? stored.tool_model_id)
+        ? { toolModelId: current?.toolModelId ?? stored.tool_model_id }
+        : {}),
+      ...((current?.toolModelItemId ?? stored.tool_model_item_id)
+        ? { toolModelItemId: current?.toolModelItemId ?? stored.tool_model_item_id }
+        : {}),
     };
   }
 
@@ -107,17 +106,19 @@ export class ActivationService implements IActivationService {
     if (!stored || stored.official) {
       return null;
     }
+    const current = this.activeCollection(harness, stored);
+    if (current) {
+      return current;
+    }
     if (stored.tool_model_id) {
-      return (
-        this.toolModels.collectionProfile(harness, { itemId: stored.tool_model_id }) ?? {
-          name: stored.name,
-          baseUrl: stored.base_url,
-          apiKey: stored.api_key,
-          model: stored.model,
-          extras: stored.extras ?? {},
-          overrides: {},
-        }
-      );
+      return {
+        name: stored.name,
+        baseUrl: stored.base_url,
+        apiKey: stored.api_key,
+        model: stored.model,
+        extras: stored.extras ?? {},
+        overrides: {},
+      };
     }
     return this.profiles.decrypt(harness, stored.name);
   }
@@ -133,25 +134,72 @@ export class ActivationService implements IActivationService {
     return this.toWrites(targets, adapter.render(profile, this.readCurrent(targets)));
   }
 
-  commitFavorite(harness: HarnessId, profile: AdapterProfile, toolModelId?: string): void {
+  commitFavorite(
+    harness: HarnessId,
+    profile: AdapterProfile,
+    toolModelId?: string,
+    toolModelItemId?: string,
+  ): void {
     const adapter = this.adapters.get(harness);
     this.backfillPrevious(adapter, this.store.get(harness), profile.name, []);
-    this.store.commitFavorite(harness, profile, toolModelId);
+    this.store.commitFavorite(harness, profile, toolModelId, toolModelItemId);
+  }
+
+  /** Upgrade pre-binding active records without changing the model that was live. */
+  private activeCollection(harness: HarnessId, stored: ActiveEntry) {
+    if (stored.official) {
+      return undefined;
+    }
+    const legacyItemId = stored.tool_model_id
+      ? undefined
+      : this.toolModels.collectionItemId(harness, stored.name);
+    const itemId = stored.tool_model_id ?? legacyItemId;
+    if (!itemId) {
+      return undefined;
+    }
+    const detected = this.toolModels.collectionProfile(harness, { itemId });
+    const selectedItemId =
+      stored.tool_model_item_id ??
+      legacyItemId ??
+      (detected && detected.toolModelId !== itemId ? itemId : undefined);
+    const current = selectedItemId
+      ? this.toolModels.collectionProfile(harness, { itemId, modelItemId: selectedItemId })
+      : detected;
+    if (
+      !current ||
+      (stored.tool_model_id === current.toolModelId &&
+        stored.tool_model_item_id === current.toolModelItemId)
+    ) {
+      return current;
+    }
+    const active = this.store.read();
+    active[harness] = {
+      ...stored,
+      tool_model_id: current.toolModelId,
+      tool_model_item_id: current.toolModelItemId,
+    };
+    this.store.write(active);
+    return current;
   }
 
   refreshEnv(): void {
     this.writeEnv(this.store.read());
   }
 
-  activate(harness: HarnessId, name: string): ActivationResult {
+  activate(harness: HarnessId, name: string, modelItemId?: string): ActivationResult {
     const adapter = this.adapters.get(harness);
-    const collection = this.toolModels.collectionProfile(harness, { name });
+    const collection = this.toolModels.collectionProfile(harness, { name, modelItemId });
     const profile = collection ?? this.profiles.decrypt(harness, name);
     adapter.validate?.(profile);
 
     const warnings: LocalizedMessage[] = [];
     const active = this.store.read();
-    const writes = this.expectedNamedWrites(harness, name, collection?.toolModelId);
+    const writes = this.expectedNamedWrites(
+      harness,
+      name,
+      collection?.toolModelId,
+      collection?.toolModelItemId,
+    );
     // The active pointer commits inside the transaction, so the live files and the
     // record of what is live can never end up describing different profiles.
     this.liveWrite.transaction(
@@ -163,7 +211,13 @@ export class ActivationService implements IActivationService {
         metadata: ['active', 'profiles'],
         beforeWrites: () => this.backfillPrevious(adapter, active[harness], name, warnings),
       },
-      () => this.store.commitFavorite(harness, profile, collection?.toolModelId),
+      () =>
+        this.store.commitFavorite(
+          harness,
+          profile,
+          collection?.toolModelId,
+          collection?.toolModelItemId,
+        ),
     );
 
     // The switch is already effective here, so a failure below is reported rather than
@@ -247,27 +301,30 @@ export class ActivationService implements IActivationService {
     });
   }
 
-  preview(harness: HarnessId, name: string): PreviewTarget[] {
+  preview(harness: HarnessId, name: string, modelItemId?: string): PreviewTarget[] {
     const adapter = this.adapters.get(harness);
-    const collection = this.toolModels.collectionProfile(harness, { name });
+    const collection = this.toolModels.collectionProfile(harness, { name, modelItemId });
     const profile = collection ?? this.profiles.decrypt(harness, name);
     const targets = adapter.targets();
     const current = this.readCurrent(targets);
-    return this.expectedNamedWrites(harness, name, collection?.toolModelId).map(
-      ({ key, content }) => {
-        const target = this.requireTarget(targets, key);
-        const override = profile.overrides[key];
-        return {
-          key,
-          label: target.label,
-          path: target.path,
-          format: target.format,
-          content: override ?? content,
-          overridden: override !== undefined,
-          currentContent: current[key] ?? null,
-        };
-      },
-    );
+    return this.expectedNamedWrites(
+      harness,
+      name,
+      collection?.toolModelId,
+      collection?.toolModelItemId,
+    ).map(({ key, content }) => {
+      const target = this.requireTarget(targets, key);
+      const override = profile.overrides[key];
+      return {
+        key,
+        label: target.label,
+        path: target.path,
+        format: target.format,
+        content: override ?? content,
+        overridden: override !== undefined,
+        currentContent: current[key] ?? null,
+      };
+    });
   }
 
   previewOfficial(harness: HarnessId): PreviewTarget[] {
@@ -398,22 +455,33 @@ export class ActivationService implements IActivationService {
     if (active.official === true) {
       return this.expectedOfficialWrites(harness);
     }
-    return this.expectedNamedWrites(harness, active.name, active.tool_model_id);
+    const collection = this.activeCollection(harness, active);
+    return this.expectedNamedWrites(
+      harness,
+      active.name,
+      collection?.toolModelId ?? active.tool_model_id,
+      collection?.toolModelItemId ?? active.tool_model_item_id,
+    );
   }
 
-  /** The exact content for a named profile or stable collection item, overrides included. */
-  private expectedNamedWrites(harness: HarnessId, name: string, itemId?: string): PlannedWrite[] {
+  /** The exact content for a named profile or one model inside a template binding. */
+  private expectedNamedWrites(
+    harness: HarnessId,
+    name: string,
+    bindingId?: string,
+    modelItemId?: string,
+  ): PlannedWrite[] {
     const adapter = this.adapters.get(harness);
-    const collection = itemId
-      ? this.toolModels.collectionProfile(harness, { itemId })
-      : this.toolModels.collectionProfile(harness, { name });
+    const collection = bindingId
+      ? this.toolModels.collectionProfile(harness, { itemId: bindingId, modelItemId })
+      : this.toolModels.collectionProfile(harness, { name, modelItemId });
     const profile = collection ?? this.profiles.decrypt(harness, name);
     const targets = adapter.targets();
     let current = this.readCurrent(targets);
     const register = adapter.renderCollectionModel ?? adapter.renderAvailable;
     if (register) {
-      for (const entry of this.toolModels.collectionProfiles(harness)) {
-        if (entry.toolModelId !== collection?.toolModelId) {
+      for (const entry of this.toolModels.collectionModelProfiles(harness)) {
+        if (entry.toolModelId !== collection?.toolModelItemId) {
           current = { ...current, ...register.call(adapter, entry, current) };
         }
       }

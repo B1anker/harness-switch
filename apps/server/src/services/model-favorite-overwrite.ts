@@ -16,6 +16,7 @@ import {
 
 export type OverwriteReference = OverwriteReferenceId & {
   connectionId: string;
+  collectionId?: string;
   link?: ModelFavoriteLink;
 };
 
@@ -118,6 +119,7 @@ export function resolveOverwriteRemaps({
       ...identity,
       inUse: false,
       collectionManaged: ref.itemId !== undefined || ref.link?.collectionOverrides !== undefined,
+      ...(ref.collectionId ? { collectionId: ref.collectionId } : {}),
       from: {
         connectionId: ref.connectionId,
         providerId: old.providerId,

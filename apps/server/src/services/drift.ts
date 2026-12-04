@@ -148,7 +148,8 @@ export class DriftService implements IDriftService {
     const targets = this.adapters.get(harness).targets();
     let preview: PreviewTarget[];
     try {
-      preview = this.activation.preview(harness, this.activation.getActive(harness)!.name);
+      const active = this.activation.getActive(harness)!;
+      preview = this.activation.preview(harness, active.name, active.toolModelItemId);
     } catch {
       // A corrupt live file can make the renderer itself throw before a comparison is
       // possible; report every target as invalid instead of crashing the view.

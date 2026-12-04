@@ -60,29 +60,52 @@ export function AffectedRows({
   };
   const groups = new Map<
     string,
-    { harness: OverwriteAffected['harness']; rows: OverwriteAffected[] }
+    {
+      harness: OverwriteAffected['harness'];
+      collectionId?: string;
+      title: string;
+      rows: OverwriteAffected[];
+    }
   >();
   for (const row of rows) {
-    const group = groups.get(row.harness) ?? { harness: row.harness, rows: [] };
+    const key = row.collectionId
+      ? `${row.harness}/collection/${row.collectionId}`
+      : `${row.harness}/${overwriteReferenceKey(row)}`;
+    const group = groups.get(key) ?? {
+      harness: row.harness,
+      collectionId: row.collectionId,
+      title: row.collectionId ? draft.name : (row.profile ?? t('favorites.overwrite.draftItem')),
+      rows: [],
+    };
     group.rows.push(row);
-    groups.set(row.harness, group);
+    groups.set(key, group);
   }
   return (
     <div className="space-y-3" role="table" aria-label={t('favorites.overwrite.affectedTitle')}>
-      {[...groups.values()].map((group) => {
+      {[...groups.entries()].map(([groupKey, group]) => {
         const harnessName = t(`favorites.toolNames.${group.harness}`);
+        const title = `${harnessName} · ${group.title}`;
+        const inUse = group.rows.some((row) => row.inUse);
         return (
           <section
-            key={group.harness}
+            key={groupKey}
             role="rowgroup"
-            aria-label={harnessName}
+            aria-label={title}
             className="overflow-hidden rounded-xl border bg-card"
           >
             <div className="flex items-center gap-2 border-b bg-muted/20 px-3 py-2">
               <HarnessIcon id={group.harness} className="size-5" />
-              <span className="min-w-0 flex-1 text-sm font-medium">{harnessName}</span>
-              <Badge variant="secondary">
-                {t('favorites.overwrite.affectedCount', { count: group.rows.length })}
+              <span className="min-w-0 flex-1 text-sm font-medium">{title}</span>
+              <Badge variant={inUse ? 'default' : 'secondary'}>
+                {t(inUse ? 'favorites.overwrite.inUse' : 'favorites.overwrite.idle')}
+              </Badge>
+              <Badge variant={group.collectionId ? 'outline' : 'secondary'}>
+                {t(
+                  group.collectionId
+                    ? 'favorites.scheme.collectionProfile'
+                    : 'favorites.overwrite.affectedCount',
+                  { count: group.rows.length },
+                )}
               </Badge>
             </div>
             <div className="divide-y">
@@ -97,23 +120,17 @@ export function AffectedRows({
                   <div key={key} role="row" className="p-3">
                     <div className="flex flex-col gap-3 lg:flex-row lg:items-center">
                       <div className="min-w-0 flex-1">
-                        <div className="flex flex-wrap items-center gap-2">
-                          <span className="min-w-0 flex-1 break-all text-sm font-medium">
-                            {row.profile ??
-                              (row.itemId
-                                ? `${draft.name} · ${row.from.requestModelId}`
-                                : t('favorites.overwrite.draftItem'))}
-                          </span>
-                          <Badge variant={row.inUse ? 'default' : 'secondary'}>
-                            {t(
-                              row.inUse ? 'favorites.overwrite.inUse' : 'favorites.overwrite.idle',
-                            )}
-                          </Badge>
-                          {row.resolution === 'auto' ? (
-                            <Badge variant="outline">{t('favorites.overwrite.autoMapped')}</Badge>
-                          ) : null}
-                        </div>
-                        <p className="mt-1 break-all font-mono text-xs text-muted-foreground">
+                        {!group.collectionId ? (
+                          <div className="flex flex-wrap items-center gap-2">
+                            <span className="min-w-0 flex-1 break-all text-sm font-medium">
+                              {row.profile ?? t('favorites.overwrite.draftItem')}
+                            </span>
+                            {row.resolution === 'auto' ? (
+                              <Badge variant="outline">{t('favorites.overwrite.autoMapped')}</Badge>
+                            ) : null}
+                          </div>
+                        ) : null}
+                        <p className="break-all font-mono text-xs text-muted-foreground">
                           {providerName(row.from.providerId)} · {row.from.requestModelId} →{' '}
                           {row.connectionId
                             ? labelOf(row.connectionId)

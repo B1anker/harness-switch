@@ -572,7 +572,11 @@ test('an active collection-managed configuration remaps metadata and waits for c
   expect(result.blockers).toHaveLength(0);
   expect(result.items).toHaveLength(0);
   expect(result.affected).toHaveLength(1);
-  expect(result.affected[0]).toMatchObject({ itemId, inUse: true });
+  expect(result.affected[0]).toMatchObject({
+    itemId,
+    collectionId: favorite.id,
+    inUse: true,
+  });
   const nativeBefore = app.services
     .get(IFileService)
     .readOptional(sandbox.home('.kimi-code', 'config.toml'));
@@ -588,7 +592,8 @@ test('an active collection-managed configuration remaps metadata and waits for c
     connectionId: targetId,
   });
   expect(app.services.get(IActivationService).getActive('kimi')).toMatchObject({
-    toolModelId: itemId,
+    toolModelId: favorite.id,
+    toolModelItemId: itemId,
     model: 'model-old',
   });
   expect(app.services.get(IProfileService).list('kimi')).toHaveLength(0);
@@ -657,7 +662,13 @@ test('an idle collection-managed configuration remaps its link and its own draft
   // The legacy internal projection is not a second owner and stays untouched.
   expect(profiles.get('kimi', 'col')!.modelFavorite!.connectionId).toBe(removeId);
   expect(models.favoriteDraftItems(favorite.id)).toEqual([
-    { harness: 'kimi', itemId, connectionId: targetId, profile: 'col' },
+    {
+      harness: 'kimi',
+      itemId,
+      favoriteId: favorite.id,
+      connectionId: targetId,
+      profile: 'col',
+    },
   ]);
 });
 
@@ -847,8 +858,20 @@ test('a failed collection draft remap restores all model references before a suc
   expect(profiles.get('kimi', 'col-a')!.modelFavorite!.connectionId).toBe(removeId);
   expect(profiles.get('kimi', 'col-b')!.modelFavorite!.connectionId).toBe(secondRemoveId);
   expect(models.favoriteDraftItems(favorite.id)).toEqual([
-    { harness: 'kimi', itemId: firstItem, connectionId: firstTarget, profile: 'col-a' },
-    { harness: 'kimi', itemId: secondItem, connectionId: secondTarget, profile: 'col-b' },
+    {
+      harness: 'kimi',
+      itemId: firstItem,
+      favoriteId: favorite.id,
+      connectionId: firstTarget,
+      profile: 'col-a',
+    },
+    {
+      harness: 'kimi',
+      itemId: secondItem,
+      favoriteId: favorite.id,
+      connectionId: secondTarget,
+      profile: 'col-b',
+    },
   ]);
 });
 

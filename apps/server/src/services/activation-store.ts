@@ -14,8 +14,10 @@ export const activeEntrySchema = z.object({
   model: z.string(),
   extras: z.record(z.string(), z.string()).optional(),
   official: z.boolean().optional(),
-  /** Stable tool-models item identity; names remain display metadata only. */
+  /** Stable Harness × template binding identity; names remain display metadata only. */
   tool_model_id: z.uuid().optional(),
+  /** Live model item inside the binding, so restarts preserve the selected default. */
+  tool_model_item_id: z.uuid().optional(),
 });
 
 export type ActiveEntry = z.infer<typeof activeEntrySchema>;
@@ -27,7 +29,12 @@ export interface IActivationStore {
   read(): ActiveStore;
   get(harness: HarnessId): ActiveEntry | undefined;
   write(store: ActiveStore): void;
-  commitFavorite(harness: HarnessId, profile: AdapterProfile, toolModelId?: string): void;
+  commitFavorite(
+    harness: HarnessId,
+    profile: AdapterProfile,
+    toolModelId?: string,
+    toolModelItemId?: string,
+  ): void;
   fingerprint(harness: HarnessId): string;
 }
 
@@ -57,7 +64,12 @@ export class ActivationStore implements IActivationStore {
     this.files.writeJson(this.environment.files.active, store);
   }
 
-  commitFavorite(harness: HarnessId, profile: AdapterProfile, toolModelId?: string): void {
+  commitFavorite(
+    harness: HarnessId,
+    profile: AdapterProfile,
+    toolModelId?: string,
+    toolModelItemId?: string,
+  ): void {
     const active = this.read();
     active[harness] = {
       name: profile.name,
@@ -67,6 +79,7 @@ export class ActivationStore implements IActivationStore {
       extras: profile.extras,
       official: false,
       ...(toolModelId ? { tool_model_id: toolModelId } : {}),
+      ...(toolModelItemId ? { tool_model_item_id: toolModelItemId } : {}),
     };
     this.write(active);
   }

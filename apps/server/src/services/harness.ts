@@ -84,6 +84,8 @@ export class HarnessService implements IHarnessService {
         harness,
         name: profile.name,
         toolModelId: profile.toolModelId,
+        toolModelItemId: profile.toolModelItemId,
+        toolModelOptions: profile.toolModelOptions,
         modelFavorite: profile.modelFavorite,
         baseUrl: profile.baseUrl,
         model: profile.model,

@@ -29,12 +29,24 @@ export function profilesCollectionPath(harnessId: HarnessId | string): string {
   return `${harnessesPath()}/${harnessId}/profiles`;
 }
 
-export function profileActivatePath(harnessId: HarnessId | string, name: string): string {
-  return `${profilePath(harnessId, name)}/activate`;
+export function profileActivatePath(
+  harnessId: HarnessId | string,
+  name: string,
+  itemId?: string,
+): string {
+  return `${profilePath(harnessId, name)}/activate${modelItemQuery(itemId)}`;
 }
 
-export function profilePreviewPath(harnessId: HarnessId | string, name: string): string {
-  return `${profilePath(harnessId, name)}/preview`;
+export function profilePreviewPath(
+  harnessId: HarnessId | string,
+  name: string,
+  itemId?: string,
+): string {
+  return `${profilePath(harnessId, name)}/preview${modelItemQuery(itemId)}`;
+}
+
+function modelItemQuery(itemId?: string): string {
+  return itemId ? `?itemId=${encodeURIComponent(itemId)}` : '';
 }
 
 export function officialActivatePath(harnessId: HarnessId | string): string {
