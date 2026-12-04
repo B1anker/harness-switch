@@ -166,6 +166,96 @@ test('removing a protocol copy retargets linked profiles onto the surviving conn
   );
 });
 
+test('removing an unreferenced Responses copy preserves its protocol on the survivor', async () => {
+  const { app, favorite } = await setup();
+  const favorites = app.services.get(IModelFavoriteService);
+  const anthropic = favorite.connections[0]!;
+  const responsesId = randomUUID();
+  const withCopy = favorites.update(favorite.id, {
+    expectedRevision: favorite.revision,
+    connections: [
+      { ...anthropic, protocol: 'anthropic-messages', protocols: ['anthropic-messages'] },
+      {
+        ...anthropic,
+        id: responsesId,
+        groupId: responsesId,
+        label: `${anthropic.label} · codex`,
+        protocol: 'openai-responses',
+        protocols: ['openai-responses'],
+      },
+    ],
+  });
+  expect(app.services.get(IToolModelsService).favoriteDraftItems(favorite.id)).toEqual([]);
+
+  const collapsed = favorites.update(withCopy.id, {
+    expectedRevision: withCopy.revision,
+    connections: [
+      {
+        ...anthropic,
+        protocol: 'anthropic-messages',
+        protocols: ['anthropic-messages'],
+      },
+    ],
+  });
+
+  expect(collapsed.connections).toHaveLength(1);
+  expect(collapsed.connections[0]!.protocol).toBe('anthropic-messages');
+  expect(collapsed.connections[0]!.protocols?.toSorted()).toEqual([
+    'anthropic-messages',
+    'openai-responses',
+  ]);
+});
+
+test('removing unreferenced Responses and Chat copies accumulates their protocols', async () => {
+  const { app, favorite } = await setup();
+  const favorites = app.services.get(IModelFavoriteService);
+  const anthropic = favorite.connections[0]!;
+  const responsesId = randomUUID();
+  const chatId = randomUUID();
+  const withCopies = favorites.update(favorite.id, {
+    expectedRevision: favorite.revision,
+    connections: [
+      { ...anthropic, protocol: 'anthropic-messages', protocols: ['anthropic-messages'] },
+      {
+        ...anthropic,
+        id: responsesId,
+        groupId: responsesId,
+        label: `${anthropic.label} · codex`,
+        protocol: 'openai-responses',
+        protocols: ['openai-responses'],
+      },
+      {
+        ...anthropic,
+        id: chatId,
+        groupId: chatId,
+        label: `${anthropic.label} · kimi`,
+        protocol: 'openai-chat',
+        protocols: ['openai-chat'],
+      },
+    ],
+  });
+  expect(app.services.get(IToolModelsService).favoriteDraftItems(favorite.id)).toEqual([]);
+
+  const collapsed = favorites.update(withCopies.id, {
+    expectedRevision: withCopies.revision,
+    connections: [
+      {
+        ...anthropic,
+        protocol: 'anthropic-messages',
+        protocols: ['anthropic-messages'],
+      },
+    ],
+  });
+
+  expect(collapsed.connections).toHaveLength(1);
+  expect(collapsed.connections[0]!.protocol).toBe('anthropic-messages');
+  expect(collapsed.connections[0]!.protocols?.toSorted()).toEqual([
+    'anthropic-messages',
+    'openai-chat',
+    'openai-responses',
+  ]);
+});
+
 async function applyCodexLoginCache() {
   const { app, provider } = await setup();
   const profiles = app.services.get(IProfileService);

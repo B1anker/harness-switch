@@ -1,4 +1,9 @@
-import { catalogKey, type FavoriteInput } from '@seaveyon/harness-switch-shared';
+import {
+  catalogKey,
+  ERROR_CODES,
+  type FavoriteInput,
+  type OverwritePreview,
+} from '@seaveyon/harness-switch-shared';
 import { FavoritePreview } from '@/components/model-favorite-apply-dialog/preview';
 import { Alert } from '@/components/ui/alert';
 import { Badge } from '@/components/ui/badge';
@@ -10,6 +15,7 @@ import {
   DialogHeader,
   DialogTitle,
 } from '@/components/ui/dialog';
+import { Disclosure } from '@/components/ui/disclosure';
 import { useTranslation } from '@/lib/i18n';
 import { useAppStore } from '@/stores/app-store';
 import type { FavoriteListItem } from '@/stores/slices/model-favorites';
@@ -39,7 +45,18 @@ export function OverwriteDialog({
   const flow = useOverwriteFlow({ favorite, mode, pending, onClose, onDone });
   const titleKey = flow.resuming ? 'favorites.overwrite.resumeTitle' : 'favorites.overwrite.title';
   const introKey = flow.resuming ? 'favorites.overwrite.resumeIntro' : 'favorites.overwrite.intro';
-  const preview = flow.resuming ? null : flow.preview;
+  const preview =
+    flow.resuming || flow.preview?.resolvedFavorite.id !== favorite.id ? null : flow.preview;
+  const blockers = [
+    ...(preview?.blockers ?? []),
+    ...flow.items.flatMap((item) =>
+      item.projection.blockers.map((blocker) => ({
+        ...blocker,
+        harness: item.harness,
+        profile: item.profile,
+      })),
+    ),
+  ];
   return (
     <Dialog open onOpenChange={(open) => !open && !flow.busy && flow.close()}>
       <DialogContent className="flex h-[min(860px,92dvh)] max-w-4xl flex-col gap-0 overflow-hidden p-0 data-[state=open]:animate-none data-[state=closed]:animate-none">
@@ -48,54 +65,52 @@ export function OverwriteDialog({
           <DialogDescription>{t(introKey)}</DialogDescription>
         </DialogHeader>
         <div className="min-h-0 flex-1 space-y-4 overflow-y-auto overscroll-contain px-6 py-4 sm:px-8">
-          {flow.stale ? <Alert variant="warning">{t('favorites.overwrite.stale')}</Alert> : null}
-          {flow.error ? (
-            <p role="alert" className="text-destructive">
-              {flow.error}
-            </p>
-          ) : null}
           {flow.phase !== 'results' ? (
             <>
               {mode.kind === 'conflict' && preview ? (
                 <TemplateDiff favorite={favorite} draft={mode.draft} />
               ) : null}
               {mode.kind === 'conflict' && preview ? (
-                <AffectedRows
-                  rows={preview.affected}
-                  draft={mode.draft}
-                  decisions={flow.decisions}
-                  candidates={(row) =>
-                    flow.candidates(row).map((connection) => ({
-                      id: connection.id,
-                      label: connection.label,
-                      protocol: connection.protocol,
-                      requestModelId: connection.requestModelId,
-                      providerId: connection.providerId,
-                      endpointKey: connection.endpointKey,
-                    }))
-                  }
-                  decide={flow.decide}
-                  consent={flow.consent}
-                />
-              ) : null}
-              {preview && preview.blockers.length ? (
-                <Alert variant="destructive">
-                  {t('favorites.overwrite.blockedTitle')}
-                  {preview.blockers.map((blocker, index) => (
-                    <span key={`${blocker.code}-${index}`} className="mt-1 block">
-                      {t(catalogKey(blocker.code), blocker.data)}
-                    </span>
-                  ))}
-                </Alert>
+                <Disclosure
+                  key={preview.resolvedFavorite.id}
+                  title={preview.resolvedFavorite.name}
+                  summary={t('favorites.overwrite.affectedCount', { count: flow.affected.length })}
+                  defaultOpen
+                >
+                  {flow.affected.some((row) => row.collectionManaged) ? (
+                    <Alert variant="muted">{t('favorites.overwrite.collectionHint')}</Alert>
+                  ) : null}
+                  <AffectedRows
+                    rows={flow.affected}
+                    draft={mode.draft}
+                    decisions={flow.decisions}
+                    items={flow.items}
+                    busy={flow.busy}
+                    candidates={(row) =>
+                      flow.candidates(row).map((connection) => ({
+                        id: connection.id,
+                        label: connection.label,
+                        protocol: connection.protocol,
+                        requestModelId: connection.requestModelId,
+                        providerId: connection.providerId,
+                        endpointKey: connection.endpointKey,
+                      }))
+                    }
+                    decide={flow.decide}
+                    consent={flow.consent}
+                  />
+                </Disclosure>
               ) : null}
               {flow.busy && flow.phase === 'preview' && !preview ? (
                 <p className="text-sm text-muted-foreground">
                   {t('favorites.overwrite.computing')}
                 </p>
               ) : null}
-              {flow.items.map((item) => (
-                <FavoritePreview key={`${item.harness}/${item.profile}`} item={item} />
-              ))}
+              {flow.resuming
+                ? flow.items.map((item) => (
+                    <FavoritePreview key={`${item.harness}/${item.profile}`} item={item} embedded />
+                  ))
+                : null}
             </>
           ) : (
             <ResultList
@@ -105,28 +120,78 @@ export function OverwriteDialog({
             />
           )}
         </div>
-        <div className="flex shrink-0 flex-wrap justify-end gap-2 border-t bg-muted/20 px-6 py-3">
-          {flow.stale ? (
-            <Button variant="outline" disabled={flow.busy} onClick={flow.refresh}>
-              {t('favorites.overwrite.refresh')}
-            </Button>
+        <div className="shrink-0 space-y-2 border-t bg-muted/20 px-6 py-3">
+          {flow.stale ? <Alert variant="warning">{t('favorites.overwrite.stale')}</Alert> : null}
+          {flow.error && !flow.stale ? <Alert>{flow.error}</Alert> : null}
+          {blockers.length && flow.phase !== 'results' && !flow.busy ? (
+            <BlockerSummary blockers={blockers} />
           ) : null}
-          <Button variant="outline" disabled={flow.busy} onClick={flow.close}>
-            {t('common.cancel')}
-          </Button>
-          {flow.phase !== 'results' ? (
-            <Button disabled={!flow.canConfirm} onClick={() => void flow.confirm()}>
-              {t(
-                flow.resuming ? 'favorites.overwrite.resumeButton' : 'favorites.overwrite.confirm',
-                {
-                  count: flow.items.length,
-                },
-              )}
+          <div className="flex flex-wrap justify-end gap-2">
+            {flow.stale || flow.error ? (
+              <Button variant="outline" disabled={flow.busy} onClick={flow.refresh}>
+                {t('favorites.overwrite.refresh')}
+              </Button>
+            ) : null}
+            <Button variant="outline" disabled={flow.busy} onClick={flow.close}>
+              {t('common.cancel')}
             </Button>
-          ) : null}
+            {flow.phase !== 'results' ? (
+              <Button disabled={!flow.canConfirm} onClick={() => void flow.confirm()}>
+                {t(
+                  flow.resuming
+                    ? 'favorites.overwrite.resumeButton'
+                    : 'favorites.overwrite.confirm',
+                  {
+                    count: flow.items.length,
+                  },
+                )}
+              </Button>
+            ) : null}
+          </div>
         </div>
       </DialogContent>
     </Dialog>
+  );
+}
+
+function BlockerSummary({ blockers }: { blockers: OverwritePreview['blockers'] }) {
+  const { t } = useTranslation();
+  const summaries = new Map<string, Set<string>>();
+  for (const blocker of blockers) {
+    const message =
+      blocker.code === ERROR_CODES.favoriteConnectionInUse && blocker.model
+        ? t('favorites.overwrite.replacementRequired')
+        : blocker.code === ERROR_CODES.toolModelsConflict && blocker.otherModel
+          ? t('favorites.overwrite.collectionCollision')
+          : t(catalogKey(blocker.code), blocker.data);
+    const subject = [
+      blocker.harness && t(`favorites.toolNames.${blocker.harness}`),
+      blocker.profile ?? blocker.model,
+      blocker.otherModel,
+    ]
+      .filter(Boolean)
+      .join(' · ');
+    const subjects = summaries.get(message) ?? new Set<string>();
+    if (subject) {
+      subjects.add(subject);
+    }
+    summaries.set(message, subjects);
+  }
+  return (
+    <div
+      role="alert"
+      className="max-h-[min(9rem,22dvh)] space-y-1 overflow-auto break-words text-sm text-destructive"
+    >
+      <p className="font-medium">{t('favorites.overwrite.blockedTitle')}</p>
+      {[...summaries].map(([message, subjects]) => (
+        <p key={message}>
+          {message}
+          {subjects.size ? (
+            <span className="block text-xs">{[...subjects].join(' / ')}</span>
+          ) : null}
+        </p>
+      ))}
+    </div>
   );
 }
 

@@ -350,3 +350,53 @@ test('refreshed reference status shows pending updates and previews one profile 
   );
   expect(screen.queryByText('2 个待更新')).toBeNull();
 });
+
+test('multiple pending models in one collection open a single collection preview', () => {
+  const { favorite, profile } = linkedSetup();
+  const collectionLink = {
+    ...profile.modelFavorite!,
+    collectionOverrides: { factOverrides: {}, preferenceOverrides: {} },
+  };
+  const first = profileFixture({ harness: 'kimi', name: 'main', modelFavorite: collectionLink });
+  const second = profileFixture({ harness: 'kimi', name: 'backup', modelFavorite: collectionLink });
+  favorite.references = [first, second].map((entry) => ({
+    harness: 'kimi' as const,
+    name: entry.name,
+    needsUpdate: true,
+    diverged: false,
+    sourceMissing: false,
+    connectionMissing: false,
+  }));
+  setStoreState({
+    harnesses: [
+      harnessFixture({
+        id: 'kimi',
+        label: 'Kimi Code',
+        profiles: [first, second],
+        active: { name: first.name, model: first.model, baseUrl: first.baseUrl },
+      }),
+    ],
+  });
+  const updates: FavoritePlanRequest['items'][] = [];
+  const resumed: string[][] = [];
+  renderWithI18n(
+    <FavoriteNextStep
+      favorite={favorite}
+      onConfigure={() => undefined}
+      onConnect={() => undefined}
+      onApply={(items) => updates.push(items)}
+      onResume={(items) => resumed.push(items.map((item) => item.profile))}
+    />,
+  );
+
+  expect(screen.getByText('已关联 1 个配置')).toBeInTheDocument();
+  expect(screen.getByText('1 个待更新')).toBeInTheDocument();
+  fireEvent.click(screen.getByRole('button', { name: '预览 Kimi Code 工具模型更新' }));
+  expect(updates).toHaveLength(1);
+  expect(updates[0]).toHaveLength(1);
+  expect(updates[0]?.[0]).toMatchObject({ harness: 'kimi', profile: 'main' });
+  expect(resumed).toHaveLength(0);
+  expect(
+    screen.getByText('将预览已保存的工具模型列表、模型覆盖项及启动选择。'),
+  ).toBeInTheDocument();
+});

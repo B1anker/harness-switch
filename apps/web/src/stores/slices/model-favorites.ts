@@ -215,7 +215,6 @@ export const createFavoriteSlice: Slice<FavoriteSlice> = (set, get) => {
     planOverwrite: async (favoriteId, request) => {
       const sequence = ++planRequest;
       const user = get().currentUser;
-      set({ overwritePreview: null });
       const result = await api<{ data: OverwritePreview }>(
         favoriteOverwritePreviewPath(favoriteId),
         { method: 'POST', body: JSON.stringify(request) },

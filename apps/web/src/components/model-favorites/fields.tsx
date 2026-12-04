@@ -36,7 +36,7 @@ export function FavoriteSelect({
   return (
     <FormField id={id} label={label} hint={hint} error={error}>
       {(control) => (
-        <Select value={value || undefined} onValueChange={onChange}>
+        <Select value={value ?? ''} onValueChange={onChange}>
           <SelectTrigger {...control} className={className}>
             <SelectValue placeholder={placeholder} />
           </SelectTrigger>

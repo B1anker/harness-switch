@@ -1,8 +1,14 @@
-import type { FavoriteInput, OverwriteRemap } from '@seaveyon/harness-switch-shared';
-import { ERROR_CODES, type OverwriteAffected } from '@seaveyon/harness-switch-shared';
+import {
+  ERROR_CODES,
+  type FavoriteInput,
+  type FavoritePlanItem,
+  type OverwriteAffected,
+  type OverwriteRemap,
+  overwriteReferenceKey,
+} from '@seaveyon/harness-switch-shared';
 import { HarnessIcon } from '@/components/harness-icon';
+import { FavoritePreview } from '@/components/model-favorite-apply-dialog/preview';
 import { FavoriteSelect } from '@/components/model-favorites/fields';
-import { Alert } from '@/components/ui/alert';
 import { Badge } from '@/components/ui/badge';
 import { Checkbox } from '@/components/ui/checkbox';
 import { useTranslation } from '@/lib/i18n';
@@ -19,10 +25,14 @@ export function AffectedRows({
   candidates,
   decide,
   consent,
+  items,
+  busy,
 }: {
   rows: OverwriteAffected[];
   draft: FavoriteInput;
   decisions: Map<string, OverwriteRemap>;
+  items: FavoritePlanItem[];
+  busy: boolean;
   candidates(row: OverwriteAffected): Array<{
     id: string;
     label: string;
@@ -51,20 +61,19 @@ export function AffectedRows({
   return (
     <div className="space-y-2" role="table" aria-label={t('favorites.overwrite.affectedTitle')}>
       {rows.map((row) => {
-        const key = `${row.harness}/${row.profile}`;
+        const key = overwriteReferenceKey(row);
         const decision = decisions.get(key);
         const options = candidates(row);
-        const sameAccount = options.filter(
-          (connection) =>
-            connection.providerId === row.from.providerId &&
-            connection.endpointKey === row.from.endpointKey,
+        const item = items.find(
+          (entry) => entry.harness === row.harness && entry.profile === row.profile,
         );
         return (
           <div key={key} role="row" className="rounded-xl border bg-card p-3">
             <div className="flex flex-wrap items-center gap-2">
               <HarnessIcon id={row.harness} className="size-5" />
               <span className="min-w-0 flex-1 break-all text-sm font-medium">
-                {t(`favorites.toolNames.${row.harness}`)} · {row.profile}
+                {t(`favorites.toolNames.${row.harness}`)} ·{' '}
+                {row.profile ?? t('favorites.overwrite.draftItem')}
               </span>
               <Badge variant={row.inUse ? 'default' : 'secondary'}>
                 {t(row.inUse ? 'favorites.overwrite.inUse' : 'favorites.overwrite.idle')}
@@ -73,49 +82,32 @@ export function AffectedRows({
                 <Badge variant="outline">{t('favorites.overwrite.autoMapped')}</Badge>
               ) : null}
             </div>
-            <p className="mt-1 truncate font-mono text-xs text-muted-foreground">
+            <p className="mt-1 break-all font-mono text-xs text-muted-foreground">
               {providerName(row.from.providerId)} · {row.from.requestModelId} →{' '}
-              {row.connectionId ? labelOf(row.connectionId) : t('favorites.overwrite.noCandidate')}
+              {row.connectionId
+                ? labelOf(row.connectionId)
+                : t(
+                    options.length
+                      ? 'favorites.overwrite.chooseCandidate'
+                      : 'favorites.overwrite.noCandidate',
+                  )}
             </p>
-            {row.collectionManaged ? (
-              <Alert variant="warning" className="mt-2">
-                {t('favorites.overwrite.collectionHint')}
-              </Alert>
+            {options.length > 0 && (!row.connectionId || options.length > 1) ? (
+              <fieldset disabled={busy} className="mt-2">
+                <FavoriteSelect
+                  id={`overwrite-target-${key}`}
+                  label={t('favorites.overwrite.pickPrompt')}
+                  value={decision?.connectionId ?? row.connectionId ?? ''}
+                  options={options.map((connection) => ({
+                    value: connection.id,
+                    label: `${providerName(connection.providerId)} · ${connection.label} · ${connection.protocol} · ${connection.requestModelId}`,
+                  }))}
+                  onChange={(value) => decide(row, value)}
+                />
+              </fieldset>
             ) : null}
-            {!row.collectionManaged && !row.connectionId ? (
-              <div className="mt-2 space-y-2">
-                {options.length ? (
-                  <FavoriteSelect
-                    id={`overwrite-target-${key}`}
-                    label={t('favorites.overwrite.pickPrompt')}
-                    value={decision?.connectionId ?? ''}
-                    options={[
-                      ...sameAccount.map((connection) => ({
-                        value: connection.id,
-                        label: `${connection.label} · ${connection.protocol} · ${connection.requestModelId}`,
-                      })),
-                      ...options
-                        .filter((connection) => !sameAccount.includes(connection))
-                        .map((connection) => ({
-                          value: connection.id,
-                          label: `${providerName(connection.providerId)} · ${connection.protocol} · ${connection.requestModelId}`,
-                        })),
-                    ]}
-                    onChange={(value) => decide(row, value)}
-                  />
-                ) : (
-                  <Alert variant="warning">
-                    {t('favorites.overwrite.noCandidateHint', { profile: row.profile })}
-                  </Alert>
-                )}
-                {sameAccount.length === 1 && !decision ? (
-                  <p className="text-xs text-muted-foreground">
-                    {t('favorites.overwrite.uniqueCandidate')}
-                  </p>
-                ) : null}
-              </div>
-            ) : null}
-            <RowConsents row={row} decision={decision} consent={consent} />
+            <RowConsents row={row} decision={decision} consent={consent} item={item} />
+            {item ? <FavoritePreview item={item} embedded /> : null}
           </div>
         );
       })}
@@ -127,9 +119,11 @@ function RowConsents({
   row,
   decision,
   consent,
+  item,
 }: {
   row: OverwriteAffected;
   decision: OverwriteRemap | undefined;
+  item: FavoritePlanItem | undefined;
   consent(
     row: OverwriteAffected,
     field: 'overwriteDiverged' | 'ignorePreference' | 'allowAuthOverwrite',
@@ -140,9 +134,6 @@ function RowConsents({
   const flags: Array<'overwriteDiverged' | 'ignorePreference' | 'allowAuthOverwrite'> = [];
   // Which consents a row needs comes from its preview blockers; the dialog renders them
   // next to the row so a blocked confirm can be unblocked in place.
-  const item = useAppStore((state) => state.overwritePreview)?.items.find(
-    (entry) => entry.harness === row.harness && entry.profile === row.profile,
-  );
   const codes = new Set(item?.projection.blockers.map((blocker) => blocker.code) ?? []);
   if (codes.has(ERROR_CODES.favoriteProfileDiverged)) {
     flags.push('overwriteDiverged');

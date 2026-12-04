@@ -5,6 +5,7 @@ import {
   type FavoritePlanRequest,
   type OverwriteAffected,
   type OverwriteRemap,
+  overwriteReferenceKey,
   pickProtocolForHarness,
 } from '@seaveyon/harness-switch-shared';
 import { useCallback, useEffect, useRef, useState } from 'react';
@@ -38,16 +39,19 @@ const isStale = (cause: unknown) =>
   cause instanceof ApiError && STALE_CODES.includes(cause.code ?? '');
 
 /** A user decision (or the echo of a server-resolved one) for one affected row. */
-function remapOf(row: OverwriteAffected, overrides?: Partial<OverwriteRemap>): OverwriteRemap {
+function remapOf(
+  row: OverwriteAffected,
+  resolution?: OverwriteRemap['resolution'],
+): OverwriteRemap {
+  const reference = row.profile === undefined ? { itemId: row.itemId } : { profile: row.profile };
   return {
     harness: row.harness,
-    profile: row.profile,
+    ...reference,
     fromConnectionId: row.from.connectionId,
-    resolution: row.resolution === 'auto' ? 'auto' : 'chosen',
+    resolution: resolution ?? (row.resolution === 'auto' ? 'auto' : 'chosen'),
     connectionId: row.connectionId!,
     overwriteDiverged: false,
     ignorePreference: false,
-    ...overrides,
   };
 }
 
@@ -72,7 +76,9 @@ export function useOverwriteFlow({
   onDone(): void;
 }) {
   const { t } = useTranslation();
-  const preview = useAppStore((state) => state.overwritePreview);
+  const preview = useAppStore((state) =>
+    state.overwritePreview?.resolvedFavorite.id === favorite.id ? state.overwritePreview : null,
+  );
   const planOverwrite = useAppStore((state) => state.planOverwrite);
   const clearOverwrite = useAppStore((state) => state.clearOverwritePreview);
   const saveFavorite = useAppStore((state) => state.saveFavorite);
@@ -93,7 +99,16 @@ export function useOverwriteFlow({
   const run = useRef(0);
   const currentRevision = savedRevision ?? favorite.revision;
   const resuming = mode.kind === 'resume' || remaining !== null;
-  const items = resuming ? resumeItems : (preview?.items ?? []);
+  const affected = [
+    ...new Map(preview?.affected.map((row) => [overwriteReferenceKey(row), row])).values(),
+  ];
+  const items = resuming
+    ? resumeItems
+    : [
+        ...new Map(
+          preview?.items.map((item) => [rowKey(item.harness, item.profile), item]),
+        ).values(),
+      ];
 
   useEffect(() => clearOverwrite, [clearOverwrite]);
 
@@ -124,9 +139,9 @@ export function useOverwriteFlow({
     setBusy(true);
     setError('');
     const remaps = preview
-      ? preview.affected.flatMap((row) => {
-          const decision = decisions.get(rowKey(row.harness, row.profile));
-          return [decision ?? remapOf(row)];
+      ? affected.flatMap((row) => {
+          const decision = decisions.get(overwriteReferenceKey(row));
+          return decision ? [decision] : row.connectionId ? [remapOf(row)] : [];
         })
       : [...decisions.values()];
     planOverwrite(favorite.id, {
@@ -204,7 +219,8 @@ export function useOverwriteFlow({
       mode.kind === 'conflict'
         ? mode.draft.connections.filter(
             (connection) =>
-              pickProtocolForHarness(connection, row.harness) &&
+              (connection.id === row.connectionId ||
+                pickProtocolForHarness(connection, row.harness)) &&
               connection.id !== row.from.connectionId,
           )
         : [],
@@ -218,9 +234,9 @@ export function useOverwriteFlow({
       return;
     }
     const additions = new Map<string, OverwriteRemap>();
-    for (const row of preview.affected) {
-      const key = rowKey(row.harness, row.profile);
-      if (row.connectionId || decisions.has(key) || row.collectionManaged) {
+    for (const row of affected) {
+      const key = overwriteReferenceKey(row);
+      if (row.connectionId || decisions.has(key)) {
         continue;
       }
       const sameAccount = candidates(row).filter(
@@ -229,34 +245,22 @@ export function useOverwriteFlow({
           connection.endpointKey === row.from.endpointKey,
       );
       if (sameAccount.length === 1) {
-        additions.set(
-          key,
-          remapOf({ ...row, connectionId: sameAccount[0]!.id }, { resolution: 'chosen' }),
-        );
+        additions.set(key, remapOf({ ...row, connectionId: sameAccount[0]!.id }, 'chosen'));
       }
     }
     if (additions.size) {
       setDecisions((previous) => new Map([...previous, ...additions]));
     }
+    // The affected rows derive from the preview.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [preview, decisions, mode.kind, candidates, resuming]);
 
   const decide = (row: OverwriteAffected, connectionId: string) => {
+    setBusy(true);
     setDecisions((previous) => {
       const next = new Map(previous);
-      const key = rowKey(row.harness, row.profile);
-      const prior = previous.get(key);
-      next.set(
-        key,
-        remapOf(
-          { ...row, connectionId },
-          {
-            resolution: 'chosen',
-            overwriteDiverged: prior?.overwriteDiverged,
-            ignorePreference: prior?.ignorePreference,
-            allowAuthOverwrite: prior?.allowAuthOverwrite,
-          },
-        ),
-      );
+      const key = overwriteReferenceKey(row);
+      next.set(key, remapOf({ ...row, connectionId }, 'chosen'));
       return next;
     });
   };
@@ -268,7 +272,7 @@ export function useOverwriteFlow({
   ) => {
     setDecisions((previous) => {
       const next = new Map(previous);
-      const key = rowKey(row.harness, row.profile);
+      const key = overwriteReferenceKey(row);
       const prior = previous.get(key) ?? (row.connectionId ? remapOf(row) : undefined);
       if (!prior) {
         return previous;
@@ -285,13 +289,15 @@ export function useOverwriteFlow({
     phase === 'preview' &&
     !busy &&
     !stale &&
+    !error &&
     (resuming
       ? items.length > 0 &&
         items.length === (remaining ?? pending)?.length &&
         items.every((item) => item.projection.blockers.length === 0)
       : !!preview &&
         preview.blockers.length === 0 &&
-        preview.affected.every((row) => row.connectionId));
+        affected.every((row) => row.connectionId) &&
+        items.every((item) => !item.projection.blockers.length));
 
   /**
    * The confirm chain. Conflict mode saves the template with the echoed decisions
@@ -310,14 +316,15 @@ export function useOverwriteFlow({
       let revision = currentRevision;
       if (!resuming && mode.kind === 'conflict' && preview) {
         const saved = await saveFavorite(mode.draft, favorite, {
-          connectionRemaps: preview.affected.map((row) => {
-            const decision = decisions.get(rowKey(row.harness, row.profile));
+          connectionRemaps: affected.map((row) => {
+            const decision = decisions.get(overwriteReferenceKey(row));
             return decision ?? remapOf(row);
           }),
           overwriteApprovalId: preview.id,
         });
         revision = saved.revision;
         setSavedRevision(revision);
+        await useAppStore.getState().loadHarnesses();
       }
       let interrupted = false;
       for (const item of items) {
@@ -345,7 +352,7 @@ export function useOverwriteFlow({
         setPhase('preview');
       } else {
         setError(lineText(t, errorLine(cause)));
-        setPhase('results');
+        setPhase('preview');
       }
     } finally {
       setBusy(false);
@@ -422,6 +429,7 @@ export function useOverwriteFlow({
 
   return {
     preview,
+    affected,
     phase,
     busy,
     error,
