@@ -593,18 +593,24 @@ export class ModelFavoriteApplyService implements IModelFavoriteApplyService {
   ) {
     const profiles = this.linkedReferences(favorite.id);
     const drafts = this.toolModels.favoriteDraftItems(favorite.id);
-    // An applied model and its draft entry share a decision only while their sources
-    // still match. An independently edited draft must keep its own choice.
-    const owners = drafts.map((item) => ({
-      item,
-      owner: profiles.find(
-        (ref) =>
-          ref.harness === item.harness &&
-          ref.profile === item.profile &&
-          ref.connectionId === item.connectionId &&
-          ref.link?.collectionOverrides !== undefined,
-      ),
-    }));
+    // An applied model and its draft entry share a decision while their sources match.
+    // Early collection applies reused the connection id as the item id; when that original
+    // source is gone, the applied profile owns the remap. Other diverged drafts stay independent.
+    const owners = drafts.map((item) => {
+      const orphanedLegacySource =
+        item.itemId === item.connectionId &&
+        !favorite.connections.some((connection) => connection.id === item.connectionId);
+      return {
+        item,
+        owner: profiles.find(
+          (ref) =>
+            ref.harness === item.harness &&
+            ref.profile === item.profile &&
+            (ref.connectionId === item.connectionId || orphanedLegacySource) &&
+            ref.link?.collectionOverrides !== undefined,
+        ),
+      };
+    });
     const refs = [
       ...profiles,
       ...owners.flatMap(({ item, owner }): OverwriteReference[] =>

@@ -635,6 +635,68 @@ test('an idle collection-managed configuration remaps its link and its own draft
   ]);
 });
 
+test('a legacy orphaned collection draft inherits its applied profile remap', async () => {
+  const { app, favorite, provider, removeId, link, preview, draft } = await setup();
+  await link('kimi', 'col', removeId);
+  const models = app.services.get(IToolModelsService);
+  const profiles = app.services.get(IProfileService);
+  profiles.setFavoriteLink('kimi', 'col', {
+    ...profiles.get('kimi', 'col')!.modelFavorite!,
+    collectionOverrides: { factOverrides: {}, preferenceOverrides: {} },
+  });
+  // Collection apply originally reused the connection id as the item id. An older
+  // overwrite could move the applied profile without moving that original draft source.
+  const orphanId = randomUUID();
+  app.services.get(IFileService).writeJson(app.services.get(IEnvironmentService).files.toolModels, {
+    version: 1,
+    collections: {
+      kimi: {
+        revision: 1,
+        draft: {
+          items: [
+            {
+              id: orphanId,
+              source: { kind: 'favorite', favoriteId: favorite.id, connectionId: orphanId },
+              factOverrides: {},
+              preferenceOverrides: {},
+            },
+          ],
+          defaultItemId: null,
+        },
+        applied: [{ id: orphanId, profile: 'col' }],
+      },
+    },
+  });
+  const targetId = randomUUID();
+  const remaps = [
+    {
+      harness: 'kimi',
+      profile: 'col',
+      fromConnectionId: removeId,
+      resolution: 'chosen',
+      connectionId: targetId,
+      overwriteDiverged: false,
+      ignorePreference: false,
+    },
+  ];
+  const connections = [favorite.connections[0], replacement(targetId, provider.id)];
+  const result = await preview(connections, remaps);
+
+  expect(result.affected).toHaveLength(1);
+  expect(result.affected[0]).toMatchObject({ harness: 'kimi', profile: 'col' });
+  expect(result.blockers).toHaveLength(0);
+  await app.patch(`/api/model-favorites/${favorite.id}`, {
+    expectedRevision: favorite.revision,
+    ...draft(connections),
+    overwriteApprovalId: result.id,
+    connectionRemaps: remaps,
+  });
+  expect(profiles.get('kimi', 'col')!.modelFavorite!.connectionId).toBe(targetId);
+  expect(models.favoriteDraftItems(favorite.id)).toEqual([
+    { harness: 'kimi', itemId: orphanId, connectionId: targetId, profile: 'col' },
+  ]);
+});
+
 test('a tool-models draft sourcing a removed channel without a previewed decision blocks the order', async () => {
   const { app, favorite, provider, removeId, link, preview } = await setup();
   await link('pi', 'daily', removeId);
