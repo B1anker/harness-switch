@@ -22,7 +22,7 @@ import { IVaultService } from './vault';
 
 export interface IScanService {
   readonly _serviceBrand: undefined;
-  /** Reads what the five tools already have configured. Never writes anything. */
+  /** Reads what the supported tools already have configured. Never writes anything. */
   scan(): ScanHarnessResult[];
   /** Saves the chosen candidates as profiles or vault entries. Never touches the tools. */
   importSelections(selections: ScanImportSelection[]): ScanImportResponse;

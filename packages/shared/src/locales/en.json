@@ -124,6 +124,36 @@
           "help": "Appends [1m] to the model ID to declare a 1M context window to Claude Code, which strips the suffix before calling the provider. Enable it only when the model really supports 1M."
         }
       },
+      "claudeDesktop": {
+        "envNote": "Models Claude Desktop cannot address directly are served through a small gateway beside its configuration, which Claude Desktop starts and stops on its own. Quit and reopen Claude Desktop after switching.",
+        "authScheme": {
+          "label": "Gateway auth scheme",
+          "help": "Third-party relays usually use Bearer; choose x-api-key for gateways expecting the Anthropic header.",
+          "option": {
+            "bearer": "Bearer (Authorization: Bearer)",
+            "xApiKey": "x-api-key"
+          }
+        },
+        "models": {
+          "label": "Additional models (optional)",
+          "placeholder": "One per line: model-id or model-id=Display Name",
+          "help": "Listed in Claude Desktop's session model picker alongside the primary Model above, which is placed first as the default."
+        },
+        "effortLevel": {
+          "label": "Default model effort (optional)",
+          "option": {
+            "unset": "Not set"
+          }
+        },
+        "alwaysStartWithDefault": {
+          "label": "Start new sessions with default model",
+          "help": "Maps to alwaysStartWithDefaultModel so new sessions follow the switched default instead of a sticky model from an earlier session."
+        },
+        "chatTabEnabled": {
+          "label": "Enable Chat tab",
+          "help": "Maps to chatTabEnabled so Claude Desktop's Chat tab stays available alongside Code in third-party mode."
+        }
+      },
       "codex": {
         "envNote": "Only the environment-variable auth mode needs env.sh; the other modes keep their credential inside config.toml.",
         "authMode": {
@@ -255,6 +285,7 @@
     "officialActive": "In use",
     "officialSwitch": "Back to official",
     "officialHintClaude": "Use Claude Code's own Anthropic account login",
+    "officialHintClaudeDesktop": "Switch Claude Desktop back to first-party (claude.ai) mode; restart Claude Desktop to apply",
     "officialHintCodex": "Use Codex's own ChatGPT / OpenAI account login",
     "officialHintKimi": "Use Kimi Code's own Kimi account login (the OAuth credential written by /login)",
     "officialHintPi": "Return to the account Pi's own /login stored in auth.json; Pi picks the startup model, adjust it with /model",
@@ -616,6 +647,8 @@
     },
     "adapter": {
       "modelRequired": "{{harness}} requires a model name",
+      "claudeDesktopGatewayOwnerRequired": "Serving Claude Desktop the models it cannot address directly is only available to the account running harness-switch.",
+      "claudeDesktopModelUnsupported": "Claude Desktop requires a gateway model ID.",
       "apiKeyRequired": "{{harness}} requires an API key",
       "nativeConfigInvalid": "{{path}} is not valid {{format}} configuration",
       "unknownTarget": "The adapter produced an unknown target {{key}}"
@@ -727,7 +760,7 @@
       "invalidResponse": "The response is not a recognized model-catalog format",
       "missingModel": "No model to complete against: fill in a model name, or fetch the catalog first",
       "completionUnsupported": "The endpoint accepts none of the known completion protocols",
-      "completionHttpError": "Model {{model}} returned HTTP {{status}} for a completion: the catalog lists it, but it cannot answer",
+      "completionHttpError": "Model {{model}} returned HTTP {{status}} for a completion",
       "completionInvalid": "The completion response is not a recognized format, so the model cannot be confirmed to have answered"
     },
     "favoriteNotFound": "Favorite not found.",
@@ -950,7 +983,7 @@
   },
   "import": {
     "title": "Import existing configuration",
-    "intro": "Reads what these five tools currently have on disk and picks out the providers that can be adopted. Neither the scan nor the import touches their configuration files; you have to activate a profile yourself before anything is written.",
+    "intro": "Reads what the supported tools currently have on disk and picks out the providers that can be adopted. Neither the scan nor the import touches their configuration files; you have to activate a profile yourself before anything is written.",
     "scanning": "Reading the existing configuration…",
     "failed": "Import failed",
     "summary": "Imported {{imported}}, skipped {{skipped}}, created {{providersCreated}} credentials",
@@ -994,6 +1027,7 @@
     "listSeparator": ", "
   },
   "preset": {
+    "anthropicApi": "Anthropic API",
     "zaiAnthropic": "Z.AI (Anthropic compatible)",
     "moonshotAnthropic": "Moonshot (Anthropic compatible)",
     "deepseekAnthropic": "DeepSeek (Anthropic compatible)",
@@ -1160,6 +1194,8 @@
     "fileDetails": "View native file changes",
     "activateSelected": "Activate in selected tools after saving",
     "noCompatibleChannel": "No compatible channel",
+    "noChannelForTool": "No channel can be used with {{tool}}",
+    "noChannelNextStep": "Choose a compatible endpoint and model in the template, then try the switch again.",
     "otherChannelAvailable": "Configurable via another channel",
     "updateProfile": "Update existing profile",
     "backups": "Backup and restore",
@@ -1168,7 +1204,7 @@
     "backupCreated": "Checkpoint created",
     "backupRestored": "Restored. The previous state was also backed up, so you can revert this restore.",
     "backupEmpty": "No checkpoints yet. One will be created before the first change.",
-    "restoreScope": "Restore all favorites, profiles, provider credentials, active records and native configuration for the five tools to this time, replacing later changes. The current state will be backed up first. Manager sign-in and password stay unchanged.",
+    "restoreScope": "Restore all favorites, profiles, provider credentials, active records and native configuration for the supported tools to this time, replacing later changes. The current state will be backed up first. Manager sign-in and password stay unchanged.",
     "restore": "Review restore impact",
     "restoreConfirm": "Confirm restore",
     "cancel": "Cancel",
@@ -1209,6 +1245,7 @@
     },
     "toolNames": {
       "claude": "Claude Code",
+      "claude-desktop": "Claude Desktop",
       "codex": "Codex",
       "kimi": "Kimi Code",
       "pi": "Pi",
@@ -1397,6 +1434,7 @@
       "followModel": "Follow model settings",
       "tools": {
         "claude": "Claude Code",
+        "claude-desktop": "Claude Desktop",
         "codex": "Codex",
         "kimi": "Kimi",
         "dsh": "DSH",

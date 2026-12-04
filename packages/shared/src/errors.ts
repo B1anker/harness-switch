@@ -70,6 +70,8 @@ export const ERROR_CODES = {
   profileNameInvalid: 'profile.nameInvalid',
   profileNameTooLong: 'profile.nameTooLong',
   adapterModelRequired: 'adapter.modelRequired',
+  claudeDesktopGatewayOwnerRequired: 'adapter.claudeDesktopGatewayOwnerRequired',
+  claudeDesktopModelUnsupported: 'adapter.claudeDesktopModelUnsupported',
   adapterApiKeyRequired: 'adapter.apiKeyRequired',
 
   /* Activation and drift */

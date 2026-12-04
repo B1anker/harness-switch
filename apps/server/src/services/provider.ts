@@ -19,6 +19,7 @@ import { IToolModelsService } from './tool-models';
 import { IVaultService } from './vault';
 
 export type ProviderProbeOptions = {
+  strictProtocol?: boolean;
   endpoint?: string;
   completion?: boolean;
   model?: string;
@@ -181,6 +182,7 @@ export class ProviderService implements IProviderService {
       completion: options.completion,
       model: options.model,
       protocol: options.protocol,
+      strictProtocol: options.strictProtocol,
     });
   }
 }

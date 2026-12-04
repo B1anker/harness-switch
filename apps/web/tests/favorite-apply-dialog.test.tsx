@@ -114,6 +114,34 @@ test('partial success remains visible and retry previews only unfinished tools w
   expect(closed).toBe(1);
 });
 
+test('quick apply explains an incompatible Desktop model and offers editing only', () => {
+  const favorite = favoriteFixture('daily', 'kimi/K3-256k');
+  const target = favoriteTargetFixture(favorite);
+  target.connections[0]!.projection.blockers = [
+    { code: ERROR_CODES.claudeDesktopModelUnsupported },
+  ];
+  setStoreState({
+    favoriteTargets: { [favorite.id]: [{ ...target, harness: 'claude-desktop' }] },
+  });
+  stubStoreActions(['loadFavoriteTargets']);
+  let edited = false;
+  renderWithI18n(
+    <ModelFavoriteApplyDialog
+      favorite={favorite}
+      quickHarness={harnessFixture({ id: 'claude-desktop', label: 'Claude Desktop' })}
+      onClose={() => {}}
+      onEditConnections={() => {
+        edited = true;
+      }}
+    />,
+  );
+  expect(screen.getByRole('status')).toHaveTextContent('这个模板没有可用于 Claude Desktop 的渠道');
+  expect(screen.getByRole('status')).toHaveTextContent('网关模型 ID');
+  expect(screen.queryByRole('button', { name: /确认保存并切换/ })).toBeNull();
+  fireEvent.click(screen.getByRole('button', { name: '编辑模板渠道' }));
+  expect(edited).toBe(true);
+});
+
 test('quick activate produces a usable fresh preview after a failed result', async () => {
   const favorite = favoriteFixture('daily', 'model');
   const base = favoritePlanFixture(favorite);

@@ -4,6 +4,7 @@ import { HttpError } from '../../common/errors';
 import { createDecorator, inject } from '../../di';
 import { IEnvironmentService } from '../environment';
 import { ClaudeAdapter } from './claude';
+import { ClaudeDesktopAdapter } from './claude-desktop';
 import { CodexAdapter } from './codex';
 import { DshAdapter } from './dsh';
 import { KimiAdapter } from './kimi';
@@ -35,6 +36,7 @@ export class AdapterRegistry implements IAdapterRegistry {
   constructor(environment: IEnvironmentService) {
     const adapters: HarnessAdapter[] = [
       new ClaudeAdapter(environment),
+      new ClaudeDesktopAdapter(environment),
       new CodexAdapter(environment),
       new KimiAdapter(environment),
       new PiAdapter(environment),

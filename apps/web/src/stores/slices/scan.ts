@@ -14,7 +14,7 @@ export type ScanSlice = {
   scan: ScanHarnessResult[] | null;
   scanLoading: boolean;
   scanError: MessageLine | null;
-  /** Reads what the five tools already have configured; never writes anything. */
+  /** Reads what the supported tools already have configured; never writes anything. */
   loadScan: () => Promise<void>;
   importScan: (selections: ScanImportSelection[]) => Promise<ScanImportResponse>;
 };

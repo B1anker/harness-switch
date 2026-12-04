@@ -146,6 +146,7 @@ export function ConfigurationSwitcher({
           initialMode="activate"
           initialPreview
           onClose={() => setTemplateId('')}
+          onEditConnections={() => onOpenTemplate(template.id)}
         />
       ) : null}
     </section>

@@ -41,6 +41,11 @@ export function FavoritePreview({
           </p>
           <Badge variant="outline">{t(`favorites.modeLabel.${item.mode}`)}</Badge>
         </div>
+        {item.harness === 'claude-desktop' ? (
+          <p className="text-sm text-muted-foreground">
+            {t('harness.field.claudeDesktop.envNote')}
+          </p>
+        ) : null}
         {item.projection.notRepresented.length ? (
           <Alert variant="warning">
             {t('favorites.notRepresented')}:{' '}

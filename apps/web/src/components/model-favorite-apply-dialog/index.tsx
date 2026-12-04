@@ -40,6 +40,7 @@ function SingleFavoriteApplyDialog(props: ApplyDialogProps) {
   const { step, plan, busy, items } = flow;
   const [reviewTab, setReviewTab] = useState('route');
   const title = useRef<HTMLHeadingElement>(null);
+  const noChannel = !!quickHarness && !!flow.targets && !flow.connections.length;
   const blocked = plan?.items.some((item) => item.projection.blockers.length > 0);
   useEffect(() => {
     title.current?.focus({ preventScroll: true });
@@ -57,7 +58,9 @@ function SingleFavoriteApplyDialog(props: ApplyDialogProps) {
           height:
             step === 2
               ? `min(${Math.max(400, 270 + flow.results.length * 150)}px, 90dvh)`
-              : 'min(820px, 90dvh)',
+              : noChannel && step === 1
+                ? 'min(380px, 90dvh)'
+                : 'min(820px, 90dvh)',
         }}
         className="flex h-[min(720px,90dvh)] max-w-4xl flex-col gap-0 overflow-hidden p-0 data-[state=open]:animate-none data-[state=closed]:animate-none"
         onEscapeKeyDown={(event) => busy && event.preventDefault()}
@@ -144,15 +147,18 @@ function SingleFavoriteApplyDialog(props: ApplyDialogProps) {
                 inert={step !== 1 || busy || flow.uncertain}
                 className="flex h-full w-1/2 shrink-0 flex-col gap-4 overflow-y-auto overscroll-contain bg-muted/20 p-6 sm:px-8"
               >
-                <p className="shrink-0 text-sm text-muted-foreground">
-                  {t('favorites.modeHint.activate')}
-                </p>
+                {noChannel ? null : (
+                  <p className="shrink-0 text-sm text-muted-foreground">
+                    {t('favorites.modeHint.activate')}
+                  </p>
+                )}
                 {quickHarness ? (
                   <QuickPreview
                     connections={flow.connections}
                     connection={flow.connection}
                     selectedChannel={flow.selectedChannel}
                     setChannel={flow.changeChannel}
+                    targets={flow.targets?.find((target) => target.harness === quickHarness.id)}
                     targetsLoaded={!!flow.targets}
                     reviewTab={reviewTab}
                     setReviewTab={setReviewTab}

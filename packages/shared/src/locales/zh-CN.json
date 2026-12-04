@@ -124,6 +124,36 @@
           "help": "在模型 ID 末尾追加 [1m]，向 Claude Code 声明 1M 上下文；Claude Code 请求上游前会去掉该后缀。仅在该模型确实支持 1M 时开启。"
         }
       },
+      "claudeDesktop": {
+        "envNote": "Claude Desktop 无法直接寻址的模型经由其配置目录旁的轻量网关转发，该网关由 Claude Desktop 自行按需启停。切换后请完全退出并重新打开 Claude Desktop。",
+        "authScheme": {
+          "label": "网关认证头",
+          "help": "第三方中转网关通常使用 Bearer；若上游要求 Anthropic 原生请求头请选择 x-api-key。",
+          "option": {
+            "bearer": "Bearer（Authorization: Bearer）",
+            "xApiKey": "x-api-key"
+          }
+        },
+        "models": {
+          "label": "附加模型列表（可选）",
+          "placeholder": "每行一个：model-id 或 model-id=显示名称",
+          "help": "与上方默认模型一并写入 Claude Desktop 会话模型选择器；上方模型始终排在第一位作为默认模型。"
+        },
+        "effortLevel": {
+          "label": "默认推理强度（可选）",
+          "option": {
+            "unset": "不设置"
+          }
+        },
+        "alwaysStartWithDefault": {
+          "label": "新会话始终使用默认模型",
+          "help": "写入 alwaysStartWithDefaultModel，使新会话跟随当前切换后的默认模型，而非沿用旧会话残留的模型选择。"
+        },
+        "chatTabEnabled": {
+          "label": "启用 Chat 标签页",
+          "help": "写入 chatTabEnabled，在第三方推理模式下同时保留 Claude Desktop 的 Chat 与 Code 面板。"
+        }
+      },
       "codex": {
         "envNote": "仅「环境变量」认证模式需要 env.sh，其余模式的凭据自包含在 config.toml 里。",
         "authMode": {
@@ -255,6 +285,7 @@
     "officialActive": "已使用",
     "officialSwitch": "切回官方",
     "officialHintClaude": "使用 Claude Code 自身的 Anthropic 账号登录",
+    "officialHintClaudeDesktop": "将 Claude Desktop 切回官方账号（claude.ai 1p）模式；重启客户端后生效",
     "officialHintCodex": "使用 Codex 自身的 ChatGPT / OpenAI 账号登录",
     "officialHintKimi": "使用 Kimi Code 自身的 Kimi 账号登录（/login 写入的 OAuth 凭据）",
     "officialHintPi": "回到 Pi 自身 /login 写入 auth.json 的账号；启动模型由 Pi 自行选择，可用 /model 调整",
@@ -616,6 +647,8 @@
     },
     "adapter": {
       "modelRequired": "{{harness}} 需要填写模型名称",
+      "claudeDesktopGatewayOwnerRequired": "为 Claude Desktop 转发其无法直接寻址的模型，仅适用于运行 harness-switch 的账户。",
+      "claudeDesktopModelUnsupported": "Claude Desktop 需要填写网关模型 ID。",
       "apiKeyRequired": "{{harness}} 需要填写 API key",
       "nativeConfigInvalid": "{{path}} 不是合法的 {{format}} 配置",
       "unknownTarget": "适配器产生了未知写入目标 {{key}}"
@@ -727,7 +760,7 @@
       "invalidResponse": "响应不是已知的模型目录格式",
       "missingModel": "没有可用于补全测试的模型：请填写模型名称，或先获取模型目录",
       "completionUnsupported": "端点不接受任何已知的补全协议",
-      "completionHttpError": "模型 {{model}} 的补全请求返回 HTTP {{status}}：目录里有这个模型，但它无法作答",
+      "completionHttpError": "模型 {{model}} 的补全请求返回 HTTP {{status}}",
       "completionInvalid": "补全响应不是已知的格式，无法确认模型真的作答"
     },
     "favoriteNotFound": "收藏不存在",
@@ -950,7 +983,7 @@
   },
   "import": {
     "title": "导入已有配置",
-    "intro": "读取这五个工具当前在磁盘上的配置，挑出可以接管的 provider。扫描和导入都不会改动它们的配置文件；导入后需要你手动激活才会真正写盘。",
+    "intro": "读取各支持的工具当前在磁盘上的配置，挑出可以接管的 provider。扫描和导入都不会改动它们的配置文件；导入后需要你手动激活才会真正写盘。",
     "scanning": "正在读取现有配置…",
     "failed": "导入失败",
     "summary": "导入 {{imported}} 条，跳过 {{skipped}} 条，新建凭据 {{providersCreated}} 条",
@@ -994,6 +1027,7 @@
     "listSeparator": "、"
   },
   "preset": {
+    "anthropicApi": "Anthropic API",
     "zaiAnthropic": "Z.AI（Anthropic 兼容）",
     "moonshotAnthropic": "Moonshot（Anthropic 兼容）",
     "deepseekAnthropic": "DeepSeek（Anthropic 兼容）",
@@ -1160,6 +1194,8 @@
     "fileDetails": "查看原生文件差异",
     "activateSelected": "保存后立即激活到所选工具",
     "noCompatibleChannel": "暂无兼容渠道",
+    "noChannelForTool": "这个模板没有可用于 {{tool}} 的渠道",
+    "noChannelNextStep": "请在模板里选择兼容的接口和模型，再尝试切换。",
     "otherChannelAvailable": "换渠道可配置",
     "updateProfile": "更新已有配置",
     "backups": "备份与恢复",
@@ -1209,6 +1245,7 @@
     },
     "toolNames": {
       "claude": "Claude Code",
+      "claude-desktop": "Claude Desktop",
       "codex": "Codex",
       "kimi": "Kimi Code",
       "pi": "Pi",
@@ -1397,6 +1434,7 @@
       "followModel": "跟随模型设置",
       "tools": {
         "claude": "Claude Code",
+        "claude-desktop": "Claude Desktop",
         "codex": "Codex",
         "kimi": "Kimi",
         "dsh": "DSH",

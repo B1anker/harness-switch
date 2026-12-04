@@ -11,6 +11,7 @@ export type FavoriteProtocol = z.infer<typeof favoriteProtocolSchema>;
 /** Which wire protocols each tool can consume from a template connection. */
 export const FAVORITE_PROTOCOL_SUPPORT = {
   claude: ['anthropic-messages'],
+  'claude-desktop': ['anthropic-messages'],
   codex: ['openai-responses'],
   kimi: ['openai-chat', 'openai-responses', 'anthropic-messages'],
   pi: ['openai-chat', 'openai-responses', 'anthropic-messages'],
@@ -129,6 +130,7 @@ const favoriteFields = z.object({
 export type ModelFacts = z.infer<typeof modelFactsSchema>;
 export type FavoriteConnection = z.infer<typeof favoriteConnectionSchema>;
 export type FavoriteInput = z.infer<typeof favoriteFields>;
+
 export function remapFavoriteConnections<T extends FavoriteInput>(
   favorite: T,
   createId: (id: string) => string,
@@ -538,7 +540,7 @@ export const favoritePlanRequestSchema = z.object({
       }),
     )
     .min(1)
-    .max(5)
+    .max(HARNESS_IDS.length)
     .refine((items) => new Set(items.map((item) => item.harness)).size === items.length),
 });
 export const favoriteApplyRequestSchema = z.object({ requestId: z.uuid() });

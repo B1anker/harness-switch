@@ -3,10 +3,13 @@ import type {
   FavoritePlan,
   HarnessSummary,
 } from '@seaveyon/harness-switch-shared';
+import { catalogKey, ERROR_CODES } from '@seaveyon/harness-switch-shared';
+import { CircleAlert } from 'lucide-react';
 import { FavoriteSelect } from '@/components/model-favorites/fields';
 import { TabList, TabPanel } from '@/components/ui/tabs';
 import { SwitchMap } from '@/components/workspace/configuration-path';
 import { useTranslation } from '@/lib/i18n';
+import type { FavoriteSlice } from '@/stores/slices/model-favorites';
 import { FavoritePreview } from './preview';
 
 export function QuickPreview({
@@ -14,6 +17,7 @@ export function QuickPreview({
   connection,
   selectedChannel,
   setChannel,
+  targets,
   targetsLoaded,
   reviewTab,
   setReviewTab,
@@ -26,6 +30,7 @@ export function QuickPreview({
   connection?: FavoriteConnection;
   selectedChannel: string;
   setChannel(value: string): void;
+  targets?: FavoriteSlice['favoriteTargets'][string][number];
   targetsLoaded: boolean;
   reviewTab: string;
   setReviewTab(value: string): void;
@@ -35,9 +40,39 @@ export function QuickPreview({
   plan: FavoritePlan | null;
 }) {
   const { t } = useTranslation();
+  if (targetsLoaded && !connections.length) {
+    const blockers = new Map(
+      targets?.connections.flatMap((entry) =>
+        entry.projection.blockers.map((blocker) => [blocker.code, blocker] as const),
+      ),
+    );
+    if (blockers.size > 1) {
+      blockers.delete(ERROR_CODES.favoriteProjectionUnsupported);
+    }
+    return (
+      <div role="status" className="flex gap-3 rounded-xl border bg-card p-4">
+        <span className="flex size-9 shrink-0 items-center justify-center rounded-lg bg-amber-500/10 text-amber-700 dark:text-amber-400">
+          <CircleAlert className="size-5" aria-hidden="true" />
+        </span>
+        <div className="min-w-0 space-y-2">
+          <p className="font-medium">
+            {t('favorites.noChannelForTool', { tool: quickHarness.label })}
+          </p>
+          <p className="text-sm text-muted-foreground">{t('favorites.noChannelNextStep')}</p>
+          {blockers.size ? (
+            <ul className="list-disc space-y-1 ps-4 text-sm text-muted-foreground">
+              {[...blockers.values()].map((blocker) => (
+                <li key={blocker.code}>{t(catalogKey(blocker.code), blocker.data)}</li>
+              ))}
+            </ul>
+          ) : null}
+        </div>
+      </div>
+    );
+  }
   return (
     <>
-      {connections.length > 1 ? (
+      {connections.length > 1 || (connections.length === 1 && !connection) ? (
         <FavoriteSelect
           id="quick-channel"
           label={t('favorites.connection')}
@@ -52,13 +87,7 @@ export function QuickPreview({
       ) : null}
       {!connection ? (
         <p role="status">
-          {t(
-            connections.length
-              ? 'workspace.chooseChannel'
-              : targetsLoaded
-                ? 'favorites.noCompatibleChannel'
-                : 'workspace.checking',
-          )}
+          {t(connections.length ? 'workspace.chooseChannel' : 'workspace.checking')}
         </p>
       ) : (
         <>

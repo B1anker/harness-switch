@@ -132,6 +132,22 @@ test('opens the doctor and drift dialogs from the banner', () => {
   expect(screen.getByRole('button', { name: '重新应用' })).toBeInTheDocument();
 });
 
+test('places doctor warning and drift badges on the same row in the banner', () => {
+  setup({
+    drift: [
+      driftSummaryFixture({
+        status: 'missing',
+        files: [driftFileFixture({ status: 'missing', currentContent: null })],
+      }),
+    ],
+  });
+  render(<HealthBanner harness={harnessFixture()} />);
+
+  const warnBadge = screen.getByText('1 项警告');
+  const [driftBadge] = screen.getAllByText('缺失');
+  expect(warnBadge.parentElement).toBe(driftBadge!.parentElement);
+});
+
 test('the details row always shows the report, healthy or not', () => {
   setup({ doctor: [healthyReport()] });
   render(<DoctorRow harness={harnessFixture()} />);

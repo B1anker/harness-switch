@@ -23,6 +23,7 @@ export function projectFavorite(
   previous?: FavoriteProjection,
 ): FavoriteProjectionResult {
   const { id } = adapter;
+  const modelId = connection.requestModelId;
   const resolved = resolveFavorite(favorite, connection);
   const { facts, preferences } = resolved;
   const binding = favorite.toolBindings?.[id];
@@ -45,7 +46,7 @@ export function projectFavorite(
     projectionVersion: 1,
     projection: {
       harness: id,
-      model: connection.requestModelId,
+      model: modelId,
       providerId: connection.providerId,
       providerEndpoint: connection.endpointKey,
       extras,
@@ -62,7 +63,7 @@ export function projectFavorite(
     result.blockers.push({ code: ERROR_CODES.favoriteProtocolUnsupported });
   }
   if (
-    (id === 'claude' || id === 'codex') &&
+    (id === 'claude' || id === 'claude-desktop' || id === 'codex') &&
     binding?.connectionId &&
     binding.connectionId !== (connection.groupId ?? connection.id)
   ) {
@@ -101,8 +102,9 @@ export function projectFavorite(
   // `effortLevel`, codex `model_reasoning_effort`, dsh `agent-default-model.reasoningEffort`.
   // kimi and pi expose no config-file effort key, so the preference stays not represented.
   const effort = preferences.reasoningEffort;
-  const effortKey = id === 'claude' ? 'effortLevel' : 'reasoningEffort';
-  const effortWritable = id === 'claude' || id === 'codex' || id === 'dsh';
+  const effortKey = id === 'claude' || id === 'claude-desktop' ? 'effortLevel' : 'reasoningEffort';
+  const effortWritable =
+    id === 'claude' || id === 'claude-desktop' || id === 'codex' || id === 'dsh';
   if (effort && effortWritable) {
     const mapped = mapReasoningEffort(id, effort, facts.supportedReasoningEfforts);
     if (mapped.native) {
@@ -144,8 +146,8 @@ export function projectFavorite(
   }
   if (id === 'claude' && (binding || favorite.defaultConnectionId)) {
     for (const tier of ['opus', 'sonnet', 'haiku'] as const) {
-      const modelId = binding?.mode === 'tiers' ? binding.tiers?.[tier] : connection.id;
-      const model = favorite.connections.find((entry) => entry.id === modelId);
+      const tierId = binding?.mode === 'tiers' ? binding.tiers?.[tier] : connection.id;
+      const model = favorite.connections.find((entry) => entry.id === tierId);
       if (!model || (model.groupId ?? model.id) !== (connection.groupId ?? connection.id)) {
         result.blockers.push({ code: ERROR_CODES.favoriteProjectionUnsupported });
       } else {
@@ -153,12 +155,16 @@ export function projectFavorite(
       }
     }
   }
-  if (id === 'codex' && (binding || favorite.defaultConnectionId)) {
-    const models = favorite.connections.filter(
-      (entry) =>
-        (entry.groupId ?? entry.id) === (connection.groupId ?? connection.id) &&
-        (!binding?.modelIds || binding.modelIds.includes(entry.id)),
-    );
+  if (id === 'claude-desktop' || (id === 'codex' && (binding || favorite.defaultConnectionId))) {
+    const models =
+      binding || favorite.defaultConnectionId
+        ? favorite.connections.filter(
+            (entry) =>
+              (entry.groupId ?? entry.id) === (connection.groupId ?? connection.id) &&
+              (!binding?.modelIds || binding.modelIds.includes(entry.id)) &&
+              (id !== 'claude-desktop' || pickProtocolForHarness(entry, id)),
+          )
+        : [connection];
     if (!models.some((entry) => entry.id === connection.id)) {
       result.blockers.push({ code: ERROR_CODES.favoriteProjectionUnsupported });
     }
@@ -185,7 +191,7 @@ export function projectFavorite(
     }
   }
   result.set = {
-    model: connection.requestModelId,
+    model: modelId,
     providerId: connection.providerId,
     providerEndpoint: connection.endpointKey,
   };
@@ -215,7 +221,7 @@ export function extractFavorite(
     !(FAVORITE_SUPPORT[id] as readonly string[]).includes(protocol) ||
     (id === 'dsh' && profile.extras.providerType === 'official') ||
     (id === 'kimi' && (!profile.extras.providerType || profile.extras.providerType === 'kimi')) ||
-    (id === 'claude' && /\[[^\]]+\]/.test(profile.model))
+    ((id === 'claude' || id === 'claude-desktop') && /\[[^\]]+\]/.test(profile.model))
   ) {
     throw new HttpError(409, ERROR_CODES.favoriteProjectionUnsupported, {
       code: ERROR_CODES.favoriteProjectionUnsupported,
@@ -254,7 +260,13 @@ export function extractFavorite(
   const parsed = modelFactsSchema.safeParse(facts);
   const effort = favoriteEffortSchema
     .optional()
-    .safeParse(id === 'codex' ? profile.extras.reasoningEffort || undefined : undefined);
+    .safeParse(
+      id === 'codex'
+        ? profile.extras.reasoningEffort || undefined
+        : id === 'claude-desktop'
+          ? profile.extras.effortLevel || undefined
+          : undefined,
+    );
   if (!parsed.success || !effort.success) {
     throw new HttpError(409, ERROR_CODES.favoriteProjectionUnsupported, {
       code: ERROR_CODES.favoriteProjectionUnsupported,

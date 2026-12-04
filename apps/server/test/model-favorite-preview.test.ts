@@ -21,6 +21,8 @@ test('native preview preserves model env and settings while hiding credentials',
           'X-Client': 'desktop',
         },
         tokens: { access_token: 'fake-access', refresh_token: 'fake-refresh' },
+        inferenceGatewayApiKey: 'fake-gateway-key',
+        sealedKey: '__sealed__:v1:fake-keychain-envelope',
         customCredential: 'custom-value',
         theme: 'dark',
       }),
@@ -38,6 +40,8 @@ test('native preview preserves model env and settings while hiding credentials',
     authMode: 'apiKey',
     max_tokens: 8192,
     theme: 'dark',
+    inferenceGatewayApiKey: '[redacted]',
+    sealedKey: '[redacted]',
     customCredential: '[redacted]',
   });
   expect(preview.headers).toEqual({
@@ -65,4 +69,14 @@ test('TOML and YAML preserve normal settings and redact secrets and URL credenti
   expect(yaml).toContain('version=2');
   expect(yaml).not.toContain('fake-');
   expect(favoriteNativePreview('json', undefined)).toBeNull();
+});
+
+test('a text file previews as itself with the known credential values masked', () => {
+  const script = 'const token = "fake-token";\nconst plain = 1;';
+  expect(favoriteNativePreview('text', script, ['fake-token'])).toBe(
+    'const token = "[redacted]";\nconst plain = 1;',
+  );
+  expect(favoriteNativePreview('text', script)).toBe(script);
+  expect(favoriteNativePreview('text', script, [], true)).toBe('[redacted]');
+  expect(favoriteNativePreview('text', undefined)).toBeNull();
 });

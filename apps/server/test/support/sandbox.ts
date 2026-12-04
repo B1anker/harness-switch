@@ -71,6 +71,7 @@ export function createSandbox(prefix: string, options: SandboxOptions = {}): San
   // EnvironmentService trusts native config overrides outside HOME. Clear inherited
   // overrides before applying the test's own so the default targets stay in the sandbox.
   for (const name of [
+    'CLAUDE_DESKTOP_3P_HOME',
     'CODEX_HOME',
     'KIMI_CODE_HOME',
     'PI_CODING_AGENT_DIR',

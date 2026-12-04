@@ -306,7 +306,7 @@ export class ModelFavoriteApplyService implements IModelFavoriteApplyService {
     const profile: AdapterProfile = {
       favoriteManaged: true,
       name,
-      model: connection.requestModelId,
+      model: projection.projection.model,
       extras,
       baseUrl: endpoint.baseUrl,
       apiKey: this.vault.decrypt(provider.id),

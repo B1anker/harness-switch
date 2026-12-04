@@ -111,7 +111,14 @@ describe('cli', () => {
       items: Array<{ id: string; profiles: unknown[] }>;
     };
     expect(typeof payload.envFile).toBe('string');
-    expect(payload.items.map((item) => item.id)).toEqual(['claude', 'codex', 'kimi', 'pi', 'dsh']);
+    expect(payload.items.map((item) => item.id)).toEqual([
+      'claude',
+      'claude-desktop',
+      'codex',
+      'kimi',
+      'pi',
+      'dsh',
+    ]);
     expect(JSON.stringify(payload)).not.toContain('apiKey');
   });
 
@@ -227,6 +234,7 @@ describe('cli', () => {
     expect(payload.updatedAvailable).toBe(false);
     expect(payload.items.map((item) => item.harness)).toEqual([
       'claude',
+      'claude-desktop',
       'codex',
       'kimi',
       'pi',

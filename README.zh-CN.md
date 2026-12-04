@@ -4,7 +4,7 @@
 
 [English](./README.md) | 简体中文
 
-**harness-switch** 是用于切换 **Claude Code**、**Codex**、**Kimi Code**、**Pi** 与 **DeepSeek Harness (DSH)** API 配置的本地控制面。把它运行在这些工具所在的电脑上，在浏览器中选择已保存的配置档案并激活即可。
+**harness-switch** 是用于切换 **Claude Code**、**Claude Desktop**、**Codex**、**Kimi Code**、**Pi** 与 **DeepSeek Harness (DSH)** API 配置的本地控制面。把它运行在这些工具所在的电脑上，在浏览器中选择已保存的配置档案并激活即可。
 
 它直接写入工具自己的原生配置文件，不是代理、不接收模型流量，也不需要执行 `source` 来让配置生效。
 
@@ -81,6 +81,7 @@ Web 界面支持简体中文和英语。可以通过登录页或 Dashboard 顶�
 
 | Harness | 写入的文件 | 写入模式 | 生效时机 |
 |---|---|---|---|
+| Claude Desktop | `Claude-3p/claude_desktop_config.json` 和 `configLibrary/`；模型需要本机转发时另写 `hsw-gateway/` | 替换 | 切换后完全退出并重新打开 Claude Desktop |
 | Claude Code | `~/.claude/settings.json`（`env` 块） | 替换 | 立即生效；Claude Code 会重新读取该文件，且其 `env` 值优先于继承来的 shell 变量 |
 | Codex | `$CODEX_HOME/config.toml`，仅在选择该认证模式时额外写 `auth.json` | 替换 | 下次启动 `codex` |
 | Kimi Code | `$KIMI_CODE_HOME/config.toml`（`~/.kimi-code`） | 追加 | 下次启动 `kimi` |
@@ -91,6 +92,7 @@ Web 界面支持简体中文和英语。可以通过登录页或 Dashboard 顶�
 
 各 Harness 的注意事项：
 
+- **Claude Desktop** 使用 Anthropic Messages 网关。接入 Kimi、GLM、DeepSeek 或 GPT 时填写上游的原始模型 ID。需要兼容模型 ID 时，harness-switch 会在桌面端自己的配置目录旁写入 `Claude-3p/hsw-gateway/`，用一个轻量本机网关完成映射。这个网关由 Claude Desktop 通过自己的凭据助手按需拉起，桌面端退出后自行回收，因此无需保持 harness-switch 服务运行。上游需支持 Anthropic Messages，也可以填写上游已提供的兼容别名进行直连。要恢复 Claude 账号登录，请选择 **切回官方**并重开桌面端。
 - **Claude Code** 默认使用 `ANTHROPIC_AUTH_TOKEN`，这是大多数第三方中转服务的要求。若使用官方 API，请把配置切换为 `ANTHROPIC_API_KEY`。
 - **Codex** 默认把 token 以 `experimental_bearer_token` 的形式写入 `config.toml`。另一种写 `auth.json` 的方式会覆盖你的 ChatGPT 登录缓存，因此需要显式选择；无论选哪种，原有的 `auth.json` 都会先被备份。
 - **Kimi Code**（`~/.kimi-code`）与 Kimi CLI（`~/.kimi`）是两个不同的产品，尽管两者都提供 `kimi` 命令。本项目针对的是 Kimi Code，它完全不从 shell 读取凭据。它的配置是"多 provider 共存 + 一个指针"，因此切回官方登录只会把 `default_model` 指回 `/login` 写入的托管 provider——所有第三方条目都原样保留，供下次切换直接复用；`credentials/` 下的 OAuth 缓存也不会被改动。如果 `config.toml` 里没有托管条目（即从未完成过 `/login`），切换会被拒绝并提示先在终端登录一次。
@@ -145,7 +147,7 @@ PREPARED → APPLYING → METADATA_COMMITTED → COMMITTED
 
 如果你在装 harness-switch 之前就手工配好了这些工具，顶栏的 **导入已有配置** 可以把它们接管过来，不必重新录一遍。
 
-扫描会读取五个工具当前的配置文件，列出其中每一个 provider：additive 模式的工具（Codex、Kimi Code、Pi、DeepSeek Harness）配了几个就列几个，并标出当前正在使用的那个；Claude Code 只有一份路由，因此至多一条。凭据不会随扫描结果返回，界面上只显示掩码；导入时由服务端重新从磁盘读取，明文始终不经过浏览器。
+扫描会列出能从各工具原生配置中读取的 provider。Claude Desktop 仅显示由 harness-switch 管理的网关条目；模型经本机网关转发时该条目不含凭据，不会列出。additive 模式的工具（Codex、Kimi Code、Pi、DeepSeek Harness）配了几个就列几个，并标出当前正在使用的那个；Claude Code 只有一份路由，因此至多一条。凭据不会随扫描结果返回，界面上只显示掩码；导入时由服务端重新从磁盘读取，明文始终不经过浏览器。
 
 每条候选可以单独决定存成独立配置，还是把凭据抽进凭据库再引用；如果库里已经有一模一样的凭据，界面会直接提示复用而不是新建。同名配置默认跳过，需要显式勾选才覆盖。有些 provider 从环境变量读凭据（例如 Codex 的 `env_key` 模式），磁盘上没有可读的 key，这类候选需要你手动补一个。
 
@@ -234,7 +236,7 @@ harness-switch list --user alice             # 查看 alice 的独立配置
 harness-switch activate codex main --user alice --yes
 harness-switch sync --from root --to alice   # 一次性复制；同名项默认跳过
 harness-switch sync --from root --to alice --overwrite
-harness-switch scan                          # 列出五个工具磁盘上已有的 provider
+harness-switch scan                          # 列出各工具磁盘上已有的 provider
 harness-switch import codex:alpha --name 主力  # 存成配置；不改动工具本身
 harness-switch import claude:claude --vault  # 把凭据抽进凭据库再引用
 harness-switch operations                    # 操作收据，最新在前
@@ -272,8 +274,9 @@ Web 会话保存在 `~/.harness-switch/sessions.json`（同样是 `0600`），�
 | `HSW_BACKUP_RETAIN` | `10` | 保留的快照数量。 |
 | `HSW_JOURNAL_RETAIN` | `50` | 保留的操作收据数量。 |
 | `HSW_PUBLIC_DIR` | 自动 | 可选，覆盖前端构建产物目录。 |
+| `HSW_DESKTOP_GATEWAY_PORT` | `18788` | 写入 `Claude-3p/hsw-gateway/` 的 Claude Desktop 本机网关所使用的回环端口。激活配置时读取，仅当端口被其他程序占用时才需要修改。 |
 
-定位各工具配置时，会遵循它们自己的覆盖变量：`CODEX_HOME`、`KIMI_CODE_HOME` 和 `PI_CODING_AGENT_DIR`。
+定位各工具配置时，会遵循它们自己的覆盖变量：`CLAUDE_DESKTOP_3P_HOME`、`CODEX_HOME`、`KIMI_CODE_HOME` 和 `PI_CODING_AGENT_DIR`。
 
 ## HTTP API
 
@@ -313,7 +316,7 @@ Web 会话保存在 `~/.harness-switch/sessions.json`（同样是 `0600`），�
 | `POST` | `/api/drift/:harnessId/reapply` | 按激活配置重写 live 文件 |
 | `POST` | `/api/drift/:harnessId/adopt` | 把 live 文件读回配置记录 |
 | `GET` | `/api/doctor` | 只读诊断（`?probe=1` 会额外测试每个激活配置的端点） |
-| `GET` | `/api/scan` | 五个工具磁盘上已有的 provider；只读，凭据以掩码返回 |
+| `GET` | `/api/scan` | 各工具磁盘上已有的 provider；只读，凭据以掩码返回 |
 | `POST` | `/api/scan/import` | 把选中的候选存成配置或凭据库条目；不改动工具本身的配置 |
 | `GET` | `/api/operations` | 操作收据，最新在前（`?harness=claude` 可按 Harness 过滤） |
 | `GET` | `/api/operations/:id` | 单条收据 |

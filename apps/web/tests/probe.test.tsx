@@ -281,9 +281,7 @@ test('a listed model that does not answer renders red under a green catalog line
 
   // Both verdicts are shown: the endpoint is reachable and the model still cannot serve.
   expect(await screen.findByText('连接正常 · 42ms · 2 个模型')).toBeInTheDocument();
-  expect(
-    await screen.findByText('模型 model-a 的补全请求返回 HTTP 500：目录里有这个模型，但它无法作答'),
-  ).toBeInTheDocument();
+  expect(await screen.findByText('模型 model-a 的补全请求返回 HTTP 500')).toBeInTheDocument();
 });
 
 test('a working model reports its own success line', async () => {

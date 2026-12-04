@@ -30,6 +30,13 @@ const CLIPROXY: Preset = {
 /** Fills the Base URL for the endpoints people reach for most; not an exhaustive list. */
 export const PRESETS: Record<HarnessId, Preset[]> = {
   claude: ANTHROPIC_COMPATIBLE,
+  'claude-desktop': [
+    {
+      id: 'anthropicApi',
+      baseUrl: 'https://api.anthropic.com',
+      extras: { authScheme: 'x-api-key' },
+    },
+  ],
   codex: OPENAI_COMPATIBLE,
   kimi: OPENAI_COMPATIBLE,
   pi: [

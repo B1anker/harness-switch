@@ -57,6 +57,7 @@ export interface IEnvironmentService {
   /** Config roots of the managed harnesses for the request's selected Unix user. */
   readonly harnessHomes: {
     claude: string;
+    claudeDesktop: string;
     codex: string;
     kimiCode: string;
     piAgent: string;
@@ -140,8 +141,13 @@ export class EnvironmentService implements IEnvironmentService {
   }
 
   get harnessHomes() {
+    const owned = this.currentUser.username === this.defaultUser.username;
     return {
       claude: join(this.homeDir, '.claude'),
+      claudeDesktop: this.overriddenHome(
+        'CLAUDE_DESKTOP_3P_HOME',
+        resolveClaudeDesktop3pHome(this.homeDir, owned),
+      ),
       codex: this.overriddenHome('CODEX_HOME', join(this.homeDir, '.codex')),
       kimiCode: this.overriddenHome('KIMI_CODE_HOME', join(this.homeDir, '.kimi-code')),
       piAgent: this.overriddenHome('PI_CODING_AGENT_DIR', join(this.homeDir, '.pi', 'agent')),
@@ -203,6 +209,26 @@ function resolveDefaultUser(): LocalUser {
     gid: info.gid,
     homeDir: process.env.HSW_HOME_DIR || homedir(),
   };
+}
+
+/**
+ * Matches Claude Desktop's `Ni()` userData-3p directory per OS, while staying inside a
+ * sandboxed `HSW_HOME_DIR` or peer Unix user's home instead of leaking into the host's
+ * `LOCALAPPDATA` / `XDG_CONFIG_HOME`.
+ */
+function resolveClaudeDesktop3pHome(homeDir: string, isDefaultUser: boolean): string {
+  const useProcessEnv = isDefaultUser && !process.env.HSW_HOME_DIR;
+  if (process.platform === 'darwin') {
+    return join(homeDir, 'Library', 'Application Support', 'Claude-3p');
+  }
+  if (process.platform === 'win32') {
+    const localAppData = useProcessEnv ? process.env.LOCALAPPDATA : undefined;
+    return localAppData
+      ? join(localAppData, 'Claude-3p')
+      : join(homeDir, 'AppData', 'Local', 'Claude-3p');
+  }
+  const xdgConfig = useProcessEnv ? process.env.XDG_CONFIG_HOME : undefined;
+  return xdgConfig ? join(xdgConfig, 'Claude-3p') : join(homeDir, '.config', 'Claude-3p');
 }
 
 /** Falls back to a two-day idle window when the override is missing or not a positive number. */
