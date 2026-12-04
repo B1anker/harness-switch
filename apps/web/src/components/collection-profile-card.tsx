@@ -1,5 +1,5 @@
 import type { HarnessSummary, ProfilePublic } from '@seaveyon/harness-switch-shared';
-import { Play, Sparkles } from 'lucide-react';
+import { Play } from 'lucide-react';
 import { useState } from 'react';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
@@ -82,6 +82,18 @@ export function CollectionProfileCard({
         <div className="min-w-0">
           <div className="flex flex-wrap items-center gap-2">
             <p className="font-medium">{favorite?.name ?? group.selected.name}</p>
+            {group.favoriteId ? (
+              <Button
+                size="sm"
+                variant="outline"
+                title={t('favorites.edit')}
+                className="h-6 rounded-full px-2 text-xs"
+                disabled={!onOpenTemplate}
+                onClick={() => onOpenTemplate?.(group.favoriteId!)}
+              >
+                {t('templates.tag')}
+              </Button>
+            ) : null}
             {active ? <Badge>{t(words.appliedBadge)}</Badge> : null}
             <Badge variant="outline">
               {t('favorites.scheme.collectionProfile', { count: options.length })}
@@ -130,16 +142,6 @@ export function CollectionProfileCard({
                 ? words.appliedBadge
                 : words.apply,
           )}
-        </Button>
-        <Button
-          size="icon"
-          variant="ghost"
-          aria-label={t('favorites.scheme.manageCollection')}
-          title={t('favorites.scheme.manageCollection')}
-          disabled={!onOpenTemplate || !group.favoriteId}
-          onClick={() => onOpenTemplate?.(group.favoriteId!)}
-        >
-          <Sparkles />
         </Button>
       </div>
     </div>

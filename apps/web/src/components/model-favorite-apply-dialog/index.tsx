@@ -1,4 +1,4 @@
-import { Check, ShieldCheck } from 'lucide-react';
+import { Check } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
 import {
   Dialog,
@@ -147,11 +147,6 @@ function SingleFavoriteApplyDialog(props: ApplyDialogProps) {
                 inert={step !== 1 || busy || flow.uncertain}
                 className="flex h-full w-1/2 shrink-0 flex-col gap-4 overflow-y-auto overscroll-contain bg-muted/20 p-6 sm:px-8"
               >
-                {noChannel ? null : (
-                  <p className="shrink-0 text-sm text-muted-foreground">
-                    {t('favorites.modeHint.activate')}
-                  </p>
-                )}
                 {quickHarness ? (
                   <QuickPreview
                     connections={flow.connections}
@@ -179,10 +174,6 @@ function SingleFavoriteApplyDialog(props: ApplyDialogProps) {
                           0,
                         ),
                       })}
-                    </p>
-                    <p className="flex items-center gap-2 text-xs text-muted-foreground">
-                      <ShieldCheck className="size-4 shrink-0" />
-                      {t('favorites.autoBackupNotice')}
                     </p>
                     <PreviewTabs key={plan.id} items={plan.items} />
                   </>

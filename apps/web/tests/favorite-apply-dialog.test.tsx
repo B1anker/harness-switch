@@ -267,3 +267,80 @@ test('an expired plan offers a fresh preview and does not report completion', as
   await waitFor(() => expect(useAppStore.getState().favoritePlan?.id).toBe('fresh-plan'));
   expect(screen.getByRole('button', { name: '确认保存并切换 1 个工具' })).toBeEnabled();
 });
+
+test('review step promotes batch summary, omits redundant notices, and switches file diffs with tabs', () => {
+  const favorite = favoriteFixture('cpa', 'agent-router/deepseek-v4.1-flash');
+  const base = favoritePlanFixture(favorite);
+  const plan = {
+    ...base,
+    items: [
+      {
+        ...base.items[0]!,
+        harness: 'claude-desktop' as const,
+        profile: 'cpa',
+        nativeFiles: [
+          { key: 'gatewayEntry', changed: true, before: '{"old":1}', after: '{"new":2}' },
+          { key: 'libraryMeta', changed: true, before: null, after: '{"appliedId":"hsw"}' },
+        ],
+      },
+    ],
+  };
+  setStoreState({
+    harnesses: [
+      harnessFixture({
+        id: 'claude-desktop',
+        label: 'Claude Desktop',
+        targets: [
+          {
+            key: 'gatewayEntry',
+            label: 'configLibrary/entry.json',
+            path: '/Users/tester/Claude-3p/configLibrary/entry.json',
+            format: 'json',
+          },
+          {
+            key: 'libraryMeta',
+            label: 'configLibrary/_meta.json',
+            path: '/Users/tester/Claude-3p/configLibrary/_meta.json',
+            format: 'json',
+          },
+        ],
+      }),
+    ],
+    favoritePlan: plan,
+    favoriteTargets: { [favorite.id]: [favoriteTargetFixture(favorite)] },
+  });
+  stubStoreActions(['loadFavoriteTargets']);
+
+  renderWithI18n(
+    <ModelFavoriteApplyDialog
+      favorite={favorite}
+      initialItems={plan.items}
+      initialPreview
+      onClose={() => undefined}
+    />,
+  );
+
+  const reviewSection = screen.getByRole('region', { name: '预览并确认' });
+  expect(within(reviewSection).getByText(/本次处理 1 个工具/)).toBeInTheDocument();
+  expect(
+    within(reviewSection).queryByText('保存配置，并让所选工具立即切换到这份配置。'),
+  ).toBeNull();
+  expect(within(reviewSection).queryByText(/恢复时间线/)).toBeNull();
+  expect(within(reviewSection).queryByText(/轻量网关转发/)).toBeNull();
+
+  const fileTabList = within(reviewSection).getByRole('tablist', { name: '原生文件变更' });
+  expect(
+    within(fileTabList).getByRole('tab', { name: /configLibrary\/entry\.json/ }),
+  ).toHaveAttribute('aria-selected', 'true');
+  expect(
+    within(reviewSection).getByText('/Users/tester/Claude-3p/configLibrary/entry.json'),
+  ).toBeInTheDocument();
+  expect(
+    within(reviewSection).queryByText('/Users/tester/Claude-3p/configLibrary/_meta.json'),
+  ).toBeNull();
+
+  fireEvent.click(within(fileTabList).getByRole('tab', { name: /configLibrary\/_meta\.json/ }));
+  expect(
+    within(reviewSection).getByText('/Users/tester/Claude-3p/configLibrary/_meta.json'),
+  ).toBeInTheDocument();
+});

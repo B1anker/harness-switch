@@ -159,6 +159,8 @@ export type {
   ScanResponse,
   ScanSource,
   SessionResponse,
+  TargetFileInspection,
+  TargetFilesResponse,
   TargetSpec,
   TransferConflict,
   TransferConflictPolicy,

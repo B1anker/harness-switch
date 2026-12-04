@@ -1,5 +1,5 @@
 import type { HarnessSummary, ProfilePublic } from '@seaveyon/harness-switch-shared';
-import { Copy, Pencil, Play, Sparkles, Trash2 } from 'lucide-react';
+import { Copy, Pencil, Play, Trash2 } from 'lucide-react';
 import { FavoriteLinkStatus } from '@/components/model-favorites/link-status';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
@@ -50,8 +50,20 @@ export function ProfileRow({
           )}
         />
         <div className="min-w-0">
-          <div className="flex items-center gap-2">
+          <div className="flex flex-wrap items-center gap-2">
             <p className="font-medium">{profile.name}</p>
+            {favoriteId ? (
+              <Button
+                size="sm"
+                variant="outline"
+                title={t('favorites.edit')}
+                className="h-6 rounded-full px-2 text-xs"
+                disabled={!onOpenTemplate}
+                onClick={() => onOpenTemplate?.(favoriteId)}
+              >
+                {t('templates.tag')}
+              </Button>
+            ) : null}
             {active ? <Badge>{t(words.appliedBadge)}</Badge> : null}
             {profile.overriddenTargets.length > 0 ? (
               <Badge variant="outline">{t('harness.manualOverride')}</Badge>
@@ -66,9 +78,7 @@ export function ProfileRow({
               {configuredModel(profile, t)}
             </p>
           }
-          {profile.modelFavorite ? (
-            <FavoriteLinkStatus profile={profile} onOpenTemplate={onOpenTemplate} />
-          ) : null}
+          {profile.modelFavorite ? <FavoriteLinkStatus profile={profile} /> : null}
         </div>
       </div>
       <div className="flex shrink-0 items-center gap-1.5 self-end sm:self-auto">
@@ -89,18 +99,7 @@ export function ProfileRow({
                 : words.apply,
           )}
         </Button>
-        {favoriteId ? (
-          <Button
-            size="icon"
-            variant="ghost"
-            aria-label={t('favorites.edit')}
-            title={t('favorites.edit')}
-            disabled={!onOpenTemplate}
-            onClick={() => onOpenTemplate?.(favoriteId)}
-          >
-            <Sparkles />
-          </Button>
-        ) : (
+        {!favoriteId ? (
           <Button
             size="icon"
             variant="ghost"
@@ -109,7 +108,7 @@ export function ProfileRow({
           >
             <Pencil />
           </Button>
-        )}
+        ) : null}
         <Button
           size="icon"
           variant="ghost"

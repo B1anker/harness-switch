@@ -158,15 +158,10 @@ export function CollectionApply({
               error={chosen ? undefined : t('favorites.scheme.defaultIncompatible')}
             />
           </>
+        ) : preview ? (
+          <ModelsPreview preview={preview} />
         ) : (
-          <>
-            <p className="text-sm text-muted-foreground">{t('favorites.modeHint.activate')}</p>
-            {preview ? (
-              <ModelsPreview preview={preview} />
-            ) : (
-              <p role="status">{t('activate.loading')}</p>
-            )}
-          </>
+          <p role="status">{t('activate.loading')}</p>
         )}
         {error ? <Alert>{error}</Alert> : null}
         <p role="status" className="min-h-5 text-sm">

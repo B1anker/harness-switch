@@ -368,7 +368,71 @@ test('a template-linked profile opens the template instead of the profile editor
   );
 
   expect(screen.queryByRole('button', { name: '编辑 openrouter-main' })).toBeNull();
-  fireEvent.click(screen.getByRole('button', { name: '编辑模板' }));
+  expect(screen.queryByRole('button', { name: '编辑模板' })).toBeNull();
+  fireEvent.click(screen.getByRole('button', { name: '模板' }));
   expect(opened).toEqual([favoriteId]);
   expect(edited).toEqual([]);
+});
+
+test('lists all write targets with full paths and previews redacted file contents', async () => {
+  stubFetch((url) => {
+    if (url.endsWith('/targets')) {
+      return {
+        targets: [
+          {
+            key: 'settings',
+            label: 'settings.json',
+            path: '/Users/tester/very/long/path/to/.claude/settings.json',
+            format: 'json',
+            status: 'present',
+            content: '{\n  "env": {\n    "ANTHROPIC_AUTH_TOKEN": "[redacted]"\n  }\n}\n',
+          },
+          {
+            key: 'gateway',
+            label: 'hsw-gateway/config.json',
+            path: '/Users/tester/very/long/path/to/hsw-gateway/config.json',
+            format: 'json',
+            status: 'missing',
+            content: null,
+          },
+        ],
+      };
+    }
+    return status(500, { error: 'offline' });
+  });
+
+  render(
+    <HarnessCard
+      harness={harnessFixture({
+        targets: [
+          {
+            key: 'settings',
+            label: 'settings.json',
+            path: '/Users/tester/very/long/path/to/.claude/settings.json',
+            format: 'json',
+          },
+          {
+            key: 'gateway',
+            label: 'hsw-gateway/config.json',
+            path: '/Users/tester/very/long/path/to/hsw-gateway/config.json',
+            format: 'json',
+          },
+        ],
+      })}
+      onAdd={() => {}}
+      onEdit={() => {}}
+    />,
+  );
+
+  expect(
+    screen.getByText('/Users/tester/very/long/path/to/.claude/settings.json'),
+  ).toBeInTheDocument();
+  expect(
+    screen.getByText('/Users/tester/very/long/path/to/hsw-gateway/config.json'),
+  ).toBeInTheDocument();
+
+  fireEvent.click(screen.getByRole('button', { name: /hsw-gateway\/config\.json/ }));
+  expect(await screen.findByText(/尚未生成该文件/)).toBeInTheDocument();
+  fireEvent.click(screen.getByRole('tab', { name: /settings\.json/ }));
+  expect(await screen.findByText(/ANTHROPIC_AUTH_TOKEN/)).toBeInTheDocument();
 });

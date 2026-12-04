@@ -1,5 +1,5 @@
 import type { HarnessSummary, ProfilePublic } from '@seaveyon/harness-switch-shared';
-import { CircleUserRound, Pencil, Plus, ShieldCheck } from 'lucide-react';
+import { CircleUserRound, Eye, FileCode2, Pencil, Plus, ShieldCheck } from 'lucide-react';
 import { type ReactNode, useState } from 'react';
 import { ActivateDialog } from '@/components/activate-dialog';
 import { CollectionProfileCard } from '@/components/collection-profile-card';
@@ -17,8 +17,10 @@ import {
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardDescription, CardTitle } from '@/components/ui/card';
+import { WriteTargetsDialog } from '@/components/write-targets-dialog';
 import { harnessWords } from '@/lib/harness-words';
 import { useTranslation } from '@/lib/i18n';
+import { specText } from '@/lib/messages';
 import { profileDisplayName, profileGroups } from '@/lib/profile-groups';
 import { useAppStore } from '@/stores/app-store';
 
@@ -47,6 +49,7 @@ export function HarnessCard({
   const [pendingName, setPendingName] = useState<string | null>(null);
   const [activating, setActivating] = useState<ProfilePublic | null>(null);
   const [activatingOfficial, setActivatingOfficial] = useState(false);
+  const [previewTargetKey, setPreviewTargetKey] = useState<string | null>(null);
   const official = harness.official;
   const linkedOfficialProfile = official?.linkedProfileName
     ? harness.profiles.find((profile) => profile.name === official.linkedProfileName)
@@ -75,34 +78,79 @@ export function HarnessCard({
     <div className="space-y-6">
       <Card className="overflow-hidden border-primary/10">
         <CardContent className="p-5 sm:p-6">
-          <div className="grid gap-5 sm:grid-cols-[minmax(0,1fr)_minmax(15rem,0.85fr)] sm:divide-x">
-            <div className="min-w-0 sm:pr-5">
-              <div className="flex items-center gap-2 text-xs text-muted-foreground">
-                <span className="size-2 rounded-full bg-primary shadow-[0_0_0_4px_rgb(99_91_255/0.1)]" />
-                {t(words.applied)}
-              </div>
-              <CardTitle className="mt-3 truncate text-xl">
-                {activeName === null
-                  ? t('harness.inactive')
-                  : t('harness.activeNamed', { name: activeName })}
-              </CardTitle>
-              <CardDescription className="mt-1">
-                {activeName === null
-                  ? t('harness.currentInactive')
-                  : t('harness.current', { name: activeName })}
-              </CardDescription>
+          <div>
+            <div className="flex items-center gap-2 text-xs text-muted-foreground">
+              <span className="size-2 rounded-full bg-primary shadow-[0_0_0_4px_rgb(99_91_255/0.1)]" />
+              {t(words.applied)}
             </div>
-            <div className="min-w-0 sm:pl-5">
-              <p className="text-xs text-muted-foreground">{t('harness.writeTargets')}</p>
-              <p className="mt-3 truncate font-mono text-sm">
-                {harness.targets[0]?.path ?? t('harness.noTargetFile')}
-              </p>
-              {harness.targets.length > 1 ? (
-                <p className="mt-1 text-xs text-muted-foreground">
-                  {t('harness.moreFiles', { count: harness.targets.length - 1 })}
+            <CardTitle className="mt-3 truncate text-xl">
+              {activeName === null
+                ? t('harness.inactive')
+                : t('harness.activeNamed', { name: activeName })}
+            </CardTitle>
+            <CardDescription className="mt-1">
+              {activeName === null
+                ? t('harness.currentInactive')
+                : t('harness.current', { name: activeName })}
+            </CardDescription>
+          </div>
+          <div className="mt-5 border-t pt-4">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div className="flex items-center gap-2">
+                <p className="text-xs font-medium text-muted-foreground">
+                  {t('harness.writeTargets')}
                 </p>
+                {harness.targets.length > 0 ? (
+                  <Badge variant="secondary" className="px-1.5 py-0 text-[11px]">
+                    {harness.targets.length}
+                  </Badge>
+                ) : null}
+              </div>
+              {harness.targets.length > 0 ? (
+                <Button
+                  variant="ghost"
+                  size="sm"
+                  className="h-7 gap-1.5 px-2.5 text-xs"
+                  onClick={() => setPreviewTargetKey(harness.targets[0]!.key)}
+                >
+                  <Eye className="size-3.5" />
+                  {t('harness.previewTargets')}
+                </Button>
               ) : null}
             </div>
+            {harness.targets.length === 0 ? (
+              <p className="mt-2 font-mono text-sm text-muted-foreground">
+                {t('harness.noTargetFile')}
+              </p>
+            ) : (
+              <div className="mt-2.5 grid gap-2">
+                {harness.targets.map((target) => (
+                  <button
+                    key={target.key}
+                    type="button"
+                    onClick={() => setPreviewTargetKey(target.key)}
+                    className="group flex w-full cursor-pointer flex-col gap-1 rounded-lg border bg-muted/20 px-3 py-2 text-left transition-colors hover:border-primary/25 hover:bg-muted/45 focus-visible:outline-2 focus-visible:outline-ring"
+                  >
+                    <span className="flex items-center gap-2">
+                      <FileCode2 className="size-3.5 shrink-0 text-muted-foreground transition-colors group-hover:text-primary" />
+                      <span className="font-mono text-xs font-medium text-foreground">
+                        {specText(t, target.labelCode, target.label)}
+                      </span>
+                      <Badge
+                        variant="outline"
+                        className="px-1.5 py-0 font-mono text-[10px] uppercase"
+                      >
+                        {target.format}
+                      </Badge>
+                      <Eye className="ml-auto size-3.5 shrink-0 text-muted-foreground opacity-60 transition-opacity group-hover:opacity-100" />
+                    </span>
+                    <span className="break-all pl-5.5 font-mono text-xs leading-relaxed text-muted-foreground">
+                      {target.path}
+                    </span>
+                  </button>
+                ))}
+              </div>
+            )}
           </div>
           <div className="mt-5 flex items-start gap-3 border-t pt-4 text-sm text-muted-foreground">
             <span className="flex size-8 shrink-0 items-center justify-center rounded-lg bg-primary/[0.08] text-primary">
@@ -225,6 +273,14 @@ export function HarnessCard({
           official
           open
           onOpenChange={(open) => !open && setActivatingOfficial(false)}
+        />
+      ) : null}
+      {previewTargetKey !== null ? (
+        <WriteTargetsDialog
+          harness={harness}
+          initialKey={previewTargetKey}
+          open
+          onOpenChange={(open) => !open && setPreviewTargetKey(null)}
         />
       ) : null}
       <AlertDialog

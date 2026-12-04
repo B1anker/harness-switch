@@ -229,6 +229,16 @@ export type PreviewResponse = {
   targets: PreviewTarget[];
 };
 
+export type TargetFileInspection = TargetSpec & {
+  status: 'present' | 'missing' | 'invalid';
+  /** Live file content on disk with secrets masked; null when missing or unreadable. */
+  content: string | null;
+};
+
+export type TargetFilesResponse = {
+  targets: TargetFileInspection[];
+};
+
 export type ActivateResponse = {
   ok: true;
   envFile: string;

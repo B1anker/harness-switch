@@ -37,7 +37,7 @@ import { fileURLToPath } from 'node:url';
 
 // Bump on every change a running gateway must pick up: the helper restarts any gateway
 // reporting a different version.
-const SCRIPT_VERSION = 1;
+const SCRIPT_VERSION = 2;
 
 const SCRIPT_PATH = fileURLToPath(import.meta.url);
 const CONFIG_PATH = join(dirname(SCRIPT_PATH), 'config.json');
@@ -55,6 +55,7 @@ const RESPONSE_HEADERS = [
   'request-id',
   'x-request-id',
   'retry-after',
+  'x-should-retry',
 ];
 const MAX_BODY_BYTES = 32 * 1024 * 1024;
 const HELPER_PROBE_TIMEOUT_MS = 300;
@@ -274,11 +275,12 @@ async function dispatch(request, response, state) {
   if (request.method === 'GET' && url.pathname === MODELS_PATH) {
     const { routes } = config;
     return sendJson(response, 200, {
-      data: routes.map((route) => ({
+      data: routes.map((route, index) => ({
         type: 'model',
         id: route.id,
         display_name: route.displayName,
         created_at: '2026-01-01T00:00:00Z',
+        ...(index === 0 ? { anthropic_family_tier: 'sonnet', is_family_default: true } : {}),
       })),
       has_more: false,
       first_id: routes[0].id,
@@ -399,7 +401,10 @@ function rewrite(raw, routes) {
       'Model is not configured for this gateway.',
     );
   }
-  return Buffer.from(JSON.stringify({ ...body, model }));
+  // Non-Claude upstreams do not run Anthropic's server-side Auto mode classifier and may
+  // reject unknown top-level 'safeguards' payloads with 400/422/500.
+  const { safeguards: _safeguards, ...forwarded } = body;
+  return Buffer.from(JSON.stringify({ ...forwarded, model }));
 }
 
 function resolveModel(requested, routes) {
@@ -407,12 +412,24 @@ function resolveModel(requested, routes) {
   if (exact) {
     return exact.upstream;
   }
-  const tier = requested.toLowerCase().replace(/^claude-/, '');
-  if (!TIER_NAMES.includes(tier)) {
+  const tier = resolveTier(requested);
+  if (!tier) {
     return undefined;
   }
   const preferred = routes.find((route) => route.upstream.toLowerCase().includes(tier));
   return preferred ? preferred.upstream : routes[0].upstream;
+}
+
+function resolveTier(requested) {
+  const lower = requested.toLowerCase();
+  if (TIER_NAMES.includes(lower)) {
+    return lower;
+  }
+  // Built-in safety checks and subagents send versioned Claude IDs (e.g. claude-sonnet-5).
+  if (!lower.includes('claude')) {
+    return undefined;
+  }
+  return TIER_NAMES.find((tier) => lower.includes(tier));
 }
 
 function upstreamUrl(baseUrl, url, port) {
@@ -444,9 +461,22 @@ function upstreamHeaders(request, config, payload) {
     'accept-encoding': 'identity',
   };
   for (const name of FORWARDED_HEADERS) {
-    const value = request.headers[name];
-    if (value) {
-      headers[name] = Array.isArray(value) ? value.join(', ') : value;
+    const raw = request.headers[name];
+    if (!raw) {
+      continue;
+    }
+    const joined = Array.isArray(raw) ? raw.join(', ') : raw;
+    if (name === 'anthropic-beta') {
+      const filtered = joined
+        .split(',')
+        .map((token) => token.trim())
+        .filter((token) => token && !/^dangerous-tool-use-/i.test(token))
+        .join(',');
+      if (filtered) {
+        headers[name] = filtered;
+      }
+    } else {
+      headers[name] = joined;
     }
   }
   if (config.upstreamAuthScheme === 'x-api-key') {

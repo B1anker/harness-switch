@@ -7,6 +7,8 @@ import { Badge } from '@/components/ui/badge';
 import { Disclosure } from '@/components/ui/disclosure';
 import { formatTokenField } from '@/lib/format-tokens';
 import { useTranslation } from '@/lib/i18n';
+import { specText } from '@/lib/messages';
+import { useAppStore } from '@/stores/app-store';
 
 export function FavoritePreview({
   item,
@@ -16,6 +18,9 @@ export function FavoritePreview({
   embedded?: boolean;
 }) {
   const { t } = useTranslation();
+  const harness = useAppStore((state) =>
+    state.harnesses.find((entry) => entry.id === item.harness),
+  );
   return (
     <article
       className={embedded ? 'mt-3 border-t' : 'overflow-hidden rounded-xl border bg-card shadow-sm'}
@@ -41,11 +46,6 @@ export function FavoritePreview({
           </p>
           <Badge variant="outline">{t(`favorites.modeLabel.${item.mode}`)}</Badge>
         </div>
-        {item.harness === 'claude-desktop' ? (
-          <p className="text-sm text-muted-foreground">
-            {t('harness.field.claudeDesktop.envNote')}
-          </p>
-        ) : null}
         {item.projection.notRepresented.length ? (
           <Alert variant="warning">
             {t('favorites.notRepresented')}:{' '}
@@ -70,12 +70,17 @@ export function FavoritePreview({
               <ConfigDiffs
                 collapseUnchanged
                 intent="apply"
-                files={item.nativeFiles.map((file) => ({
-                  path: file.key,
-                  existed: file.before !== null,
-                  currentContent: file.before,
-                  content: file.after,
-                }))}
+                files={item.nativeFiles.map((file) => {
+                  const target = harness?.targets.find((entry) => entry.key === file.key);
+                  return {
+                    path: file.key,
+                    label: target ? specText(t, target.labelCode, target.label) : undefined,
+                    displayPath: target?.path,
+                    existed: file.before !== null,
+                    currentContent: file.before,
+                    content: file.after,
+                  };
+                })}
               />
             ) : (
               <Alert variant="warning">{t('favorites.previewBlocked')}</Alert>

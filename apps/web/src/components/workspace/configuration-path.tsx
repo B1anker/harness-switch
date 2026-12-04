@@ -41,9 +41,6 @@ export function CurrentConfigurationPath({ harness }: { harness: HarnessSummary 
           ]}
           edges={[flowEdge('source', 'model'), flowEdge('model', 'tool')]}
         />
-        <p className="text-xs leading-relaxed text-muted-foreground">
-          {t('workspace.currentChainHint')}
-        </p>
       </section>
     </>
   );
