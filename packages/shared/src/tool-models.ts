@@ -1,6 +1,6 @@
 import { z } from 'zod';
 import { ERROR_CODES } from './errors';
-import { favoriteConnectionFieldsSchema } from './model-favorites';
+import { favoriteConnectionFieldsSchema, favoriteConnectionSchema } from './model-favorites';
 
 export const toolModelsHarnessSchema = z.enum(['kimi', 'dsh']);
 export type ToolModelsHarness = z.infer<typeof toolModelsHarnessSchema>;
@@ -8,7 +8,13 @@ export const toolModelItemSchema = z.object({
   id: z.uuid(),
   source: z.discriminatedUnion('kind', [
     z.object({ kind: z.literal('profile'), name: z.string().min(1).max(120) }),
-    z.object({ kind: z.literal('favorite'), favoriteId: z.uuid(), connectionId: z.uuid() }),
+    z.object({
+      kind: z.literal('favorite'),
+      favoriteId: z.uuid(),
+      connectionId: z.uuid(),
+      /** Local copy that keeps this model usable after the template removes the channel. */
+      snapshot: favoriteConnectionSchema.optional(),
+    }),
   ]),
   factOverrides: favoriteConnectionFieldsSchema.shape.factOverrides,
   preferenceOverrides: favoriteConnectionFieldsSchema.shape.preferenceOverrides,

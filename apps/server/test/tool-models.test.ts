@@ -334,7 +334,7 @@ test('legacy active profiles start as a singleton and adding models does not cha
 });
 
 test('changing a template model removes its previous native slot without deleting siblings', async () => {
-  const { app, favorites, request, apply, adapter, current } = await setup('dsh');
+  const { app, favorites, request, apply, models, adapter, current } = await setup('dsh');
   request.draft.defaultItemId = request.draft.items[0]!.id;
   await apply();
   const favorite = favorites[0]!;
@@ -342,7 +342,7 @@ test('changing a template model removes its previous native slot without deletin
     expectedRevision: 1,
     connections: [{ ...favorite.connections[0], requestModelId: 'replacement-model' }],
   });
-  request.expectedRevision = 1;
+  request.expectedRevision = models.get('dsh').revision;
   await apply();
   expect(
     adapter.detect!(current())

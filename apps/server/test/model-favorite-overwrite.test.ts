@@ -528,7 +528,7 @@ test('a diverged profile blocks until the overwrite consent is set', async () =>
   ).toBeLessThan(400);
 });
 
-test('an active collection-managed configuration remaps metadata and waits for collection apply', async () => {
+test('an active collection binding keeps its model snapshot without an overwrite decision', async () => {
   const { app, favorite, provider, removeId, preview, draft } = await setup();
   const models = app.services.get(IToolModelsService);
   const itemId = randomUUID();
@@ -578,40 +578,27 @@ test('an active collection-managed configuration remaps metadata and waits for c
     }),
   ]);
   const targetId = randomUUID();
-  const remaps = [
-    {
-      harness: 'kimi',
-      itemId,
-      fromConnectionId: removeId,
-      resolution: 'chosen' as const,
-      connectionId: targetId,
-      overwriteDiverged: false,
-      ignorePreference: false,
-    },
-  ];
   const connections = [favorite.connections[0], replacement(targetId, provider.id)];
-  const result = await preview(connections, remaps);
+  const result = await preview(connections);
   expect(result.blockers).toHaveLength(0);
   expect(result.items).toHaveLength(0);
-  expect(result.affected).toHaveLength(1);
-  expect(result.affected[0]).toMatchObject({
-    itemId,
-    collectionId: favorite.id,
-    inUse: true,
-  });
+  expect(result.affected).toHaveLength(0);
   const nativeBefore = app.services
     .get(IFileService)
     .readOptional(sandbox.home('.kimi-code', 'config.toml'));
   const response = await app.patch(`/api/model-favorites/${favorite.id}`, {
     expectedRevision: favorite.revision,
     ...draft(connections),
-    overwriteApprovalId: result.id,
-    connectionRemaps: remaps,
   });
   expect(response.ok).toBe(true);
   expect(models.favoriteDraftItems(favorite.id)[0]).toMatchObject({
     itemId,
-    connectionId: targetId,
+    connectionId: removeId,
+  });
+  expect(models.get('kimi').draft.items[0]!.source).toMatchObject({
+    kind: 'favorite',
+    connectionId: removeId,
+    snapshot: { id: removeId, requestModelId: 'model-old' },
   });
   expect(app.services.get(IActivationService).getActive('kimi')).toMatchObject({
     toolModelId: favorite.id,
@@ -624,7 +611,7 @@ test('an active collection-managed configuration remaps metadata and waits for c
   ).toBe(nativeBefore);
 });
 
-test('an idle collection-managed configuration remaps its link and its own draft item only', async () => {
+test('an idle collection binding keeps its own snapshot without an overwrite decision', async () => {
   const { app, favorite, provider, removeId, link, preview, draft } = await setup();
   await link('kimi', 'col', removeId);
   const models = app.services.get(IToolModelsService);
@@ -658,28 +645,14 @@ test('an idle collection-managed configuration remaps its link and its own draft
     .get(IFileService)
     .writeJson(app.services.get(IEnvironmentService).files.toolModels, store);
   const targetId = randomUUID();
-  const remaps = [
-    {
-      harness: 'kimi',
-      itemId,
-      fromConnectionId: removeId,
-      resolution: 'chosen',
-      connectionId: targetId,
-      overwriteDiverged: false,
-      ignorePreference: false,
-    },
-  ];
   const connections = [favorite.connections[0], replacement(targetId, provider.id)];
-  const result = await preview(connections, remaps);
+  const result = await preview(connections);
   expect(result.blockers).toHaveLength(0);
   expect(result.items).toHaveLength(0);
-  expect(result.affected).toHaveLength(1);
-  expect(result.affected[0]).toMatchObject({ harness: 'kimi', itemId });
+  expect(result.affected).toHaveLength(0);
   await app.patch(`/api/model-favorites/${favorite.id}`, {
     expectedRevision: favorite.revision,
     ...draft(connections),
-    overwriteApprovalId: result.id,
-    connectionRemaps: remaps,
   });
   // The legacy internal projection is not a second owner and stays untouched.
   expect(profiles.get('kimi', 'col')!.modelFavorite!.connectionId).toBe(removeId);
@@ -688,13 +661,16 @@ test('an idle collection-managed configuration remaps its link and its own draft
       harness: 'kimi',
       itemId,
       favoriteId: favorite.id,
-      connectionId: targetId,
+      connectionId: removeId,
       profile: 'col',
     },
   ]);
+  expect(models.get('kimi').draft.items[0]!.source).toMatchObject({
+    snapshot: { id: removeId, requestModelId: 'model-old' },
+  });
 });
 
-test('a tool-models draft sourcing a removed channel without a previewed decision blocks the order', async () => {
+test('a removed tool-model channel adds no decision beside an ordinary linked profile', async () => {
   const { app, favorite, provider, removeId, link, preview } = await setup();
   await link('pi', 'daily', removeId);
   const models = app.services.get(IToolModelsService);
@@ -715,28 +691,23 @@ test('a tool-models draft sourcing a removed channel without a previewed decisio
   });
   const targetId = randomUUID();
   const result = await preview([favorite.connections[0], replacement(targetId, provider.id)]);
-  expect(result.affected).toHaveLength(2);
-  expect(result.affected.find((row) => row.itemId === itemId)).toMatchObject({
-    harness: 'kimi',
-    itemId,
-    collectionManaged: true,
+  expect(result.affected).toHaveLength(1);
+  expect(result.affected[0]).toMatchObject({
+    harness: 'pi',
+    profile: 'daily',
     resolution: 'none',
   });
+  expect(result.affected.some((row) => row.itemId === itemId)).toBe(false);
   expect(result.blockers).toEqual([
     expect.objectContaining({
       code: ERROR_CODES.favoriteConnectionInUse,
       harness: 'pi',
       profile: 'daily',
     }),
-    expect.objectContaining({
-      code: ERROR_CODES.favoriteConnectionInUse,
-      harness: 'kimi',
-      model: 'model-old',
-    }),
   ]);
 });
 
-test('a binding prunes removed non-default options without overwrite decisions', async () => {
+test('a binding retains a removed non-default option without an overwrite decision', async () => {
   const { app, favorite, keepId, removeId, draft, preview } = await setup();
   const models = app.services.get(IToolModelsService);
   const defaultItemId = randomUUID();
@@ -773,11 +744,25 @@ test('a binding prunes removed non-default options without overwrite decisions',
       connectionId: keepId,
       profile: undefined,
     },
+    {
+      harness: 'kimi',
+      itemId: removedItemId,
+      favoriteId: favorite.id,
+      connectionId: removeId,
+      profile: undefined,
+    },
   ]);
   expect(models.get('kimi').draft.defaultItemId).toBe(defaultItemId);
+  expect(models.get('kimi').draft.items[1]!.source).toMatchObject({
+    snapshot: { id: removeId, requestModelId: 'model-old' },
+  });
+  expect(models.collectionModelProfiles('kimi').map((model) => model.model)).toEqual([
+    'model-keep',
+    'model-old',
+  ]);
 });
 
-test('a binding remaps only its default model and prunes other removed options', async () => {
+test('a binding retains its default and sibling options when both channels are removed', async () => {
   const { app, favorite, provider, removeId, preview, draft } = await setup({ extraAccount: true });
   const secondRemoveId = favorite.connections[2]!.id;
   const firstItem = randomUUID();
@@ -799,27 +784,14 @@ test('a binding remaps only its default model and prunes other removed options',
     },
   });
   const targetId = randomUUID();
-  const remaps = [
-    {
-      itemId: firstItem,
-      fromConnectionId: removeId,
-      harness: 'kimi' as const,
-      resolution: 'chosen' as const,
-      connectionId: targetId,
-      overwriteDiverged: false,
-      ignorePreference: false,
-    },
-  ];
   const connections = [favorite.connections[0], replacement(targetId, provider.id)];
-  const result = await preview(connections, remaps);
+  const result = await preview(connections);
 
-  expect(result.affected.map((row) => row.itemId)).toEqual([firstItem]);
+  expect(result.affected).toEqual([]);
   expect(result.blockers).toEqual([]);
   const response = await app.patch(`/api/model-favorites/${favorite.id}`, {
     expectedRevision: favorite.revision,
     ...draft(connections),
-    overwriteApprovalId: result.id,
-    connectionRemaps: remaps,
   });
   expect(response.ok).toBe(true);
   expect(models.favoriteDraftItems(favorite.id)).toEqual([
@@ -827,13 +799,22 @@ test('a binding remaps only its default model and prunes other removed options',
       harness: 'kimi',
       itemId: firstItem,
       favoriteId: favorite.id,
-      connectionId: targetId,
+      connectionId: removeId,
+      profile: undefined,
+    },
+    {
+      harness: 'kimi',
+      itemId: secondItem,
+      favoriteId: favorite.id,
+      connectionId: secondRemoveId,
       profile: undefined,
     },
   ]);
+  expect(models.get('kimi').draft.defaultItemId).toBe(firstItem);
+  expect(models.collectionModelProfiles('kimi')).toHaveLength(2);
 });
 
-test('a failed binding update restores its remap and pruned options before retry', async () => {
+test('a failed binding update restores every local model snapshot before retry', async () => {
   const { app, favorite, provider, removeId, link, preview, draft } = await setup({
     extraAccount: true,
   });
@@ -876,23 +857,12 @@ test('a failed binding update restores its remap and pruned options before retry
     },
   });
   const firstTarget = randomUUID();
-  const remaps = [
-    {
-      itemId: firstItem,
-      connectionId: firstTarget,
-      fromConnectionId: removeId,
-      harness: 'kimi' as const,
-      resolution: 'chosen' as const,
-      overwriteDiverged: false,
-      ignorePreference: false,
-    },
-  ];
   const connections = [
     favorite.connections[0],
     replacement(firstTarget, provider.id, { label: 'new-a', requestModelId: 'model-new-a' }),
   ];
-  const result = await preview(connections, remaps);
-  expect(result.affected).toHaveLength(1);
+  const result = await preview(connections);
+  expect(result.affected).toHaveLength(0);
   expect(result.blockers).toHaveLength(0);
 
   const paths = [
@@ -912,8 +882,6 @@ test('a failed binding update restores its remap and pruned options before retry
   const request = {
     expectedRevision: favorite.revision,
     ...draft(connections),
-    overwriteApprovalId: result.id,
-    connectionRemaps: remaps,
   };
   await expectResponseError(
     await app.patch(`/api/model-favorites/${favorite.id}`, request),
@@ -932,10 +900,18 @@ test('a failed binding update restores its remap and pruned options before retry
       harness: 'kimi',
       itemId: firstItem,
       favoriteId: favorite.id,
-      connectionId: firstTarget,
+      connectionId: removeId,
       profile: 'col-a',
     },
+    {
+      harness: 'kimi',
+      itemId: secondItem,
+      favoriteId: favorite.id,
+      connectionId: secondRemoveId,
+      profile: 'col-b',
+    },
   ]);
+  expect(models.collectionModelProfiles('kimi')).toHaveLength(2);
 });
 
 test('the overwrite and follow-up previews redact all affected accounts and show the same diffs', async () => {

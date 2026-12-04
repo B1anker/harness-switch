@@ -595,18 +595,10 @@ export class ModelFavoriteApplyService implements IModelFavoriteApplyService {
     draft: FavoriteInput,
     remaps: OverwriteRemap[],
   ) {
-    // A Harness binding has one overwrite decision: the model it currently starts.
-    // Other model options follow the template and disappear when their channel is removed.
+    // Tool-model options are local to each Harness. Only ordinary linked profiles
+    // participate in the overwrite dialog; equivalent protocol copies still merge automatically.
     const draftItems = this.toolModels.favoriteDraftItems(favorite.id);
-    const refs: OverwriteReference[] = [
-      ...this.linkedReferences(favorite.id),
-      ...this.toolModels.favoriteBindingItems(favorite.id).map((item) => ({
-        harness: item.harness,
-        itemId: item.itemId,
-        collectionId: item.favoriteId,
-        connectionId: item.connectionId,
-      })),
-    ];
+    const refs: OverwriteReference[] = this.linkedReferences(favorite.id);
     const resolution = resolveOverwriteRemaps({ current: favorite, draft, refs, remaps });
     if (resolution.problems.length) {
       throw failure(resolution.problems[0]!.code);
@@ -616,10 +608,7 @@ export class ModelFavoriteApplyService implements IModelFavoriteApplyService {
       const active = this.activation.getActive(row.harness);
       return {
         ...row,
-        inUse:
-          row.itemId !== undefined
-            ? active?.toolModelId === row.collectionId
-            : row.profile !== undefined && active?.name === row.profile,
+        inUse: row.profile !== undefined && active?.name === row.profile,
       };
     });
     const choices = new Map(affected.map((row) => [overwriteReferenceKey(row), row.connectionId]));
@@ -636,16 +625,13 @@ export class ModelFavoriteApplyService implements IModelFavoriteApplyService {
           ],
     );
     let toolModelEntries: ToolModelRemap[] = [];
-    let toolModelsTouched = false;
+    const toolModelsTouched = draftItems.length > 0;
     if (!resolved.success) {
       blockers.push({ code: ERROR_CODES.favoriteConnectionInUse });
     } else {
       resolution.resolved = resolved.data;
       for (const item of draftItems) {
         const key = overwriteReferenceKey({ harness: item.harness, itemId: item.itemId });
-        if (choices.get(key)) {
-          continue;
-        }
         const retained = resolved.data.connections.find((entry) => entry.id === item.connectionId);
         if (retained && pickProtocolForHarness(retained, item.harness)) {
           continue;
@@ -661,8 +647,6 @@ export class ModelFavoriteApplyService implements IModelFavoriteApplyService {
                 pickProtocolForHarness(entry, item.harness),
             )
           : [];
-        // Protocol-copy collapse remains automatic for every model option, even though
-        // only the active/default model is allowed to create an overwrite row.
         if (equivalents.length === 1) {
           choices.set(key, equivalents[0]!.id);
         }
@@ -672,17 +656,6 @@ export class ModelFavoriteApplyService implements IModelFavoriteApplyService {
           overwriteReferenceKey({ harness: item.harness, itemId: item.itemId }),
         );
         return connectionId ? [{ harness: item.harness, itemId: item.itemId, connectionId }] : [];
-      });
-      toolModelsTouched = draftItems.some((item) => {
-        const nextId =
-          choices.get(overwriteReferenceKey({ harness: item.harness, itemId: item.itemId })) ??
-          item.connectionId;
-        const connection = resolved.data.connections.find((entry) => entry.id === nextId);
-        return (
-          nextId !== item.connectionId ||
-          !connection ||
-          !pickProtocolForHarness(connection, item.harness)
-        );
       });
       if (blockers.length === 0) {
         blockers.push(

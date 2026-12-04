@@ -180,6 +180,12 @@ export class ModelFavoriteService implements IModelFavoriteService {
             ],
           },
           () => {
+            // Capture removed channels before the template store replaces them.
+            this.toolModels.remapFavoriteConnectionsScoped(
+              current.id,
+              prepared.resolved,
+              prepared.toolModelEntries,
+            );
             const saved = this.store.update(current.id, prepared.resolved, revision);
             for (const remap of prepared.remaps) {
               if (remap.profile === undefined) {
@@ -193,11 +199,6 @@ export class ModelFavoriteService implements IModelFavoriteService {
                 });
               }
             }
-            this.toolModels.remapFavoriteConnectionsScoped(
-              current.id,
-              prepared.resolved,
-              prepared.toolModelEntries,
-            );
             return saved;
           },
         ),
