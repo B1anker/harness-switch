@@ -71,8 +71,13 @@ function SingleFavoriteApplyDialog(props: ApplyDialogProps) {
               className="mb-4 flex flex-wrap items-center gap-2 pr-8 text-xs font-medium text-muted-foreground"
               aria-label={t('favorites.workflow')}
             >
-              {(
-                ['favorites.chooseTools', 'favorites.reviewChanges', 'favorites.results'] as const
+              {(step === 2
+                ? ([
+                    'favorites.chooseTools',
+                    'favorites.reviewChanges',
+                    'favorites.results',
+                  ] as const)
+                : (['favorites.chooseTools', 'favorites.reviewChanges'] as const)
               ).map((label, index) => (
                 <span
                   key={label}

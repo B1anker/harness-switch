@@ -70,17 +70,11 @@ export function ConfigurationSwitcher({
   const hasTemplates = (favorites?.length ?? 0) > 0;
   const shared = favorites !== null && !hasTemplates ? sharedProviderCount(harness.profiles) : 0;
   return (
-    <section className="workspace-surface space-y-6 p-5 sm:p-7">
-      <div className="flex flex-wrap items-start justify-between gap-4">
-        <div className="min-w-0 flex-1">
-          <p className="workspace-eyebrow">{t('workspace.switcherEyebrow')}</p>
-          <h3 className="mt-2 text-xl font-semibold">
-            {t('workspace.switcherTitle', { name: harness.label })}
-          </h3>
-          <p className="mt-2 max-w-2xl text-sm leading-6 text-muted-foreground">
-            {t('workspace.switcherHint')}
-          </p>
-        </div>
+    <section className="workspace-surface space-y-5 p-5 sm:p-6">
+      <div className="flex flex-wrap items-center justify-between gap-4">
+        <h3 className="min-w-0 flex-1 text-xl font-semibold">
+          {t('workspace.switcherTitle', { name: harness.label })}
+        </h3>
         <div className="ml-auto flex flex-wrap justify-end gap-2">
           <Button variant="outline" size="sm" onClick={onNewProfile}>
             <Plus />

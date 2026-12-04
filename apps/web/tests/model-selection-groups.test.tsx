@@ -1,5 +1,5 @@
 import { expect, rs, test } from '@rstest/core';
-import { fireEvent, screen } from '@testing-library/react';
+import { fireEvent, screen, waitFor } from '@testing-library/react';
 import { useState } from 'react';
 import { HarnessCard } from '@/components/harness-card';
 import { ModelSelectionGroups } from '@/components/model-favorites/editor/model-selection-groups';
@@ -10,6 +10,7 @@ import {
   profileFixture,
   renderWithI18n,
   setStoreState,
+  stubStoreActions,
 } from './support';
 
 test('group check-all selects only the visible models in that group', () => {
@@ -50,7 +51,7 @@ test('group check-all selects only the visible models in that group', () => {
 
 test.each([{ id: 'kimi' as const }, { id: 'dsh' as const }])(
   '%s presents one template configuration with multiple selectable models',
-  ({ id }) => {
+  async ({ id }) => {
     const favorite = favoriteFixture('Daily template', 'model-one');
     const itemIds = [
       '00000000-0000-4000-8000-000000000001',
@@ -101,6 +102,7 @@ test.each([{ id: 'kimi' as const }, { id: 'dsh' as const }])(
     expect(profileGroups(harness)[0]!.selected.model).toBe('model-two');
     expect(profileGroups(harnessFixture({ profiles: [profile] }))).toHaveLength(1);
     setStoreState({ favorites: [favorite] });
+    const actions = stubStoreActions(['activateProfile']);
     renderWithI18n(
       <HarnessCard
         harness={harness}
@@ -118,5 +120,9 @@ test.each([{ id: 'kimi' as const }, { id: 'dsh' as const }])(
     expect(screen.getByRole('option', { name: 'model-one' })).toBeVisible();
     expect(screen.getByRole('option', { name: 'model-two' })).toBeVisible();
     expect(screen.queryByText(/channel · model-one/)).toBeNull();
+    fireEvent.click(screen.getByRole('option', { name: 'model-one' }));
+    await waitFor(() =>
+      expect(actions.activateProfile).toEqual([[id, 'Daily template', itemIds[0]]]),
+    );
   },
 );

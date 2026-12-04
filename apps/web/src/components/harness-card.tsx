@@ -1,5 +1,5 @@
 import type { HarnessSummary, ProfilePublic } from '@seaveyon/harness-switch-shared';
-import { CircleUserRound, Eye, FileCode2, Pencil, Plus, ShieldCheck } from 'lucide-react';
+import { CircleUserRound, Eye, FileCode2, Pencil, Plus } from 'lucide-react';
 import { type ReactNode, useState } from 'react';
 import { ActivateDialog } from '@/components/activate-dialog';
 import { CollectionProfileCard } from '@/components/collection-profile-card';
@@ -17,7 +17,7 @@ import {
 } from '@/components/ui/alert-dialog';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
-import { Card, CardContent, CardDescription, CardTitle } from '@/components/ui/card';
+import { Card, CardContent, CardTitle } from '@/components/ui/card';
 import { WriteTargetsDialog } from '@/components/write-targets-dialog';
 import { harnessWords } from '@/lib/harness-words';
 import { useTranslation } from '@/lib/i18n';
@@ -85,93 +85,61 @@ export function HarnessCard({
       null);
 
   return (
-    <div className="space-y-6">
+    <div className="space-y-5">
       <Card className="overflow-hidden border-primary/10">
-        <CardContent className="p-5 sm:p-6">
-          <div>
-            <div className="flex items-center gap-2 text-xs text-muted-foreground">
-              <span className="size-2 rounded-full bg-primary shadow-[0_0_0_4px_rgb(99_91_255/0.1)]" />
-              {t(words.applied)}
-            </div>
-            <CardTitle className="mt-3 truncate text-xl">
+        <CardContent className="px-4 py-3.5 sm:px-5 sm:py-4">
+          <div className="flex flex-wrap items-baseline gap-x-3 gap-y-1">
+            <CardTitle className="truncate text-base font-semibold sm:text-lg">
               {activeName === null
                 ? t('harness.inactive')
                 : t('harness.activeNamed', { name: activeName })}
             </CardTitle>
-            <CardDescription className="mt-1">
-              {activeName === null
-                ? t('harness.currentInactive')
-                : t('harness.current', { name: activeName })}
-            </CardDescription>
+            <span className="inline-flex items-center gap-1.5 text-xs text-muted-foreground">
+              <span className="size-1.5 rounded-full bg-primary" />
+              {t(words.applied)}
+            </span>
           </div>
-          <div className="mt-5 border-t pt-4">
-            <div className="flex flex-wrap items-center justify-between gap-2">
-              <div className="flex items-center gap-2">
-                <p className="text-xs font-medium text-muted-foreground">
-                  {t('harness.writeTargets')}
-                </p>
-                {harness.targets.length > 0 ? (
-                  <Badge variant="secondary" className="px-1.5 py-0 text-[11px]">
-                    {harness.targets.length}
-                  </Badge>
-                ) : null}
-              </div>
+          <div className="mt-3 flex flex-wrap items-center gap-1.5 border-t pt-3">
+            <span className="mr-1 inline-flex items-center gap-1.5 text-xs font-medium text-muted-foreground">
+              {t('harness.writeTargets')}
               {harness.targets.length > 0 ? (
+                <Badge variant="secondary" className="px-1.5 py-0 text-[11px]">
+                  {harness.targets.length}
+                </Badge>
+              ) : null}
+            </span>
+            {harness.targets.length === 0 ? (
+              <span className="font-mono text-xs text-muted-foreground">
+                {t('harness.noTargetFile')}
+              </span>
+            ) : (
+              <>
+                {harness.targets.map((target) => {
+                  const label = specText(t, target.labelCode, target.label);
+                  return (
+                    <button
+                      key={target.key}
+                      type="button"
+                      title={target.path}
+                      onClick={() => setPreviewTargetKey(target.key)}
+                      className="group inline-flex max-w-full cursor-pointer items-center gap-1.5 rounded-md border bg-muted/25 px-2.5 py-1 font-mono text-xs text-foreground transition-colors hover:border-primary/30 hover:bg-muted/60 focus-visible:outline-2 focus-visible:outline-ring"
+                    >
+                      <FileCode2 className="size-3 shrink-0 text-muted-foreground transition-colors group-hover:text-primary" />
+                      <span className="max-w-[16rem] truncate">{label}</span>
+                    </button>
+                  );
+                })}
                 <Button
                   variant="ghost"
                   size="sm"
-                  className="h-7 gap-1.5 px-2.5 text-xs"
+                  className="ml-auto h-7 gap-1 px-2 text-xs"
                   onClick={() => setPreviewTargetKey(harness.targets[0]!.key)}
                 >
                   <Eye className="size-3.5" />
                   {t('harness.previewTargets')}
                 </Button>
-              ) : null}
-            </div>
-            {harness.targets.length === 0 ? (
-              <p className="mt-2 font-mono text-sm text-muted-foreground">
-                {t('harness.noTargetFile')}
-              </p>
-            ) : (
-              <div className="mt-2.5 grid gap-2">
-                {harness.targets.map((target) => (
-                  <button
-                    key={target.key}
-                    type="button"
-                    onClick={() => setPreviewTargetKey(target.key)}
-                    className="group flex w-full cursor-pointer flex-col gap-1 rounded-lg border bg-muted/20 px-3 py-2 text-left transition-colors hover:border-primary/25 hover:bg-muted/45 focus-visible:outline-2 focus-visible:outline-ring"
-                  >
-                    <span className="flex items-center gap-2">
-                      <FileCode2 className="size-3.5 shrink-0 text-muted-foreground transition-colors group-hover:text-primary" />
-                      <span className="font-mono text-xs font-medium text-foreground">
-                        {specText(t, target.labelCode, target.label)}
-                      </span>
-                      <Badge
-                        variant="outline"
-                        className="px-1.5 py-0 font-mono text-[10px] uppercase"
-                      >
-                        {target.format}
-                      </Badge>
-                      <Eye className="ml-auto size-3.5 shrink-0 text-muted-foreground opacity-60 transition-opacity group-hover:opacity-100" />
-                    </span>
-                    <span className="break-all pl-5.5 font-mono text-xs leading-relaxed text-muted-foreground">
-                      {target.path}
-                    </span>
-                  </button>
-                ))}
-              </div>
+              </>
             )}
-          </div>
-          <div className="mt-5 flex items-start gap-3 border-t pt-4 text-sm text-muted-foreground">
-            <span className="flex size-8 shrink-0 items-center justify-center rounded-lg bg-primary/[0.08] text-primary">
-              <ShieldCheck className="size-4" />
-            </span>
-            <div className="space-y-1 pt-1 leading-relaxed">
-              <p>{t('harness.overwriteWarning')}</p>
-              {harness.id === 'claude-desktop' && harness.envNoteCode ? (
-                <p>{t(harness.envNoteCode)}</p>
-              ) : null}
-            </div>
           </div>
         </CardContent>
       </Card>
@@ -197,22 +165,17 @@ export function HarnessCard({
                 <div className="min-w-0">
                   <div className="flex items-center gap-2">
                     <p className="font-medium">{t(official.titleCode)}</p>
-                    {official.active ? (
-                      <Badge variant="secondary">{t('harness.active')}</Badge>
-                    ) : null}
+                    {official.active ? <Badge>{t('harness.active')}</Badge> : null}
                   </div>
                   <p className="mt-0.5 text-xs text-muted-foreground">{t(official.hintCode)}</p>
                 </div>
               </div>
               <div className="flex shrink-0 items-center gap-1.5">
-                <Button
-                  size="sm"
-                  variant={official.active ? 'secondary' : 'outline'}
-                  disabled={official.active}
-                  onClick={() => setActivatingOfficial(true)}
-                >
-                  {official.active ? t('harness.officialActive') : t('harness.officialSwitch')}
-                </Button>
+                {!official.active ? (
+                  <Button size="sm" variant="outline" onClick={() => setActivatingOfficial(true)}>
+                    {t('harness.officialSwitch')}
+                  </Button>
+                ) : null}
                 {linkedOfficialProfile ? (
                   <Button
                     size="icon"
@@ -243,7 +206,6 @@ export function HarnessCard({
                     group={group}
                     harness={harness}
                     switching={switching}
-                    onActivate={setActivating}
                     onOpenTemplate={onOpenTemplate}
                     onInspectUpdate={(favorite) =>
                       setTemplateDialog({ favorite, inspectUpdate: true })

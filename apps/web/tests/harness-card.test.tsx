@@ -1,6 +1,6 @@
 import { beforeEach, expect, test } from '@rstest/core';
 import type { ProfilePublic } from '@seaveyon/harness-switch-shared';
-import { fireEvent, render, screen } from '@testing-library/react';
+import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { HarnessCard } from '@/components/harness-card';
 import {
   favoriteFixture,
@@ -40,7 +40,8 @@ test('shows the active profile and marks the one taken over by hand', () => {
     />,
   );
 
-  expect(screen.getByText('当前：openrouter-main')).toBeInTheDocument();
+  expect(screen.getByText('当前激活 · openrouter-main')).toBeInTheDocument();
+  expect(screen.queryByText('当前：openrouter-main')).toBeNull();
   expect(screen.getByText('已激活', { selector: '[data-slot="badge"]' })).toBeInTheDocument();
   expect(screen.getByText('手动接管')).toBeInTheDocument();
   expect(screen.getByText('https://api.example.com/v1')).toBeInTheDocument();
@@ -435,16 +436,23 @@ test('lists all write targets with full paths and previews redacted file content
     />,
   );
 
-  expect(
-    screen.getByText('/Users/tester/very/long/path/to/.claude/settings.json'),
-  ).toBeInTheDocument();
-  expect(
-    screen.getByText('/Users/tester/very/long/path/to/hsw-gateway/config.json'),
-  ).toBeInTheDocument();
+  const settingsPill = screen.getByRole('button', { name: 'settings.json' });
+  const gatewayPill = screen.getByRole('button', { name: 'hsw-gateway/config.json' });
+  expect(settingsPill).toHaveAttribute(
+    'title',
+    '/Users/tester/very/long/path/to/.claude/settings.json',
+  );
+  expect(gatewayPill).toHaveAttribute(
+    'title',
+    '/Users/tester/very/long/path/to/hsw-gateway/config.json',
+  );
 
-  fireEvent.click(screen.getByRole('button', { name: /hsw-gateway\/config\.json/ }));
+  fireEvent.click(gatewayPill);
   expect(await screen.findByText(/尚未生成该文件/)).toBeInTheDocument();
   fireEvent.click(screen.getByRole('tab', { name: /settings\.json/ }));
+  expect(
+    await screen.findByText('/Users/tester/very/long/path/to/.claude/settings.json'),
+  ).toBeInTheDocument();
   expect(await screen.findByText(/ANTHROPIC_AUTH_TOKEN/)).toBeInTheDocument();
 });
 
@@ -475,6 +483,7 @@ test('template-linked rows omit redundant linked text, inspect updates inline, a
     ],
   };
   const plan = favoritePlanFixture(favorite);
+  const switchCalls: unknown[][] = [];
   setStoreState({
     favorites: [favorite],
     favoriteTargets: {
@@ -491,6 +500,10 @@ test('template-linked rows omit redundant linked text, inspect updates inline, a
           ],
         },
       ],
+    },
+    quickSwitchFavoriteModel: async (...args: unknown[]) => {
+      switchCalls.push(args);
+      return 'switched';
     },
     planFavorite: async (request) => {
       setStoreState({
@@ -559,12 +572,13 @@ test('template-linked rows omit redundant linked text, inspect updates inline, a
   expect(await screen.findByText('extras.effortLevel')).toBeVisible();
   fireEvent.click(screen.getByRole('button', { name: '关闭对话框' }));
 
-  // Picking another model from the inline dropdown enables quick-switching.
-  expect(screen.getByRole('button', { name: '生效中' })).toBeDisabled();
+  // Picking another model from the inline dropdown switches immediately without extra button clicks.
+  expect(screen.queryByRole('button', { name: '生效中' })).toBeNull();
+  expect(screen.queryByRole('button', { name: '使用此配置' })).toBeNull();
   fireEvent.click(screen.getByRole('combobox', { name: '启动默认模型' }));
   fireEvent.click(screen.getByRole('option', { name: 'kimi/k3.1-pro' }));
-  const switchButton = screen.getByRole('button', { name: '使用此配置' });
-  expect(switchButton).toBeEnabled();
-  fireEvent.click(switchButton);
-  expect(await screen.findByRole('dialog')).toBeInTheDocument();
+  await waitFor(() =>
+    expect(switchCalls).toEqual([[favorite, 'claude-desktop', 'cpa', secondConnection.id]]),
+  );
+  expect(screen.queryByRole('dialog')).toBeNull();
 });

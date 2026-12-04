@@ -435,6 +435,9 @@ function ToolDetails({ harness }: { harness: HarnessSummary }) {
               source {envFile || '~/.harness-switch/env.sh'}
             </code>
             <p className="mt-3 leading-relaxed text-muted-foreground">{t('env.note')}</p>
+            {harness.envNoteCode ? (
+              <p className="mt-3 leading-relaxed text-muted-foreground">{t(harness.envNoteCode)}</p>
+            ) : null}
           </div>
         </div>
         <div className="space-y-5 border-t pt-4 pb-2">

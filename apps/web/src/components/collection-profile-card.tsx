@@ -1,9 +1,5 @@
-import type {
-  HarnessSummary,
-  ProfilePublic,
-  ToolModelOption,
-} from '@seaveyon/harness-switch-shared';
-import { Play } from 'lucide-react';
+import type { HarnessSummary, ToolModelOption } from '@seaveyon/harness-switch-shared';
+import { Loader2, Play } from 'lucide-react';
 import { useState } from 'react';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
@@ -16,6 +12,7 @@ import {
 } from '@/components/ui/select';
 import { harnessWords } from '@/lib/harness-words';
 import { useTranslation } from '@/lib/i18n';
+import { errorLine } from '@/lib/messages';
 import type { ProfileGroup } from '@/lib/profile-groups';
 import { cn } from '@/lib/utils';
 import { useAppStore } from '@/stores/app-store';
@@ -34,47 +31,54 @@ export function CollectionProfileCard({
   group,
   harness,
   switching,
-  onActivate,
   onOpenTemplate,
   onInspectUpdate,
 }: {
   group: ProfileGroup;
   harness: HarnessSummary;
   switching?: boolean;
-  onActivate(profile: ProfilePublic): void;
   onOpenTemplate?(id: string): void;
   onInspectUpdate?(favorite: FavoriteListItem): void;
 }) {
   const { t } = useTranslation();
   const words = harnessWords(harness.id);
   const favorites = useAppStore((state) => state.favorites);
+  const activateProfile = useAppStore((state) => state.activateProfile);
+  const setNotice = useAppStore((state) => state.setNotice);
   const favorite = favorites?.find((entry) => entry.id === group.favoriteId);
-  const [chosen, setChosen] = useState('');
+  const [switchingModel, setSwitchingModel] = useState(false);
+  const [optimisticItemId, setOptimisticItemId] = useState('');
   const base = group.selected;
   const options = base.toolModelOptions ?? [];
-  const selectedOption =
-    options.find((option) => option.id === chosen) ??
-    options.find((option) => option.id === base.toolModelItemId) ??
-    options[0];
-  const selected: ProfilePublic = selectedOption
-    ? {
-        ...base,
-        toolModelItemId: selectedOption.id,
-        model: selectedOption.model,
-        baseUrl: selectedOption.baseUrl,
-        providerId: selectedOption.providerId,
-        providerEndpoint: selectedOption.providerEndpoint,
-      }
-    : base;
   const activeName = harness.active?.official ? undefined : harness.active?.name;
   const activeId = harness.active?.official ? undefined : harness.active?.toolModelId;
   const active = group.profiles.some((profile) =>
     profile.toolModelId ? profile.toolModelId === activeId : profile.name === activeName,
   );
-  const selectedActive = selected.toolModelId
-    ? selected.toolModelId === activeId &&
-      selected.toolModelItemId === harness.active?.toolModelItemId
-    : selected.name === activeName;
+  const currentItemId = active ? harness.active?.toolModelItemId : base.toolModelItemId;
+  const effectiveItemId = switchingModel && optimisticItemId ? optimisticItemId : currentItemId;
+  const selectedOption =
+    options.find((option) => option.id === effectiveItemId) ??
+    options.find((option) => option.id === base.toolModelItemId) ??
+    options[0];
+  const shownBaseUrl = selectedOption?.baseUrl ?? base.baseUrl;
+  const shownModel = selectedOption?.model ?? base.model;
+
+  async function switchCollectionModel(itemId?: string) {
+    if (switchingModel) {
+      return;
+    }
+    setSwitchingModel(true);
+    setOptimisticItemId(itemId ?? '');
+    try {
+      await activateProfile(harness.id, base.name, itemId);
+    } catch (cause) {
+      setNotice([errorLine(cause)]);
+    } finally {
+      setSwitchingModel(false);
+      setOptimisticItemId('');
+    }
+  }
   const needsUpdate = !!favorite?.references.some(
     (ref) =>
       ref.harness === harness.id &&
@@ -129,23 +133,28 @@ export function CollectionProfileCard({
               {t('favorites.scheme.collectionProfile', { count: options.length })}
             </Badge>
           </div>
-          <p className="mt-1 truncate font-mono text-xs text-muted-foreground">
-            {selected.baseUrl}
-          </p>
-          <p
-            title={selected.model}
-            className="mt-0.5 truncate font-mono text-xs text-muted-foreground"
-          >
-            {selected.model}
+          <p className="mt-1 truncate font-mono text-xs text-muted-foreground">{shownBaseUrl}</p>
+          <p title={shownModel} className="mt-0.5 truncate font-mono text-xs text-muted-foreground">
+            {shownModel}
           </p>
         </div>
       </div>
       <div className="flex shrink-0 flex-wrap items-center gap-1.5 self-end sm:self-auto">
-        <Select value={selectedOption?.id ?? selected.name} onValueChange={setChosen}>
+        <Select
+          value={selectedOption?.id ?? base.name}
+          disabled={switchingModel}
+          onValueChange={(nextId) => {
+            if (active && nextId === harness.active?.toolModelItemId) {
+              return;
+            }
+            void switchCollectionModel(nextId);
+          }}
+        >
           <SelectTrigger
             aria-label={t('favorites.scheme.startModel')}
             className="h-9 w-56 font-mono text-xs"
           >
+            {switchingModel ? <Loader2 className="size-3.5 shrink-0 animate-spin" /> : null}
             <SelectValue />
           </SelectTrigger>
           <SelectContent>
@@ -156,23 +165,17 @@ export function CollectionProfileCard({
             ))}
           </SelectContent>
         </Select>
-        <Button
-          size="sm"
-          variant={selectedActive ? 'secondary' : 'outline'}
-          disabled={selectedActive}
-          onClick={() => onActivate(selected)}
-        >
-          {!selectedActive ? <Play /> : null}
-          {t(
-            switching
-              ? selectedActive
-                ? 'workspace.activeNow'
-                : 'workspace.useConfiguration'
-              : selectedActive
-                ? words.appliedBadge
-                : words.apply,
-          )}
-        </Button>
+        {!active ? (
+          <Button
+            size="sm"
+            variant="outline"
+            disabled={switchingModel}
+            onClick={() => void switchCollectionModel(selectedOption?.id)}
+          >
+            {switchingModel ? <Loader2 className="animate-spin" /> : <Play />}
+            {t(switching ? 'workspace.useConfiguration' : words.apply)}
+          </Button>
+        ) : null}
       </div>
     </div>
   );

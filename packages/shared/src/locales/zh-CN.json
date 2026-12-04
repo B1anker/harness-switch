@@ -276,7 +276,6 @@
       "missing": "未创建",
       "invalid": "无法解析"
     },
-    "overwriteWarning": "配置将直接覆盖目标文件。写入前会自动备份，切换后请验证服务连通性与模型可用性。",
     "profiles": "配置档案",
     "providers": "提供方",
     "profileCount_one": "{{count}} 个自定义配置",
@@ -1537,9 +1536,7 @@
     "switchTool": "切换 {{name}}",
     "configureTool": "配置与切换",
     "configureSwitch": "配置与切换",
-    "switcherEyebrow": "配置与切换",
     "switcherTitle": "{{name}} 配置与切换",
-    "switcherHint": "从配置或模板创建候选，先比较链路与文件差异，再确认写入。",
     "configurations": "配置",
     "useConfiguration": "使用此配置",
     "newConfiguration": "新建配置",

@@ -14,7 +14,7 @@ import type {
   ProbeResult,
   UpdateFavoriteRequest,
 } from '@seaveyon/harness-switch-shared';
-import { ERROR_CODES } from '@seaveyon/harness-switch-shared';
+import { catalogKey, ERROR_CODES } from '@seaveyon/harness-switch-shared';
 import {
   ApiError,
   api,
@@ -91,6 +91,12 @@ export type FavoriteSlice = {
   ): Promise<void>;
   planFavorite(request: FavoritePlanRequest): Promise<void>;
   applyFavorite(requestId: string): Promise<FavoriteOperation | undefined>;
+  quickSwitchFavoriteModel(
+    favorite: ModelFavorite,
+    harness: HarnessId,
+    profile: string,
+    connectionId: string,
+  ): Promise<'switched' | 'blocked'>;
   ignoreFavoriteUpdates(favorite: ModelFavorite): Promise<void>;
   detachFavorite(harness: HarnessId, name: string): Promise<void>;
   clearFavoritePlan(): void;
@@ -344,6 +350,56 @@ export const createFavoriteSlice: Slice<FavoriteSlice> = (set, get) => {
       if (user === get().currentUser && sequence === planRequest) {
         return operation;
       }
+    },
+    quickSwitchFavoriteModel: async (favorite, harness, profile, connectionId) => {
+      const user = get().currentUser;
+      const planned = await api<{ data: FavoritePlan }>(favoritePlansPath(), {
+        method: 'POST',
+        body: JSON.stringify({
+          favoriteId: favorite.id,
+          expectedRevision: favorite.revision,
+          items: [
+            {
+              harness,
+              profile,
+              existing: true,
+              connectionId,
+              mode: 'activate',
+              ignorePreference: true,
+              overwriteDiverged: false,
+            },
+          ],
+        }),
+      });
+      if (user !== get().currentUser) {
+        return 'switched';
+      }
+      const plannedItem = planned.data.items[0];
+      if (!plannedItem || plannedItem.projection.blockers.length > 0) {
+        return 'blocked';
+      }
+      const applied = await api<{ data: FavoriteOperation }>(favoriteApplyPath(planned.data.id), {
+        method: 'POST',
+        body: JSON.stringify({ requestId: crypto.randomUUID() }),
+      });
+      if (user !== get().currentUser) {
+        return 'switched';
+      }
+      const outcome = applied.data.items[0];
+      if (outcome?.status === 'failed') {
+        set({
+          notice: [
+            outcome.code
+              ? { key: catalogKey(outcome.code) }
+              : { key: 'favorites.resultNoticeFailed', params: { count: 1 } },
+          ],
+        });
+        await Promise.all([get().loadFavorites(), get().loadHarnesses()]);
+        return 'switched';
+      }
+      set({ notice: [{ key: 'notice.switchDone' }] });
+      await Promise.all([get().loadFavorites(), get().loadHarnesses()]);
+      return 'switched';
     },
     ignoreFavoriteUpdates: async (favorite) => {
       await api(favoriteIgnoreUpdatesPath(favorite.id), {

@@ -42,7 +42,6 @@ export function CollectionApply({
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   const [step, setStep] = useState<'choose' | 'review'>('choose');
-  const [done, setDone] = useState(false);
   const binding = favorite.toolBindings?.[harness];
   const preferredId = binding?.defaultModelId ?? favorite.defaultConnectionId;
   const candidates = favoriteToolModelConnections(favorite, harness);
@@ -129,8 +128,8 @@ export function CollectionApply({
         return;
       }
       await apply(harness, preview.id);
-      setDone(true);
       onApplied?.();
+      onClose();
     });
   const back = () => {
     clear();
@@ -140,7 +139,7 @@ export function CollectionApply({
   return (
     <div className="flex min-h-0 flex-1 flex-col">
       <fieldset
-        disabled={busy || done}
+        disabled={busy}
         className="min-h-0 flex-1 space-y-4 overflow-y-auto overscroll-contain p-6"
       >
         {step === 'choose' ? (
@@ -174,23 +173,11 @@ export function CollectionApply({
         )}
         {error ? <Alert>{error}</Alert> : null}
         <p role="status" className="min-h-5 text-sm">
-          {busy
-            ? t(step === 'choose' ? 'toolModels.previewing' : 'toolModels.applying')
-            : done
-              ? t('toolModels.applied')
-              : ''}
+          {busy ? t(step === 'choose' ? 'toolModels.previewing' : 'toolModels.applying') : ''}
         </p>
       </fieldset>
       <div className="flex shrink-0 flex-wrap items-center justify-between gap-2 border-t bg-card px-6 py-4">
-        {done ? (
-          <>
-            <span />
-            <Button onClick={onClose}>
-              <Check />
-              {t('favorites.done')}
-            </Button>
-          </>
-        ) : step === 'choose' ? (
+        {step === 'choose' ? (
           <>
             <Button variant="outline" disabled={busy} onClick={onClose}>
               {t('common.cancel')}

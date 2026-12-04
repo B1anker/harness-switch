@@ -4,7 +4,7 @@ import {
   type HarnessSummary,
   type ProfilePublic,
 } from '@seaveyon/harness-switch-shared';
-import { Copy, Pencil, Play, Trash2 } from 'lucide-react';
+import { Copy, Loader2, Pencil, Play, Trash2 } from 'lucide-react';
 import { useEffect, useState } from 'react';
 import { FavoriteLinkStatus } from '@/components/model-favorites/link-status';
 import { Badge } from '@/components/ui/badge';
@@ -19,6 +19,7 @@ import {
 import { configuredModel } from '@/lib/configured-model';
 import { harnessWords } from '@/lib/harness-words';
 import { useTranslation } from '@/lib/i18n';
+import { errorLine } from '@/lib/messages';
 import { cn } from '@/lib/utils';
 import { useAppStore } from '@/stores/app-store';
 import type { FavoriteListItem } from '@/stores/slices/model-favorites';
@@ -65,6 +66,8 @@ export function ProfileRow({
   const words = harnessWords(harness.id);
   const favorites = useAppStore((state) => state.favorites);
   const loadFavorites = useAppStore((state) => state.loadFavorites);
+  const quickSwitchFavoriteModel = useAppStore((state) => state.quickSwitchFavoriteModel);
+  const setNotice = useAppStore((state) => state.setNotice);
   const favoriteId = profile.modelFavorite?.favoriteId;
   useEffect(() => {
     if (favoriteId && favorites === null) {
@@ -78,21 +81,38 @@ export function ProfileRow({
   );
   const tiersMode = harness.id === 'claude' && favorite?.toolBindings?.claude?.mode === 'tiers';
   const modelOptions =
-    favorite && !tiersMode && profile.overriddenTargets.length === 0
+    favorite && !tiersMode && profile.overriddenTargets.length === 0 && !reference?.diverged
       ? favoriteToolModelConnections(favorite, harness.id)
       : [];
   const currentConnectionId = profile.modelFavorite?.connectionId ?? '';
-  const [chosenId, setChosenId] = useState('');
+  const [switchingModel, setSwitchingModel] = useState(false);
+  const [optimisticId, setOptimisticId] = useState('');
+  const effectiveId = switchingModel && optimisticId ? optimisticId : currentConnectionId;
   const showModelSelect =
     modelOptions.length > 1 ||
     (modelOptions.length === 1 && modelOptions[0]!.id !== currentConnectionId);
-  const selectedOption =
-    modelOptions.find((entry) => entry.id === (chosenId || currentConnectionId)) ?? modelOptions[0];
-  const modelChanged =
-    showModelSelect && !!selectedOption && selectedOption.id !== currentConnectionId;
-  const selectedActive = active && !modelChanged;
+  const selectedOption = modelOptions.find((entry) => entry.id === effectiveId) ?? modelOptions[0];
   const shownModel =
     showModelSelect && selectedOption ? selectedOption.requestModelId : configuredModel(profile, t);
+
+  async function switchTemplateModel(nextId: string) {
+    if (!favorite || switchingModel) {
+      return;
+    }
+    setSwitchingModel(true);
+    setOptimisticId(nextId);
+    try {
+      const outcome = await quickSwitchFavoriteModel(favorite, harness.id, profile.name, nextId);
+      if (outcome === 'blocked') {
+        onSwitchTemplateModel?.(favorite, profile, nextId);
+      }
+    } catch (cause) {
+      setNotice([errorLine(cause)]);
+    } finally {
+      setSwitchingModel(false);
+      setOptimisticId('');
+    }
+  }
 
   return (
     <div
@@ -151,11 +171,21 @@ export function ProfileRow({
       </div>
       <div className="flex shrink-0 flex-wrap items-center gap-1.5 self-end sm:self-auto">
         {showModelSelect && selectedOption ? (
-          <Select value={selectedOption.id} onValueChange={setChosenId}>
+          <Select
+            value={selectedOption.id}
+            disabled={switchingModel}
+            onValueChange={(nextId) => {
+              if (active && nextId === currentConnectionId) {
+                return;
+              }
+              void switchTemplateModel(nextId);
+            }}
+          >
             <SelectTrigger
               aria-label={t('favorites.scheme.startModel')}
               className="h-9 w-56 font-mono text-xs"
             >
+              {switchingModel ? <Loader2 className="size-3.5 shrink-0 animate-spin" /> : null}
               <SelectValue />
             </SelectTrigger>
             <SelectContent>
@@ -167,29 +197,29 @@ export function ProfileRow({
             </SelectContent>
           </Select>
         ) : null}
-        <Button
-          size="sm"
-          variant={selectedActive ? 'secondary' : 'outline'}
-          onClick={() => {
-            if (modelChanged && favorite && selectedOption) {
-              onSwitchTemplateModel?.(favorite, profile, selectedOption.id);
-            } else {
-              setActivating(profile);
-            }
-          }}
-          disabled={selectedActive}
-        >
-          {!selectedActive ? <Play /> : null}
-          {t(
-            switching
-              ? selectedActive
-                ? 'workspace.activeNow'
-                : 'workspace.useConfiguration'
-              : selectedActive
-                ? words.appliedBadge
-                : words.apply,
-          )}
-        </Button>
+        {!active ? (
+          <Button
+            size="sm"
+            variant="outline"
+            disabled={switchingModel}
+            onClick={() => {
+              const targetConnectionId = selectedOption?.id || currentConnectionId;
+              if (
+                favorite &&
+                targetConnectionId &&
+                !reference?.diverged &&
+                profile.overriddenTargets.length === 0
+              ) {
+                void switchTemplateModel(targetConnectionId);
+              } else {
+                setActivating(profile);
+              }
+            }}
+          >
+            {switchingModel ? <Loader2 className="animate-spin" /> : <Play />}
+            {t(switching ? 'workspace.useConfiguration' : words.apply)}
+          </Button>
+        ) : null}
         {!favoriteId ? (
           <Button
             size="icon"

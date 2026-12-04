@@ -102,16 +102,13 @@ test('partial success remains visible and retry previews only unfinished tools w
     ),
   ).toEqual(['codex', 'kimi']);
   fireEvent.click(screen.getByRole('button', { name: '确认保存并切换 2 个工具' }));
-  await waitFor(() =>
-    expect(screen.getByRole('heading', { name: '配置已完成' })).toBeInTheDocument(),
-  );
-  expect(screen.getAllByText('已切换')).toHaveLength(3);
+  await waitFor(() => expect(closed).toBe(1));
   const applies = capture.requests.filter((request) => request.path.endsWith('/apply'));
   expect(JSON.parse(applies[0]!.body).requestId).not.toBe(JSON.parse(applies[1]!.body).requestId);
   expect(applies).toHaveLength(2);
-  expect(closed).toBe(0);
-  fireEvent.click(screen.getByRole('button', { name: '完成' }));
-  expect(closed).toBe(1);
+  expect(useAppStore.getState().notice).toEqual([
+    { key: 'favorites.resultNoticeActivated', params: { count: 2 } },
+  ]);
 });
 
 test('quick apply explains an incompatible Desktop model and offers editing only', () => {
@@ -174,11 +171,14 @@ test('quick activate produces a usable fresh preview after a failed result', asy
     };
   });
   stubFetch(capture.handler);
+  let closed = 0;
   renderWithI18n(
     <ModelFavoriteApplyDialog
       favorite={favorite}
       quickHarness={harness}
-      onClose={() => undefined}
+      onClose={() => {
+        closed++;
+      }}
     />,
   );
   await waitFor(() =>
@@ -188,13 +188,13 @@ test('quick activate produces a usable fresh preview after a failed result', asy
   await waitFor(() =>
     expect(screen.getByRole('button', { name: '重新预览未完成项' })).toBeEnabled(),
   );
+  expect(closed).toBe(0);
   fireEvent.click(screen.getByRole('button', { name: '重新预览未完成项' }));
   await waitFor(() =>
     expect(screen.getByRole('button', { name: '确认保存并切换 1 个工具' })).toBeEnabled(),
   );
   fireEvent.click(screen.getByRole('button', { name: '确认保存并切换 1 个工具' }));
-  await waitFor(() => expect(screen.getByText('已切换')).toBeInTheDocument());
-  expect(screen.getByText('已更新工具当前使用的配置。')).toBeInTheDocument();
+  await waitFor(() => expect(closed).toBe(1));
   const requests = capture.requests.filter((entry) => entry.path === favoritePlansPath());
   expect(requests).toHaveLength(2);
   expect(requests.every((entry) => JSON.parse(entry.body).items[0].mode === 'activate')).toBe(true);
@@ -223,12 +223,15 @@ test('an uncertain request is checked with the same id instead of replayed throu
     };
   });
   stubFetch(capture.handler);
+  let closed = 0;
   renderWithI18n(
     <ModelFavoriteApplyDialog
       favorite={favorite}
       initialItems={plan.items}
       initialPreview
-      onClose={() => undefined}
+      onClose={() => {
+        closed++;
+      }}
     />,
   );
   fireEvent.click(screen.getByRole('button', { name: '确认保存并切换 1 个工具' }));
@@ -237,7 +240,7 @@ test('an uncertain request is checked with the same id instead of replayed throu
   );
   expect(screen.getByRole('button', { name: '返回选择' })).toBeDisabled();
   fireEvent.click(screen.getByRole('button', { name: '重新检查结果并重试' }));
-  await waitFor(() => expect(screen.getByText('已切换')).toBeInTheDocument());
+  await waitFor(() => expect(closed).toBe(1));
   expect(capture.requests[0]).toEqual(capture.requests[1]);
 });
 

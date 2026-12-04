@@ -276,7 +276,6 @@
       "missing": "Not created",
       "invalid": "Unreadable"
     },
-    "overwriteWarning": "The profile overwrites the target files directly. A backup is taken first; verify connectivity and model availability after switching.",
     "profiles": "Profiles",
     "providers": "Providers",
     "profileCount_one": "{{count}} custom profile",
@@ -1537,9 +1536,7 @@
     "switchTool": "Switch {{name}}",
     "configureTool": "Configure and switch",
     "configureSwitch": "Configure and switch",
-    "switcherEyebrow": "CONFIGURE AND SWITCH",
     "switcherTitle": "Configure and switch {{name}}",
-    "switcherHint": "Create a candidate from a configuration or template, compare its route and file changes, then confirm the write.",
     "configurations": "Configurations",
     "useConfiguration": "Use this configuration",
     "newConfiguration": "New configuration",

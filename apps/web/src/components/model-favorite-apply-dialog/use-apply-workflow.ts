@@ -203,10 +203,20 @@ export function useApplyWorkflow({
           ...item,
           mode: plan.items.find((entry) => entry.harness === item.harness)!.mode,
         }));
-        setResults((previous) => [
-          ...previous.filter((item) => !next.some((entry) => entry.harness === item.harness)),
+        const merged = [
+          ...results.filter((item) => !next.some((entry) => entry.harness === item.harness)),
           ...next,
-        ]);
+        ];
+        const hasFailure = merged.some(
+          (item) => item.status === 'failed' || item.status === 'skipped',
+        );
+        if (!hasFailure) {
+          clear();
+          onApplied?.();
+          onClose();
+          return;
+        }
+        setResults(merged);
         setUncertain(false);
         setStep(2);
       } catch (cause) {
