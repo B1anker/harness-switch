@@ -67,6 +67,86 @@ function startAnthropicOnly(): { stop(): void; port: number } {
   return { stop: () => server.stop(true), port: server.port! };
 }
 
+/** A relay that answers every request with a redirect to `location`. */
+function startRedirector(status: number, location: string): { stop(): void; port: number } {
+  const server = Bun.serve({
+    port: 0,
+    fetch() {
+      return new Response(null, { status, headers: { location } });
+    },
+  });
+  return { stop: () => server.stop(true), port: server.port! };
+}
+
+type Landing = {
+  stop(): void;
+  port: number;
+  /** The credential headers of every request that got here, or none when none did. */
+  seen: { path: string; authorization: string | null; apiKey: string | null }[];
+};
+
+/**
+ * The host a hostile or misconfigured relay would point at. Standing in for a third
+ * party, it only records what arrived, so a test can assert that nothing did.
+ */
+function startLanding(): Landing {
+  const seen: Landing['seen'] = [];
+  const server = Bun.serve({
+    port: 0,
+    fetch(request) {
+      seen.push({
+        path: new URL(request.url).pathname,
+        authorization: request.headers.get('authorization'),
+        apiKey: request.headers.get('x-api-key'),
+      });
+      return Response.json({ data: [{ id: 'landed-model' }] });
+    },
+  });
+  return { stop: () => server.stop(true), port: server.port!, seen };
+}
+
+/**
+ * A relay that moved its catalog from under /old to the root and answers the old path
+ * with a redirect, the way an endpoint that changed its prefix does.
+ */
+function startMovedRelay(): {
+  stop(): void;
+  port: number;
+  catalogHeaders: { authorization: string | null; apiKey: string | null } | undefined;
+} {
+  let catalogHeaders: { authorization: string | null; apiKey: string | null } | undefined;
+  const server = Bun.serve({
+    port: 0,
+    fetch(request) {
+      const url = new URL(request.url);
+      if (url.pathname.startsWith('/old/')) {
+        return new Response(null, {
+          status: 308,
+          headers: { location: url.pathname.replace(/^\/old/, '') },
+        });
+      }
+      catalogHeaders = {
+        authorization: request.headers.get('authorization'),
+        apiKey: request.headers.get('x-api-key'),
+      };
+      if (catalogHeaders.authorization !== 'Bearer sk-test') {
+        return Response.json({ error: 'bad credential' }, { status: 401 });
+      }
+      if (url.pathname === '/v1/models') {
+        return Response.json({ data: [{ id: 'moved-model' }] });
+      }
+      return Response.json({ error: 'no catalog here' }, { status: 404 });
+    },
+  });
+  return {
+    stop: () => server.stop(true),
+    port: server.port!,
+    get catalogHeaders() {
+      return catalogHeaders;
+    },
+  };
+}
+
 type CompletionRelay = {
   stop(): void;
   port: number;
@@ -246,6 +326,61 @@ describe('probe service', () => {
     expect(typeof result.latencyMs).toBe('number');
   });
 
+  test('a redirect to another origin is not followed, so the key never leaves it', async () => {
+    // Two ports are two origins to fetch, which is all the leak needs: the runtime's own
+    // follower drops `Authorization` on such a hop but forwards `x-api-key`.
+    const landing = startLanding();
+    const redirector = startRedirector(302, `http://127.0.0.1:${landing.port}/v1/models`);
+    try {
+      const result = await probe.probe({
+        baseUrl: `http://127.0.0.1:${redirector.port}`,
+        apiKey: 'sk-test',
+      });
+      expect(result.ok).toBe(false);
+      expect(result.code).toBe(PROBE_CODES.crossOriginRedirect);
+      expect(result.status).toBe(302);
+      // The target is what makes the failure actionable: the base URL should become it.
+      expect(result.data?.origin).toBe(`http://127.0.0.1:${landing.port}`);
+      expect(landing.seen).toEqual([]);
+    } finally {
+      redirector.stop();
+      landing.stop();
+    }
+  });
+
+  test('a redirect within the same origin is followed with the credential', async () => {
+    const moved = startMovedRelay();
+    try {
+      const result = await probe.probe({
+        baseUrl: `http://127.0.0.1:${moved.port}/old`,
+        apiKey: 'sk-test',
+      });
+      expect(result.ok).toBe(true);
+      expect(result.models).toEqual(['moved-model']);
+      expect(moved.catalogHeaders).toEqual({
+        authorization: 'Bearer sk-test',
+        apiKey: 'sk-test',
+      });
+    } finally {
+      moved.stop();
+    }
+  });
+
+  test('a redirect loop ends as the endpoint status instead of hanging', async () => {
+    const loop = startRedirector(302, '/v1/models');
+    try {
+      const result = await probe.probe({
+        baseUrl: `http://127.0.0.1:${loop.port}`,
+        apiKey: 'sk-test',
+      });
+      expect(result.ok).toBe(false);
+      expect(result.code).toBe(PROBE_CODES.httpError);
+      expect(result.status).toBe(302);
+    } finally {
+      loop.stop();
+    }
+  });
+
   test('extractModels handles every known catalog shape', () => {
     expect(extractModels(JSON.stringify(['m-1', 'm-2']))).toEqual(['m-1', 'm-2']);
     expect(extractModels(JSON.stringify({ models: [{ name: 'n-1' }] }))).toEqual(['n-1']);
@@ -408,6 +543,30 @@ describe('completion probe', () => {
       expect(relay.completions).toHaveLength(1);
     } finally {
       relay.stop();
+    }
+  });
+
+  test('a completion redirected to another origin is stopped before the key is sent', async () => {
+    const landing = startLanding();
+    const redirector = startRedirector(307, `http://127.0.0.1:${landing.port}/v1/chat/completions`);
+    try {
+      const result = await probe.probe({
+        baseUrl: `http://127.0.0.1:${redirector.port}`,
+        apiKey: 'sk-test',
+        completion: true,
+        model: 'relay-model',
+        protocol: 'openai-chat',
+      });
+      // A 307 asks for the POST to be replayed as it was, key included.
+      expect(result.completion).toMatchObject({
+        ok: false,
+        code: PROBE_CODES.crossOriginRedirect,
+        status: 307,
+      });
+      expect(landing.seen).toEqual([]);
+    } finally {
+      redirector.stop();
+      landing.stop();
     }
   });
 
@@ -602,6 +761,29 @@ describe('probe api', () => {
     expect(body.result.code).toBe(PROBE_CODES.missingApiKey);
     expect(body.result.msg).toBe('No API key supplied; nothing to test');
     expect(body.result.data).toBeUndefined();
+  });
+
+  test('a cross-origin redirect is reported with its target and without the key', async () => {
+    const context = await createTestApp();
+    const landing = startLanding();
+    const redirector = startRedirector(302, `http://127.0.0.1:${landing.port}/v1/models`);
+    try {
+      const response = await draftProbe(context, {
+        baseUrl: `http://127.0.0.1:${redirector.port}`,
+        apiKey: 'sk-test',
+      });
+      const raw = await response.text();
+      const body = JSON.parse(raw) as { result: ProbeResult };
+      expect(body.result.code).toBe(PROBE_CODES.crossOriginRedirect);
+      expect(body.result.msg).toBe(
+        `Endpoint redirected to another origin (http://127.0.0.1:${landing.port}); the request was stopped so the API key is not forwarded. Update the base URL to point there directly`,
+      );
+      expect(raw).not.toContain('sk-test');
+      expect(landing.seen).toEqual([]);
+    } finally {
+      redirector.stop();
+      landing.stop();
+    }
   });
 
   test('vault probe tests the stored credential against its endpoint', async () => {

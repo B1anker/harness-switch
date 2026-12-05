@@ -10,10 +10,10 @@ import {
   numeric,
   parseTomlObject,
   readString,
-  stringifyToml,
   tryParseTomlObject,
   valueString,
 } from './serialize';
+import { rewriteToml } from './toml-patch';
 import type {
   AdapterProfile,
   AdapterTarget,
@@ -135,7 +135,7 @@ export class KimiAdapter extends BaseAdapter implements HarnessAdapter {
 
     config.default_model = modelId;
 
-    return { [CONFIG]: stringifyToml(config) };
+    return { [CONFIG]: rewriteToml(current[CONFIG], config) };
   }
 
   renderCollectionModel(profile: AdapterProfile, current: CurrentFiles): RenderedFiles {
@@ -146,7 +146,7 @@ export class KimiAdapter extends BaseAdapter implements HarnessAdapter {
     } else {
       rendered.default_model = previous.default_model;
     }
-    return { [CONFIG]: stringifyToml(rendered) };
+    return { [CONFIG]: rewriteToml(current[CONFIG], rendered) };
   }
 
   revoke(profile: AdapterProfile, current: CurrentFiles): RenderedFiles {
@@ -186,7 +186,7 @@ export class KimiAdapter extends BaseAdapter implements HarnessAdapter {
       }
     }
 
-    return { [CONFIG]: stringifyToml(config) };
+    return { [CONFIG]: rewriteToml(current[CONFIG], config) };
   }
 
   /**
@@ -217,7 +217,7 @@ export class KimiAdapter extends BaseAdapter implements HarnessAdapter {
       );
     }
     config.default_model = official;
-    return { [CONFIG]: stringifyToml(config) };
+    return { [CONFIG]: rewriteToml(current[CONFIG], config) };
   }
 
   backfill(profile: AdapterProfile, current: CurrentFiles): Partial<AdapterProfile> {
