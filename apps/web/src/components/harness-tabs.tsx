@@ -17,6 +17,8 @@ export function HarnessTabs({
 }) {
   const { t } = useTranslation();
   const favorites = useAppStore((state) => state.favorites);
+  const drift = useAppStore((state) => state.drift);
+  const doctor = useAppStore((state) => state.doctor);
 
   return (
     <TabList
@@ -26,8 +28,8 @@ export function HarnessTabs({
       items={harnesses}
       value={value}
       onChange={onChange}
-      className="flex gap-2 overflow-x-auto border-b bg-card/45 p-3 xl:sticky xl:top-20 xl:h-[calc(100dvh-80px)] xl:flex-col xl:self-start xl:overflow-x-visible xl:overflow-y-auto xl:border-b-0 xl:border-r xl:p-4"
-      tabClassName="min-w-[12rem] gap-3 px-3 py-3 xl:min-w-0 xl:w-full"
+      className="flex gap-1.5 overflow-x-auto border-b bg-card/50 p-2.5 xl:sticky xl:top-14 xl:h-[calc(100dvh-56px)] xl:flex-col xl:self-start xl:overflow-x-visible xl:overflow-y-auto xl:border-b-0 xl:border-r xl:p-3"
+      tabClassName="min-w-[11.5rem] gap-2.5 px-2.5 py-2 xl:min-w-0 xl:w-full"
     >
       {(harness, selected) => {
         const activeLabel = harness.active?.official
@@ -38,18 +40,45 @@ export function HarnessTabs({
             ) ??
             harness.active?.name ??
             null);
+        const driftReport = drift?.find((entry) => entry.harness === harness.id);
+        const doctorReport = doctor?.find((entry) => entry.harness === harness.id);
+        const hasError =
+          doctorReport?.checks.some((check) => check.status === 'error') ||
+          (driftReport?.active &&
+            (driftReport.status === 'invalid' || driftReport.status === 'missing'));
+        const hasWarning =
+          doctorReport?.checks.some((check) => check.status === 'warn') ||
+          (driftReport?.active && driftReport.status === 'drifted') ||
+          favorites?.some((fav) =>
+            fav.references.some((ref) => ref.harness === harness.id && ref.needsUpdate),
+          );
+        const dotColor = hasError
+          ? 'bg-destructive'
+          : hasWarning
+            ? 'bg-amber-500'
+            : activeLabel !== null
+              ? 'bg-emerald-500'
+              : 'bg-muted-foreground/30';
+
         return (
           <>
             <span
               className={cn(
-                'flex size-10 shrink-0 items-center justify-center rounded-xl border bg-card shadow-[0_4px_12px_-8px_rgb(36_39_70/0.28)]',
-                selected ? 'border-primary/20' : 'border-border',
+                'relative flex size-8 shrink-0 items-center justify-center rounded-lg border bg-card',
+                selected ? 'border-primary/30' : 'border-border',
               )}
             >
               <HarnessIcon id={harness.id} />
+              <span
+                aria-hidden
+                className={cn(
+                  'absolute -right-0.5 -bottom-0.5 size-2 rounded-full ring-2 ring-card',
+                  dotColor,
+                )}
+              />
             </span>
             <span className="min-w-0 flex-1">
-              <span className="block truncate text-sm font-medium text-current">
+              <span className="block truncate text-[13px] font-medium text-current">
                 {harness.label}
               </span>
               <span className="mt-0.5 block truncate font-mono text-[11px] text-muted-foreground">
@@ -58,7 +87,7 @@ export function HarnessTabs({
                   : t('harness.current', { name: activeLabel })}
               </span>
             </span>
-            <span className="font-mono text-[11px] text-muted-foreground">
+            <span className="rounded bg-muted px-1.5 py-0.5 font-mono text-[11px] text-muted-foreground">
               {profileGroups(harness).length}
             </span>
           </>

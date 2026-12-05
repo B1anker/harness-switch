@@ -259,6 +259,8 @@
     "inactive": "Inactive",
     "active": "Active",
     "activate": "Activate",
+    "quickActivate": "Quick switch {{name}}",
+    "quickActivateOfficial": "Quick switch to official",
     "setDefault": "Set as default",
     "default": "Default",
     "deepseekOfficial": "DeepSeek official",
@@ -600,12 +602,20 @@
     "undoFailed": "Undo failed",
     "confirmUndo": "Confirm undo",
     "kind": {
+      "favorite-capture": "Capture template",
+      "favorite-apply": "Apply template",
       "activate": "Switch profile",
       "activate-official": "Back to official login",
       "revoke": "Remove provider",
       "reapply": "Re-write",
       "import": "Import",
       "sync": "Cross-user sync"
+    },
+    "note": {
+      "degradedRollback": "Some files could not be restored during rollback; restore from a backup manually",
+      "undoneByUser": "Undone by user",
+      "recoveredRollback": "Automatically rolled back after service restart",
+      "recoveredRollbackFailed": "Automatic rollback failed: {{reason}}"
     },
     "state": {
       "prepared": "Prepared",
@@ -1722,5 +1732,19 @@
       "drifted": "Native models differ from the last application. Review changes before applying again.",
       "invalid": "Unable to compare native configuration. Check the files and preview again."
     }
+  },
+  "commandPalette": {
+    "trigger": "Quick switch",
+    "title": "Command palette",
+    "placeholder": "Search tools, configurations, templates, or actions…",
+    "empty": "No matching tools, configurations, or commands",
+    "groupSwitch": "Quick switch configuration",
+    "groupHarnesses": "Jump to tool",
+    "groupTemplates": "Templates",
+    "groupActions": "Navigation & actions",
+    "newProfileFor": "New configuration for {{harness}}",
+    "createTemplate": "Create template",
+    "openTemplate": "Open template · {{name}}",
+    "hint": "↑↓ navigate · Enter run · Esc close"
   }
 }

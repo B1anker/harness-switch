@@ -10,8 +10,6 @@ import { loadResource } from '../resource';
 import type { Slice } from '../types';
 
 export type ToolModelsSlice = {
-  toolModelsDrafts: Partial<Record<ToolModelsHarness, ToolModelsRequest>>;
-  editToolModelsDraft(harness: ToolModelsHarness, request: ToolModelsRequest): void;
   toolModels: Array<{ harness: ToolModelsHarness; state: ToolModelsState }>;
   toolModelsLoading: boolean;
   toolModelsError: MessageLine | null;
@@ -25,9 +23,6 @@ export type ToolModelsSlice = {
 export const createToolModelsSlice: Slice<ToolModelsSlice> = (set, get) => {
   let generation = 0;
   return {
-    toolModelsDrafts: {},
-    editToolModelsDraft: (harness, request) =>
-      set({ toolModelsDrafts: { ...get().toolModelsDrafts, [harness]: request } }),
     toolModels: [],
     toolModelsLoading: false,
     toolModelsError: null,
@@ -52,7 +47,6 @@ export const createToolModelsSlice: Slice<ToolModelsSlice> = (set, get) => {
       });
       if (user === get().currentUser) {
         set({
-          toolModelsDrafts: { ...get().toolModelsDrafts, [harness]: undefined },
           toolModels: [
             ...get().toolModels.filter((item) => item.harness !== harness),
             { harness, state: result.data },
@@ -83,7 +77,6 @@ export const createToolModelsSlice: Slice<ToolModelsSlice> = (set, get) => {
         return;
       }
       set({
-        toolModelsDrafts: { ...get().toolModelsDrafts, [harness]: undefined },
         toolModels: [
           ...get().toolModels.filter((item) => item.harness !== harness),
           { harness, state: result.data },

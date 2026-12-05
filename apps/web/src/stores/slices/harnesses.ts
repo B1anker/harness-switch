@@ -43,7 +43,12 @@ export const createHarnessSlice: Slice<HarnessSlice> = (set, get) => {
   /** A switch reports through the toast and always leaves the harness list refreshed. */
   async function activate(path: string): Promise<void> {
     const result = await api<ActivateResponse>(path, { method: 'POST' });
-    set({ notice: [{ key: 'notice.switchDone' }, ...result.warnings.map(messageLine)] });
+    set({
+      notice: [
+        { key: 'notice.switchDone', undoOperationId: result.operationId },
+        ...result.warnings.map(messageLine),
+      ],
+    });
     await get().loadHarnesses();
   }
 

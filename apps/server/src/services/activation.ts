@@ -20,6 +20,7 @@ import { IToolModelsService } from './tool-models';
 
 export type ActivationResult = {
   envFile: string;
+  operationId: string;
   warnings: LocalizedMessage[];
 };
 
@@ -206,7 +207,7 @@ export class ActivationService implements IActivationService {
     );
     // The active pointer commits inside the transaction, so the live files and the
     // record of what is live can never end up describing different profiles.
-    this.liveWrite.transaction(
+    const operationId = this.liveWrite.transaction(
       {
         kind: 'activate',
         harness,
@@ -215,13 +216,15 @@ export class ActivationService implements IActivationService {
         metadata: ['active', 'profiles'],
         beforeWrites: () => this.backfillPrevious(adapter, active[harness], name, warnings),
       },
-      () =>
+      (id) => {
         this.store.commitFavorite(
           harness,
           profile,
           collection?.toolModelId,
           collection?.toolModelItemId,
-        ),
+        );
+        return id;
+      },
     );
 
     // The switch is already effective here, so a failure below is reported rather than
@@ -233,7 +236,7 @@ export class ActivationService implements IActivationService {
       warnings.push({ code: WARNING_CODES.envRebuildFailed });
     }
 
-    return { envFile: this.environment.files.env, warnings };
+    return { envFile: this.environment.files.env, operationId, warnings };
   }
 
   activateOfficial(harness: HarnessId): ActivationResult {
@@ -253,7 +256,7 @@ export class ActivationService implements IActivationService {
     // Always re-render even when already marked official: config.toml can drift
     // (Codex re-selects a leftover provider) while active.json still says official.
     const writes = this.expectedOfficialWrites(harness);
-    this.liveWrite.transaction(
+    const operationId = this.liveWrite.transaction(
       {
         kind: 'activate-official',
         harness,
@@ -266,7 +269,7 @@ export class ActivationService implements IActivationService {
           }
         },
       },
-      () => {
+      (id) => {
         active[harness] = {
           name: '官方登录',
           base_url: '',
@@ -276,6 +279,7 @@ export class ActivationService implements IActivationService {
           official: true,
         };
         this.store.write(active);
+        return id;
       },
     );
 
@@ -285,7 +289,7 @@ export class ActivationService implements IActivationService {
       this.log.error('failed to rebuild env file', error);
       warnings.push({ code: WARNING_CODES.officialEnvRebuildFailed });
     }
-    return { envFile: this.environment.files.env, warnings };
+    return { envFile: this.environment.files.env, operationId, warnings };
   }
 
   syncProfile(harness: HarnessId, name: string): void {

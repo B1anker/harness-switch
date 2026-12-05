@@ -69,10 +69,10 @@ export function TabList<T extends { id: string }>({
             onClick={() => onChange(item.id)}
             onKeyDown={(event) => onKeyDown(event, index)}
             className={cn(
-              'flex shrink-0 cursor-pointer items-center rounded-xl text-left transition-[color,background-color,box-shadow,transform] duration-150 active:translate-y-px',
+              'flex shrink-0 cursor-pointer items-center rounded-lg text-left transition-[color,background-color,box-shadow] duration-150',
               selected
-                ? 'bg-primary/[0.09] text-primary shadow-[inset_0_0_0_1px_rgb(99_91_255/0.13)]'
-                : 'text-muted-foreground hover:bg-card hover:text-foreground',
+                ? 'bg-primary/[0.09] text-primary shadow-[inset_0_0_0_1px_color-mix(in_srgb,var(--primary)_22%,transparent)]'
+                : 'text-muted-foreground hover:bg-muted/70 hover:text-foreground',
               tabClassName,
             )}
           >

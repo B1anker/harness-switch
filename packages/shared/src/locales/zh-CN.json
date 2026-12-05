@@ -259,6 +259,8 @@
     "inactive": "未激活",
     "active": "已激活",
     "activate": "激活",
+    "quickActivate": "立即切换 {{name}}",
+    "quickActivateOfficial": "立即切回官方",
     "setDefault": "设为默认",
     "default": "默认",
     "deepseekOfficial": "DeepSeek 官方",
@@ -600,12 +602,20 @@
     "undoFailed": "撤销失败",
     "confirmUndo": "确认撤销",
     "kind": {
+      "favorite-capture": "收藏配置为模板",
+      "favorite-apply": "应用模板",
       "activate": "切换配置",
       "activate-official": "切回官方登录",
       "revoke": "移除 provider",
       "reapply": "重新写入",
       "import": "导入",
       "sync": "跨用户同步"
+    },
+    "note": {
+      "degradedRollback": "回滚过程中有文件未能恢复，请从备份手动恢复",
+      "undoneByUser": "已由用户撤销",
+      "recoveredRollback": "服务重启后自动回滚",
+      "recoveredRollbackFailed": "自动回滚失败：{{reason}}"
     },
     "state": {
       "prepared": "准备中",
@@ -1722,5 +1732,19 @@
       "drifted": "工具中的模型配置已发生变化，请预览差异后再应用。",
       "invalid": "暂时无法比较工具配置，请检查文件后重新预览。"
     }
+  },
+  "commandPalette": {
+    "trigger": "快速切换",
+    "title": "命令面板",
+    "placeholder": "搜索工具、配置档案、模板或操作…",
+    "empty": "没有匹配的工具、配置或命令",
+    "groupSwitch": "立即切换配置",
+    "groupHarnesses": "前往工具",
+    "groupTemplates": "跨工具模板",
+    "groupActions": "导航与操作",
+    "newProfileFor": "为 {{harness}} 新建配置",
+    "createTemplate": "新建跨工具模板",
+    "openTemplate": "打开模板 · {{name}}",
+    "hint": "↑↓ 选择 · Enter 执行 · Esc 关闭"
   }
 }

@@ -4,7 +4,7 @@ import {
   type HarnessSummary,
   type ProfilePublic,
 } from '@seaveyon/harness-switch-shared';
-import { Copy, Loader2, Pencil, Play, Trash2 } from 'lucide-react';
+import { Copy, Loader2, Pencil, Play, Trash2, Zap } from 'lucide-react';
 import { useEffect, useState } from 'react';
 import { FavoriteLinkStatus } from '@/components/model-favorites/link-status';
 import { Badge } from '@/components/ui/badge';
@@ -33,11 +33,29 @@ function connectionOptionLabel(
   return duplicate ? `${option.requestModelId} (${option.label})` : option.requestModelId;
 }
 
+export function requiresDiffConfirmation(
+  harness: HarnessSummary,
+  profile: ProfilePublic,
+  drifted: boolean,
+): boolean {
+  if (drifted) {
+    return true;
+  }
+  if (
+    harness.id === 'codex' &&
+    (profile.extras.authMode === 'openai_auth' || profile.overriddenTargets.includes('auth'))
+  ) {
+    return true;
+  }
+  return false;
+}
+
 export function ProfileRow({
   profile,
   harness,
   active,
   switching,
+  drifted = false,
   onOpenTemplate,
   onInspectUpdate,
   onSwitchTemplateModel,
@@ -50,6 +68,7 @@ export function ProfileRow({
   harness: HarnessSummary;
   active: boolean;
   switching?: boolean;
+  drifted?: boolean;
   onOpenTemplate?(id: string): void;
   onInspectUpdate?(favorite: FavoriteListItem, profile: ProfilePublic): void;
   onSwitchTemplateModel?(
@@ -66,6 +85,7 @@ export function ProfileRow({
   const words = harnessWords(harness.id);
   const favorites = useAppStore((state) => state.favorites);
   const loadFavorites = useAppStore((state) => state.loadFavorites);
+  const activateProfile = useAppStore((state) => state.activateProfile);
   const quickSwitchFavoriteModel = useAppStore((state) => state.quickSwitchFavoriteModel);
   const setNotice = useAppStore((state) => state.setNotice);
   const favoriteId = profile.modelFavorite?.favoriteId;
@@ -86,6 +106,7 @@ export function ProfileRow({
       : [];
   const currentConnectionId = profile.modelFavorite?.connectionId ?? '';
   const [switchingModel, setSwitchingModel] = useState(false);
+  const [quickBusy, setQuickBusy] = useState(false);
   const [optimisticId, setOptimisticId] = useState('');
   const [chosenInactiveId, setChosenInactiveId] = useState('');
   useEffect(() => {
@@ -122,32 +143,54 @@ export function ProfileRow({
     }
   }
 
+  async function quickSwitch() {
+    if (quickBusy || switchingModel) {
+      return;
+    }
+    if (favorite && selectedOption && selectedOption.id !== currentConnectionId) {
+      await switchTemplateModel(selectedOption.id);
+      return;
+    }
+    if (requiresDiffConfirmation(harness, profile, drifted)) {
+      setActivating(profile);
+      return;
+    }
+    setQuickBusy(true);
+    try {
+      await activateProfile(harness.id, profile.name, profile.toolModelItemId);
+    } catch (cause) {
+      setNotice([errorLine(cause)]);
+    } finally {
+      setQuickBusy(false);
+    }
+  }
+
   return (
     <div
       key={profile.name}
       className={cn(
-        'flex flex-col gap-4 rounded-xl border bg-card px-4 py-4 shadow-[0_10px_28px_-26px_rgb(36_39_70/0.38)] transition-[border-color,background-color,box-shadow] sm:flex-row sm:items-center sm:justify-between',
+        'flex flex-col gap-3 rounded-lg border bg-card px-4 py-3 transition-colors sm:flex-row sm:items-center sm:justify-between',
         active
-          ? 'border-primary/20 bg-primary/[0.035] shadow-[0_12px_30px_-24px_rgb(99_91_255/0.35)]'
-          : 'hover:border-primary/15 hover:bg-card/85',
+          ? 'border-primary/35 bg-primary/[0.035]'
+          : 'hover:border-primary/20 hover:bg-muted/20',
       )}
     >
       <div className="flex min-w-0 items-start gap-3">
         <span
           className={cn(
             'mt-2 size-2 shrink-0 rounded-full',
-            active ? 'bg-primary' : 'bg-muted-foreground/30',
+            active ? 'bg-emerald-500' : 'bg-muted-foreground/30',
           )}
         />
         <div className="min-w-0">
           <div className="flex flex-wrap items-center gap-2">
-            <p className="font-medium">{profile.name}</p>
+            <p className="text-sm font-medium">{profile.name}</p>
             {favoriteId ? (
               <Button
                 size="sm"
                 variant="outline"
                 title={t('favorites.edit')}
-                className="h-6 rounded-full px-2 text-xs"
+                className="h-5 rounded-md px-1.5 text-[11px]"
                 disabled={!onOpenTemplate}
                 onClick={() => onOpenTemplate?.(favoriteId)}
               >
@@ -159,7 +202,7 @@ export function ProfileRow({
               <Button
                 size="sm"
                 variant="outline"
-                className="h-6 rounded-full border-amber-500/30 bg-amber-500/10 px-2.5 text-xs font-medium text-amber-700 hover:bg-amber-500/20 dark:text-amber-300"
+                className="h-5 rounded-md border-amber-500/30 bg-amber-500/10 px-2 text-[11px] font-medium text-amber-700 hover:bg-amber-500/20 dark:text-amber-300"
                 disabled={!onInspectUpdate}
                 onClick={() => onInspectUpdate?.(favorite, profile)}
               >
@@ -170,7 +213,9 @@ export function ProfileRow({
               <Badge variant="outline">{t('harness.manualOverride')}</Badge>
             ) : null}
           </div>
-          <p className="mt-1 truncate font-mono text-xs text-muted-foreground">{profile.baseUrl}</p>
+          <p className="mt-0.5 truncate font-mono text-xs text-muted-foreground">
+            {profile.baseUrl}
+          </p>
           <p title={shownModel} className="mt-0.5 truncate font-mono text-xs text-muted-foreground">
             {shownModel}
           </p>
@@ -195,7 +240,7 @@ export function ProfileRow({
           >
             <SelectTrigger
               aria-label={t('favorites.scheme.startModel')}
-              className="h-9 w-56 font-mono text-xs"
+              className="h-8 w-52 font-mono text-xs"
             >
               {switchingModel ? <Loader2 className="size-3.5 shrink-0 animate-spin" /> : null}
               <SelectValue />
@@ -210,26 +255,44 @@ export function ProfileRow({
           </Select>
         ) : null}
         {!active ? (
-          <Button
-            size="sm"
-            variant="outline"
-            disabled={switchingModel}
-            onClick={() => {
-              if (favorite && selectedOption && selectedOption.id !== currentConnectionId) {
-                onSwitchTemplateModel?.(favorite, profile, selectedOption.id);
-              } else {
-                setActivating(profile);
-              }
-            }}
-          >
-            <Play />
-            {t(switching ? 'workspace.useConfiguration' : words.apply)}
-          </Button>
+          <>
+            <Button
+              size="icon"
+              variant="ghost"
+              className="size-8 text-primary hover:bg-primary/10 hover:text-primary"
+              aria-label={t('harness.quickActivate', { name: profile.name })}
+              title={t('harness.quickActivate', { name: profile.name })}
+              disabled={switchingModel || quickBusy}
+              onClick={() => void quickSwitch()}
+            >
+              {quickBusy ? (
+                <Loader2 className="size-3.5 animate-spin" />
+              ) : (
+                <Zap className="size-3.5" />
+              )}
+            </Button>
+            <Button
+              size="sm"
+              variant="outline"
+              disabled={switchingModel || quickBusy}
+              onClick={() => {
+                if (favorite && selectedOption && selectedOption.id !== currentConnectionId) {
+                  onSwitchTemplateModel?.(favorite, profile, selectedOption.id);
+                } else {
+                  setActivating(profile);
+                }
+              }}
+            >
+              <Play />
+              {t(switching ? 'workspace.useConfiguration' : words.apply)}
+            </Button>
+          </>
         ) : null}
         {!favoriteId ? (
           <Button
             size="icon"
             variant="ghost"
+            className="size-8"
             aria-label={t('harness.edit', { name: profile.name })}
             onClick={() => onEdit(profile)}
           >
@@ -239,6 +302,7 @@ export function ProfileRow({
         <Button
           size="icon"
           variant="ghost"
+          className="size-8"
           aria-label={t('harness.copy', { name: profile.name })}
           onClick={() => onCopy?.(profile)}
         >
@@ -247,6 +311,7 @@ export function ProfileRow({
         <Button
           size="icon"
           variant="ghost"
+          className="size-8"
           aria-label={t('harness.delete', { name: profile.name })}
           disabled={active}
           title={active ? t('harness.deleteBlocked') : undefined}

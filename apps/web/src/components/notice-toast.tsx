@@ -14,6 +14,7 @@ export function NoticeToast() {
   const { t } = useTranslation();
   const notice = useAppStore((state) => state.notice);
   const clearNotice = useAppStore((state) => state.clearNotice);
+  const undoOperation = useAppStore((state) => state.undoOperation);
 
   useEffect(() => {
     if (!notice) {
@@ -25,12 +26,22 @@ export function NoticeToast() {
         toast.error(text);
       } else if (line.key.startsWith('warning.') || line.key === 'favorites.resultNoticeSkipped') {
         toast.warning(text);
+      } else if (line.undoOperationId) {
+        const operationId = line.undoOperationId;
+        toast.success(text, {
+          action: {
+            label: t('operations.undo'),
+            onClick: () => {
+              void undoOperation(operationId);
+            },
+          },
+        });
       } else {
         toast.success(text);
       }
     }
     clearNotice();
-  }, [notice, clearNotice, t]);
+  }, [notice, clearNotice, undoOperation, t]);
 
   return <Toaster position="top-center" richColors />;
 }

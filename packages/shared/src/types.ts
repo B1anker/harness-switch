@@ -247,6 +247,7 @@ export type TargetFilesResponse = {
 export type ActivateResponse = {
   ok: true;
   envFile: string;
+  operationId?: string;
   /** Non-fatal problems from steps that ran after the switch already committed. */
   warnings: LocalizedMessage[];
 };
@@ -651,8 +652,11 @@ export type OperationReceipt = {
   metadata: OperationMetadataKey[];
   /** False once the snapshot has been rotated away or the operation was already undone. */
   undoable: boolean;
-  /** Why a recovery could not finish cleanly. */
+  /** Why a recovery could not finish cleanly, or how it was settled. */
   note?: string;
+  noteCode?: string;
+  noteData?: MessageParams;
+  noteMsg?: string;
 };
 
 export type OperationsResponse = {

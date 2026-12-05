@@ -67,6 +67,40 @@ test('activating opens the diff confirmation before switching', () => {
   expect(screen.getByRole('button', { name: '确认激活' })).toBeInTheDocument();
 });
 
+test('quick switch activates directly when safe and falls back to diff confirmation when Codex overwrites auth.json', async () => {
+  const actions = stubStoreActions(['activateProfile']);
+  const safeProfile = profileFixture({
+    harness: 'codex',
+    name: 'bearer-profile',
+    extras: { authMode: 'bearer_token' },
+  });
+  const authProfile = profileFixture({
+    harness: 'codex',
+    name: 'auth-profile',
+    extras: { authMode: 'openai_auth' },
+  });
+  render(
+    <HarnessCard
+      harness={harnessFixture({
+        id: 'codex',
+        label: 'Codex',
+        profiles: [safeProfile, authProfile],
+      })}
+      onAdd={() => {}}
+      onEdit={() => {}}
+    />,
+  );
+
+  fireEvent.click(screen.getByRole('button', { name: '立即切换 bearer-profile' }));
+  await waitFor(() =>
+    expect(actions.activateProfile).toEqual([['codex', 'bearer-profile', undefined]]),
+  );
+  expect(screen.queryByRole('heading', { name: '激活配置？' })).toBeNull();
+
+  fireEvent.click(screen.getByRole('button', { name: '立即切换 auth-profile' }));
+  expect(screen.getByRole('heading', { name: '激活配置？' })).toBeInTheDocument();
+});
+
 test('offers a built-in official login with preview and confirmation', () => {
   render(<HarnessCard harness={harnessFixture()} onAdd={() => {}} onEdit={() => {}} />);
 

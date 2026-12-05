@@ -93,14 +93,24 @@ export function createHarnessRoutes(services: InstantiationService): Hono {
     const itemId = modelItemId(c.req.query('itemId'));
     const result = activation.activate(harnessId, name, itemId);
     audit.record(AUDIT_EVENTS.profileActivated, { harness: harnessId, profile: name });
-    return c.json({ ok: true, envFile: result.envFile, warnings: result.warnings });
+    return c.json({
+      ok: true,
+      envFile: result.envFile,
+      operationId: result.operationId,
+      warnings: result.warnings,
+    });
   });
 
   app.post('/:harnessId/official/activate', (c) => {
     const harnessId = registry.require(c.req.param('harnessId'));
     const result = activation.activateOfficial(harnessId);
     audit.record(AUDIT_EVENTS.officialActivated, { harness: harnessId });
-    return c.json({ ok: true, envFile: result.envFile, warnings: result.warnings });
+    return c.json({
+      ok: true,
+      envFile: result.envFile,
+      operationId: result.operationId,
+      warnings: result.warnings,
+    });
   });
 
   return app;

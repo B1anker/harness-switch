@@ -11,6 +11,8 @@ export {
   isValidationCode,
   type LocalizedMessage,
   type MessageParams,
+  OPERATION_NOTE_CODES,
+  type OperationNoteCode,
   PROBE_CODES,
   PROBE_MODEL_LIMIT,
   type ProbeCode,

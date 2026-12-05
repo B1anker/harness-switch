@@ -4,7 +4,11 @@ import type {
   OperationKind,
   OperationMetadataKey,
 } from '@seaveyon/harness-switch-shared';
-import { ERROR_CODES, type OperationReceipt } from '@seaveyon/harness-switch-shared';
+import {
+  ERROR_CODES,
+  OPERATION_NOTE_CODES,
+  type OperationReceipt,
+} from '@seaveyon/harness-switch-shared';
 import { HttpError } from '../common/errors';
 import { createDecorator, inject } from '../di';
 import { assertParsable } from './adapters/serialize';
@@ -56,7 +60,7 @@ export interface ILiveWriteService {
    * Applies native files, runs a related storage mutation, and restores the files if that
    * mutation fails. This lets a credential-file write participate in a larger transaction.
    */
-  transaction<T>(plan: OperationPlan, operation: () => T): T;
+  transaction<T>(plan: OperationPlan, operation: (operationId: string) => T): T;
 }
 
 export const ILiveWriteService = createDecorator<ILiveWriteService>('liveWriteService');
@@ -100,14 +104,14 @@ export class LiveWriteService implements ILiveWriteService {
     this.transaction(plan, () => undefined);
   }
 
-  transaction<T>(plan: OperationPlan, operation: () => T): T {
+  transaction<T>(plan: OperationPlan, operation: (operationId: string) => T): T {
     if (plan.metadata?.includes('favorites') || plan.metadata?.includes('toolModels')) {
       return this.favoriteBackups.protect('change', () => this.execute(plan, operation));
     }
     return this.execute(plan, operation);
   }
 
-  private execute<T>(plan: OperationPlan, operation: () => T): T {
+  private execute<T>(plan: OperationPlan, operation: (operationId: string) => T): T {
     if (this.inFlight) {
       throw new Error('live-write transaction re-entered while another was still applying');
     }
@@ -119,7 +123,7 @@ export class LiveWriteService implements ILiveWriteService {
     }
   }
 
-  private run<T>(plan: OperationPlan, operation: () => T): T {
+  private run<T>(plan: OperationPlan, operation: (operationId: string) => T): T {
     const { harness, profile, writes } = plan;
     for (const write of writes) {
       this.files.assertManaged(write.path);
@@ -166,7 +170,7 @@ export class LiveWriteService implements ILiveWriteService {
         this.write(write);
         written.push({ snapshot: snapshots[index]!, secret: write.secret === true });
       }
-      const result = operation();
+      const result = operation(entry.id);
       if (isThenable(result)) {
         // Committing here would record success for work that has not happened yet.
         throw new Error('live-write operation must be synchronous; it returned a promise');
@@ -187,7 +191,7 @@ export class LiveWriteService implements ILiveWriteService {
       if (restored) {
         entry.rolledBack(error instanceof HttpError ? error.code : ERROR_CODES.requestFailed);
       } else {
-        entry.degraded('回滚过程中有文件未能恢复，请从备份手动恢复');
+        entry.degraded(OPERATION_NOTE_CODES.degradedRollback);
       }
       throw error;
     }

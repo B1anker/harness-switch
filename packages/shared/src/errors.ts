@@ -379,11 +379,21 @@ export function catalogKey(code: string): string {
   return DIRECT_NAMESPACES.some((namespace) => code.startsWith(namespace)) ? code : `error.${code}`;
 }
 
+export const OPERATION_NOTE_CODES = {
+  degradedRollback: 'operations.note.degradedRollback',
+  undoneByUser: 'operations.note.undoneByUser',
+  recoveredRollback: 'operations.note.recoveredRollback',
+  recoveredRollbackFailed: 'operations.note.recoveredRollbackFailed',
+} as const;
+
+export type OperationNoteCode = (typeof OPERATION_NOTE_CODES)[keyof typeof OPERATION_NOTE_CODES];
+
 export const FAVORITE_CODES = { result: 'favorite.result' } as const;
 const DIRECT_NAMESPACES = [
   'warning.',
   'doctor.check.',
   'scan.note.',
+  'operations.note.',
   'favorite.',
   'validation.',
 ] as const;
@@ -407,6 +417,7 @@ const MESSAGE_CODES: ReadonlySet<string> = new Set(
     WARNING_CODES,
     DOCTOR_CODES,
     SCAN_NOTE_CODES,
+    OPERATION_NOTE_CODES,
     PROBE_CODES,
     USER_BLOCK_CODES,
   ].flatMap((group) => Object.values(group)),
