@@ -65,6 +65,13 @@ export interface HarnessAdapter {
   envVars(profile: AdapterProfile): Record<string, string>;
 
   /**
+   * Environment variables without which the harness cannot authenticate at all,
+   * whatever its files say. Empty for every harness that keeps its credential in a
+   * file, which is all of them but Codex in `env_key` mode.
+   */
+  envRequired?(profile: AdapterProfile): string[];
+
+  /**
    * Wire protocol this profile would actually be called over, so a completion probe
    * tests the same shape the tool will use rather than guessing. Undefined when the
    * harness's protocol cannot be determined from the profile, which leaves the probe

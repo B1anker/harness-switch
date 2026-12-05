@@ -1,6 +1,6 @@
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { daemonDataDir } from '../daemon';
+import { daemonDataDir, daemonize } from '../daemon';
 import { CliError } from './args';
 import { cliText, resolveCliLanguage } from './i18n';
 
@@ -104,7 +104,16 @@ export class CliClient {
     try {
       return await fetch(`${this.baseUrl}${path}`, { ...init, headers });
     } catch {
-      throw new CliError(cliText('cli.error.serviceUnreachable', { url: this.baseUrl }));
+      // Offering `--start-daemon` to someone who just passed it, and whose `HSW_URL`
+      // kept it from applying, would read as the flag being broken.
+      throw new CliError(
+        cliText(
+          canStartService() ? 'cli.error.serviceUnreachable' : 'cli.error.serviceUnreachableAtUrl',
+          {
+            url: this.baseUrl,
+          },
+        ),
+      );
     }
   }
 }
@@ -113,12 +122,81 @@ export function resolveBaseUrl(): string {
   return process.env.HSW_URL || `http://127.0.0.1:${process.env.PORT || 8787}`;
 }
 
+/**
+ * Whether this process may start the service it addresses. With `HSW_URL` set it is
+ * addressing an endpoint it did not choose — typically a tunnel to another machine —
+ * and it has no way to launch that.
+ */
+export function canStartService(): boolean {
+  return process.env.HSW_URL === undefined;
+}
+
+export type ConnectOptions = {
+  /** Start the local service first when it is not answering. Off unless asked for. */
+  autostart?: boolean;
+  /** Keeps the daemon's startup lines off stdout, for a command that prints JSON there. */
+  quiet?: boolean;
+  /** Test seams. A real run takes all four from the environment. */
+  baseUrl?: string;
+  /** Whether this process may start the service at all; see {@link connect}. */
+  startable?: boolean;
+  isRunning?: (baseUrl: string) => Promise<boolean>;
+  startDaemon?: (options: { quiet: boolean }) => Promise<number>;
+};
+
+/**
+ * Logs in to the local service for one command, starting it first when asked to and
+ * it is not answering.
+ *
+ * Starting is opt-in. A read-only command that quietly leaves a server running behind
+ * it is a surprise — more so when that server would run as root — so the default stays
+ * what it was: fail, and say how to start the service.
+ *
+ * And it is only ever this machine's own service that gets started. With `HSW_URL`
+ * set the CLI is addressing an endpoint it did not choose, typically a tunnel to
+ * another machine, and it has no way to launch that.
+ */
+export async function connect(options: ConnectOptions = {}): Promise<CliClient> {
+  const baseUrl = options.baseUrl ?? resolveBaseUrl();
+  if (options.autostart && (options.startable ?? canStartService())) {
+    const running = options.isRunning ?? serviceIsRunning;
+    if (!(await running(baseUrl))) {
+      const start = options.startDaemon ?? daemonize;
+      if ((await start({ quiet: options.quiet === true })) !== 0) {
+        throw new CliError(cliText('cli.error.daemonStartFailed'));
+      }
+    }
+  }
+  const client = new CliClient(baseUrl, readWebPassword());
+  await client.login();
+  return client;
+}
+
+/** Whether anything at all answers on the service's unauthenticated health route. */
+export async function serviceIsRunning(baseUrl: string): Promise<boolean> {
+  try {
+    // Not followed: a redirect here means something else has the port, and the login
+    // that follows reports that in its own words.
+    await fetch(`${baseUrl}/healthz`, { redirect: 'manual', signal: AbortSignal.timeout(2_000) });
+    return true;
+  } catch {
+    return false;
+  }
+}
+
 export function readWebPassword(): string {
   const file = join(daemonDataDir(), 'web_password');
   try {
     return readFileSync(file, 'utf8').trim();
   } catch {
-    throw new CliError(cliText('cli.error.passwordFileMissing', { file }));
+    throw new CliError(
+      cliText(
+        canStartService() ? 'cli.error.passwordFileMissing' : 'cli.error.passwordFileMissingAtUrl',
+        {
+          file,
+        },
+      ),
+    );
   }
 }
 

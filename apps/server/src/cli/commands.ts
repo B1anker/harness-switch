@@ -23,7 +23,8 @@ import {
   validateFlags,
   validatePositionals,
 } from './args';
-import { CliClient, readWebPassword, resolveBaseUrl } from './client';
+import { type CliClient, connect } from './client';
+import { shellChecks, withShellChecks } from './doctor-shell';
 import { runFavoriteCli } from './favorites';
 import { cliText } from './i18n';
 import {
@@ -60,8 +61,10 @@ export async function runCli(
 
   let client: CliClient;
   try {
-    client = new CliClient(resolveBaseUrl(), readWebPassword());
-    await client.login();
+    client = await connect({
+      autostart: hasFlag(flags, 'start-daemon'),
+      quiet: json === 'json',
+    });
   } catch (error) {
     return fail(error, json);
   }
@@ -354,13 +357,16 @@ async function cmdDoctor(client: CliClient, flags: CliFlags, json: OutputMode): 
   }
   const suffix = query.size > 0 ? `?${query.toString()}` : '';
   const payload = (await client.get(`/api/doctor${suffix}`)) as DoctorResponse;
+  // The report says whether the files are right. This says whether the shell they are
+  // read from agrees with them, which only this process can see.
+  const report = withShellChecks(payload, await shellChecks(client, harness));
   if (json === 'json') {
-    printJson(payload);
+    printJson(report);
   } else {
-    printDoctorHuman(payload);
+    printDoctorHuman(report);
   }
   return hasFlag(flags, 'strict') &&
-    payload.items.some((item) => item.checks.some((check) => check.status === 'error'))
+    report.items.some((item) => item.checks.some((check) => check.status === 'error'))
     ? 1
     : 0;
 }

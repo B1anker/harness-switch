@@ -160,6 +160,11 @@ export class CodexAdapter extends BaseAdapter implements HarnessAdapter {
     return { [this.envKeyName(profile)]: profile.apiKey };
   }
 
+  /** Only `env_key` takes its credential from the shell; the other modes keep it in a file. */
+  envRequired(profile: AdapterProfile): string[] {
+    return this.authMode(profile) === 'env_key' ? [this.envKeyName(profile)] : [];
+  }
+
   /** `chat` was removed from Codex; `responses` is the only protocol it still speaks. */
   completionProtocol(): CompletionProtocol {
     return 'openai-responses';
