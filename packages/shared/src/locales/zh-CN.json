@@ -838,7 +838,8 @@
       "missingModel": "没有可用于补全测试的模型：请填写模型名称，或先获取模型目录",
       "completionUnsupported": "端点不接受任何已知的补全协议",
       "completionHttpError": "模型 {{model}} 的补全请求返回 HTTP {{status}}",
-      "completionInvalid": "补全响应不是已知的格式，无法确认模型真的作答"
+      "completionInvalid": "补全响应不是已知的格式，无法确认模型真的作答",
+      "crossOriginRedirect": "端点将请求重定向到了其他源（{{origin}}），为避免 API Key 被转发已停止请求；请把 Base URL 改为该地址后重试"
     },
     "favoriteNotFound": "收藏不存在",
     "favoriteRevisionRequired": "请提供当前收藏版本",
