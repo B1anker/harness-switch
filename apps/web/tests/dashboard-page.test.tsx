@@ -9,13 +9,19 @@ import {
   stubStoreActions,
 } from './support';
 
-test('global backups are available from the main top rail', () => {
+test('unified history view exposes checkpoints, WAL operations, and security audit from the top rail', () => {
   setDashboardState();
-  const actions = stubStoreActions(['loadFavoriteBackups']);
+  const actions = stubStoreActions(['loadFavoriteBackups', 'loadOperations', 'loadAudit']);
   render(<DashboardPage />);
   fireEvent.click(screen.getByRole('tab', { name: '恢复时间线' }));
   expect(screen.getByRole('heading', { name: '恢复时间线' })).toBeInTheDocument();
   expect(actions.loadFavoriteBackups).toHaveLength(1);
+
+  fireEvent.click(screen.getByRole('tab', { name: '单步撤销记录' }));
+  expect(actions.loadOperations).toContainEqual([]);
+
+  fireEvent.click(screen.getByRole('tab', { name: '安全审计' }));
+  expect(actions.loadAudit).toHaveLength(1);
 });
 
 function setDashboardState() {
@@ -38,7 +44,6 @@ function setDashboardState() {
         profiles: [codexProfile],
       }),
     ],
-    backups: [],
     currentUser: 'root',
     users: [
       { username: 'root', uid: 0, gid: 0, homeDir: '/root', current: true, manageable: true },
@@ -63,11 +68,11 @@ function setDashboardState() {
     scan: [],
     scanLoading: false,
     scanError: null,
-    loadBackups: async () => {},
     loadProviders: async () => {},
     loadDrift: async () => {},
     loadDoctor: async () => {},
     loadOperations: async () => {},
+    loadAudit: async () => {},
     loadScan: async () => {},
   });
 }

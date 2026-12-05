@@ -1,5 +1,4 @@
 import { create } from 'zustand';
-import { createBackupSlice } from './slices/backups';
 import { createGithubSlice } from './slices/github';
 import { createHarnessSlice } from './slices/harnesses';
 import { createInsightSlice } from './slices/insights';
@@ -20,7 +19,6 @@ export const useAppStore = create<AppState>()((...args) => ({
   ...createToolModelsSlice(...args),
   ...createFavoriteSlice(...args),
   ...createHarnessSlice(...args),
-  ...createBackupSlice(...args),
   ...createProviderSlice(...args),
   ...createProbeSlice(...args),
   ...createInsightSlice(...args),

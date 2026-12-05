@@ -1,17 +1,20 @@
-import type { HarnessSummary } from '@seaveyon/harness-switch-shared';
+import {
+  type HarnessPreset,
+  type HarnessSummary,
+  harnessPresets,
+} from '@seaveyon/harness-switch-shared';
 import { Button } from '@/components/ui/button';
 import { useTranslation } from '@/lib/i18n';
-import { PRESETS, type Preset } from '@/lib/presets';
 
 export function PresetRow({
   harnessId,
   onPick,
 }: {
   harnessId: HarnessSummary['id'];
-  onPick: (preset: Preset) => void;
+  onPick: (preset: HarnessPreset) => void;
 }) {
   const { t } = useTranslation();
-  const presets = PRESETS[harnessId] ?? [];
+  const presets = harnessPresets(harnessId);
   if (presets.length === 0) {
     return null;
   }
@@ -26,7 +29,7 @@ export function PresetRow({
           variant="outline"
           onClick={() => onPick(preset)}
         >
-          {t(`preset.${preset.id}`)}
+          {t(preset.nameKey)}
         </Button>
       ))}
     </div>

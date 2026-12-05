@@ -1,5 +1,6 @@
 import { z } from 'zod';
-import { favoriteProtocolSchema, modelFactsSchema } from './model-favorites';
+import type { HarnessId } from './harnesses';
+import { type FavoriteProtocol, favoriteProtocolSchema, modelFactsSchema } from './model-favorites';
 
 /**
  * Curated provider presets for the favorite editor (spec: favorite-editor-ux §6.1).
@@ -28,8 +29,15 @@ export const PROVIDER_PRESETS: ProviderPreset[] = z.array(providerPresetSchema).
     id: 'deepseek',
     getKeyUrl: 'https://api-docs.deepseek.com/',
     nameKey: 'favorites.presets.deepseek',
-    protocols: ['openai-chat'],
-    endpoints: [{ key: 'main', baseUrl: 'https://api.deepseek.com/v1', protocol: 'openai-chat' }],
+    protocols: ['openai-chat', 'anthropic-messages'],
+    endpoints: [
+      { key: 'main', baseUrl: 'https://api.deepseek.com/v1', protocol: 'openai-chat' },
+      {
+        key: 'anthropic',
+        baseUrl: 'https://api.deepseek.com/anthropic',
+        protocol: 'anthropic-messages',
+      },
+    ],
     modelCatalog: [
       {
         // deepseek-chat / deepseek-reasoner were retired on 2026-07-24; both current
@@ -48,9 +56,14 @@ export const PROVIDER_PRESETS: ProviderPreset[] = z.array(providerPresetSchema).
     id: 'zhipu',
     getKeyUrl: 'https://docs.bigmodel.cn/cn/guide/start/quick-start',
     nameKey: 'favorites.presets.zhipu',
-    protocols: ['openai-chat'],
+    protocols: ['openai-chat', 'anthropic-messages'],
     endpoints: [
       { key: 'main', baseUrl: 'https://open.bigmodel.cn/api/paas/v4', protocol: 'openai-chat' },
+      {
+        key: 'anthropic',
+        baseUrl: 'https://open.bigmodel.cn/api/anthropic',
+        protocol: 'anthropic-messages',
+      },
     ],
     modelCatalog: [
       {
@@ -200,4 +213,87 @@ export const PROVIDER_PRESETS: ProviderPreset[] = z.array(providerPresetSchema).
 
 export function providerPresetById(id: string): ProviderPreset | undefined {
   return PROVIDER_PRESETS.find((preset) => preset.id === id);
+}
+
+export type HarnessPreset = {
+  id: string;
+  nameKey: string;
+  baseUrl: string;
+  model?: string;
+  extras?: Record<string, string>;
+};
+
+const HARNESS_PROTOCOL_PREFERENCE: Record<HarnessId, readonly FavoriteProtocol[]> = {
+  claude: ['anthropic-messages'],
+  'claude-desktop': ['anthropic-messages'],
+  codex: ['openai-responses', 'openai-chat'],
+  kimi: ['openai-chat', 'openai-responses', 'anthropic-messages'],
+  pi: ['openai-responses', 'openai-chat', 'anthropic-messages'],
+  dsh: ['openai-responses', 'openai-chat', 'anthropic-messages'],
+};
+
+/**
+ * Projects curated {@link PROVIDER_PRESETS} onto a single harness's profile form so quick-fill
+ * buttons and template creation share one canonical preset catalog.
+ */
+export function harnessPresets(harnessId: HarnessId): HarnessPreset[] {
+  const preferred = HARNESS_PROTOCOL_PREFERENCE[harnessId];
+  const items: HarnessPreset[] = [];
+
+  for (const preset of PROVIDER_PRESETS) {
+    if (harnessId === 'claude-desktop' && preset.id !== 'anthropic') {
+      continue;
+    }
+    const endpoint = preferred
+      .map((protocol) => preset.endpoints.find((candidate) => candidate.protocol === protocol))
+      .find((candidate) => candidate !== undefined);
+    if (!endpoint) {
+      continue;
+    }
+    const model = preset.modelCatalog?.[0]?.requestModelId;
+    const extras = harnessPresetExtras(harnessId, preset.id, endpoint.protocol);
+    items.push({
+      id: preset.id,
+      nameKey: preset.nameKey,
+      baseUrl: endpoint.baseUrl,
+      ...(model ? { model } : {}),
+      ...(extras ? { extras } : {}),
+    });
+  }
+
+  return items;
+}
+
+function harnessPresetExtras(
+  harnessId: HarnessId,
+  presetId: string,
+  protocol: FavoriteProtocol,
+): Record<string, string> | undefined {
+  if (harnessId === 'claude-desktop') {
+    return { authScheme: 'x-api-key' };
+  }
+  if (harnessId === 'kimi') {
+    if (presetId === 'kimi') {
+      return { providerType: 'kimi' };
+    }
+    return {
+      providerType:
+        protocol === 'anthropic-messages'
+          ? 'anthropic'
+          : protocol === 'openai-responses'
+            ? 'openai_responses'
+            : 'openai_legacy',
+    };
+  }
+  if (harnessId === 'pi' || harnessId === 'dsh') {
+    return {
+      api:
+        protocol === 'anthropic-messages'
+          ? 'anthropic-messages'
+          : protocol === 'openai-responses'
+            ? 'openai-responses'
+            : 'openai-completions',
+    };
+  }
+  return undefined;
 }

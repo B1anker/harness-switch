@@ -40,7 +40,8 @@ const USER_SCOPED: Partial<AppState> = {
   favoritesError: null,
   favoritesLoading: false,
   harnesses: [],
-  backups: [],
+  operations: null,
+  audit: null,
   envFile: '',
   providers: null,
   doctor: null,
@@ -67,7 +68,7 @@ export const createSessionSlice: Slice<SessionSlice> = (set, get) => ({
         error: null,
       });
       await get().loadUsers();
-      await Promise.all([get().loadHarnesses(), get().loadBackups()]);
+      await get().loadHarnesses();
       await get().loadDrift();
     } catch (error) {
       set({
@@ -127,7 +128,7 @@ export const createSessionSlice: Slice<SessionSlice> = (set, get) => ({
       await api(userSelectPath(username), { method: 'POST' });
       set({ currentUser: username, ...USER_SCOPED });
       await get().loadUsers();
-      await Promise.all([get().loadHarnesses(), get().loadBackups()]);
+      await get().loadHarnesses();
       set({ usersLoading: false, loading: false });
     } catch (error) {
       set({ usersLoading: false, loading: false, error: errorLine(error) });

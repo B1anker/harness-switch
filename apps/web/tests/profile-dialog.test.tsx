@@ -313,9 +313,11 @@ test('a preset fills the base url and the model in one click', () => {
   setup();
   render(<ProfileDialog harness={harnessFixture()} profile={null} onOpenChange={() => {}} />);
 
-  fireEvent.click(screen.getByRole('button', { name: 'Z.AI（Anthropic 兼容）' }));
+  fireEvent.click(screen.getByRole('button', { name: '智谱 GLM' }));
 
-  expect(screen.getByLabelText('API Base URL')).toHaveValue('https://api.z.ai/api/anthropic');
+  expect(screen.getByLabelText('API Base URL')).toHaveValue(
+    'https://open.bigmodel.cn/api/anthropic',
+  );
   expect(screen.getByLabelText('回退模型（ANTHROPIC_MODEL）')).toHaveValue('glm-4.6');
 });
 

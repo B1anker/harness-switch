@@ -39,8 +39,13 @@ export {
   type Language,
 } from './locales';
 export * from './model-favorites';
-export type { ProviderPreset } from './provider-presets';
-export { PROVIDER_PRESETS, providerPresetById, providerPresetSchema } from './provider-presets';
+export type { HarnessPreset, ProviderPreset } from './provider-presets';
+export {
+  harnessPresets,
+  PROVIDER_PRESETS,
+  providerPresetById,
+  providerPresetSchema,
+} from './provider-presets';
 export type {
   ChangePasswordRequest,
   CompletionProtocol,

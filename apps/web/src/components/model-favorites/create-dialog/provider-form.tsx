@@ -85,9 +85,11 @@ export function PresetProviderForm({
           onChange={setEndpointKey}
         />
       ) : null}
-      <p className="break-all text-muted-foreground text-xs">
-        {t('favorites.presets.baseUrl')}: {selectedEndpoint?.baseUrl}
-      </p>
+      {preset.endpoints.length === 1 ? (
+        <p className="break-all text-muted-foreground text-xs">
+          {t('favorites.presets.baseUrl')}: {selectedEndpoint?.baseUrl}
+        </p>
+      ) : null}
       {error ? (
         <p role="alert" className="text-destructive text-sm">
           {error}

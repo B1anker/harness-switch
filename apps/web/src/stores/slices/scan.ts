@@ -47,7 +47,7 @@ export const createScanSlice: Slice<ScanSlice> = (set, get) => ({
       method: 'POST',
       body: JSON.stringify({ ids }),
     });
-    await Promise.all([get().loadHarnesses(), get().loadBackups(), get().loadScan()]);
+    await Promise.all([get().loadHarnesses(), get().loadScan()]);
     return result;
   },
 });

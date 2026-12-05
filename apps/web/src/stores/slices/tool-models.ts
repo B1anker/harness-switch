@@ -84,7 +84,7 @@ export const createToolModelsSlice: Slice<ToolModelsSlice> = (set, get) => {
         toolModelsPreview: null,
         notice: [{ key: 'toolModels.applied' }],
       });
-      await Promise.all([get().loadHarnesses(), get().loadFavorites(), get().loadBackups()]);
+      await Promise.all([get().loadHarnesses(), get().loadFavorites()]);
     },
     clearToolModelsPreview: () => {
       generation++;

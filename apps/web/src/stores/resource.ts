@@ -11,6 +11,7 @@ type ResourceName =
   | 'drift'
   | 'scan'
   | 'operations'
+  | 'audit'
   | 'githubStatus';
 
 /**

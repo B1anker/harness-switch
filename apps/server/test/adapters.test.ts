@@ -712,7 +712,7 @@ describe('dsh adapter', () => {
     const rendered = adapter.render(
       profile({
         name: 'CLIProxy Main',
-        baseUrl: 'https://api.seavey.ai/cliproxy/v1',
+        baseUrl: 'https://gateway.example.com/cliproxy/v1',
         model: 'gpt-5.6-sol',
         extras: { api: 'openai-responses', contextWindow: '262144', maxTokens: '32768' },
       }),
@@ -730,7 +730,7 @@ describe('dsh adapter', () => {
     });
     expect(route.apiKeyEnv).toBe('CLIPROXY_MAIN_API_KEY');
     expect(route.api).toBe('openai-responses');
-    expect(route.baseURL).toBe('https://api.seavey.ai/cliproxy/v1');
+    expect(route.baseURL).toBe('https://gateway.example.com/cliproxy/v1');
     expect(route.models[0]).toEqual({
       id: 'gpt-5.6-sol',
       name: 'gpt-5.6-sol',

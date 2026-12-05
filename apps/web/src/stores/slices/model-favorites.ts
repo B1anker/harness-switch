@@ -148,7 +148,6 @@ export const createFavoriteSlice: Slice<FavoriteSlice> = (set, get) => {
         get().loadFavorites(),
         get().loadHarnesses(),
         get().loadProviders(),
-        get().loadBackups(),
       ]);
     },
     favoriteTargets: {},

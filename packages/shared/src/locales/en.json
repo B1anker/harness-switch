@@ -1068,17 +1068,6 @@
     "apiKey": "API key",
     "listSeparator": ", "
   },
-  "preset": {
-    "anthropicApi": "Anthropic API",
-    "zaiAnthropic": "Z.AI (Anthropic compatible)",
-    "moonshotAnthropic": "Moonshot (Anthropic compatible)",
-    "deepseekAnthropic": "DeepSeek (Anthropic compatible)",
-    "openrouter": "OpenRouter",
-    "zai": "Z.AI",
-    "moonshot": "Moonshot",
-    "deepseek": "DeepSeek",
-    "cliproxyResponses": "CLIProxy (Responses)"
-  },
   "probe": {
     "action": "Test connection",
     "fetchModels": "Fetch models",
@@ -1640,7 +1629,46 @@
     "restore": "Restore all to this point",
     "protection": "Your current state is backed up before restoring.",
     "currentDescription": "These are your tools' active configurations. Save a manual checkpoint or choose a historical recovery point.",
-    "selectHint": "Select a recovery point to review files that will be replaced, deleted, or created."
+    "selectHint": "Select a recovery point to review files that will be replaced, deleted, or created.",
+    "tabs": {
+      "label": "Switch history view",
+      "checkpoints": "Checkpoints",
+      "operations": "Operation log",
+      "audit": "Security audit"
+    },
+    "operationsSubtitle": "WAL transaction log: every native config write snapshots both disk files and store metadata so Undo reverts them atomically.",
+    "operationsAllTools": "All tools",
+    "auditSubtitle": "Records sign-ins, lockouts, password changes, key reveals, and local user switches.",
+    "auditEmpty": "No security audit events recorded yet",
+    "auditUser": "Account: {{user}}",
+    "auditEvents": {
+      "auth": {
+        "login": {
+          "succeeded": "Web sign-in succeeded",
+          "failed": "Web sign-in failed (wrong password)",
+          "locked": "Sign-in temporarily locked after repeated failures"
+        },
+        "logout": "Signed out",
+        "password": {
+          "changed": "Changed web password",
+          "rejected": "Password change rejected (wrong current password)"
+        }
+      },
+      "user": {
+        "selected": "Switched target local user"
+      },
+      "provider": {
+        "credential": {
+          "revealed": "Revealed plaintext API key from vault"
+        }
+      },
+      "profile": {
+        "activated": "Activated configuration profile",
+        "official": {
+          "activated": "Switched back to official login"
+        }
+      }
+    }
   },
   "validation": {
     "nameRequired": "The name cannot be empty",

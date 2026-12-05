@@ -7,7 +7,6 @@ import { createLocalizeMiddleware } from './http/localize';
 import { createAuthGuard, createOriginGuard } from './http/middleware';
 import { createAuditRoutes } from './http/routes/audit';
 import { createAuthRoutes } from './http/routes/auth';
-import { createBackupRoutes } from './http/routes/backups';
 import { createDoctorRoutes } from './http/routes/doctor';
 import { createDriftRoutes } from './http/routes/drift';
 import { createGitHubRoutes } from './http/routes/github';
@@ -70,7 +69,6 @@ export function createApp(services: InstantiationService): Hono {
   guarded('/model-favorite-operations', createModelFavoriteOperationRoutes(services));
   guarded('/users', createUserRoutes(services));
   guarded('/harnesses', createHarnessRoutes(services));
-  guarded('/backups', createBackupRoutes(services));
   guarded('/scan', createScanRoutes(services));
   guarded('/operations', createOperationRoutes(services));
   guarded('/transfer', createTransferRoutes(services));

@@ -65,12 +65,8 @@ export function officialPreviewPath(harnessId: HarnessId | string): string {
   return `${harnessesPath()}/${harnessId}/official/preview`;
 }
 
-export function backupsPath(id?: string): string {
-  return id ? `/api/backups/${encodeURIComponent(id)}` : '/api/backups';
-}
-
-export function backupRestorePath(id: string): string {
-  return `${backupsPath(id)}/restore`;
+export function auditPath(limit?: number): string {
+  return limit ? `/api/audit?limit=${limit}` : '/api/audit';
 }
 
 /** Provider Vault: shared credential entries any profile can reference. */
