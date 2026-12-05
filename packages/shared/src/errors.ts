@@ -279,6 +279,14 @@ export const DOCTOR_CODES = {
   completionFailedCached: 'doctor.check.completionFailedCached',
   /** A layer above every profile carries entries the manager writes, so its writes do not reach the tool. */
   homePatchOverride: 'doctor.check.homePatchOverride',
+  /** The shell a CLI ran in exports the variable with the value the active profile wrote. */
+  shellEnvMatches: 'doctor.check.shellEnvMatches',
+  /** The shell exports it with another value, so the tool may never see the switch. */
+  shellEnvDiffers: 'doctor.check.shellEnvDiffers',
+  /** The shell exports a variable the active configuration does not manage. */
+  shellEnvUnmanaged: 'doctor.check.shellEnvUnmanaged',
+  /** The active profile takes its credential from a variable this shell does not export. */
+  shellEnvMissing: 'doctor.check.shellEnvMissing',
 } as const;
 
 export type DoctorCode = (typeof DOCTOR_CODES)[keyof typeof DOCTOR_CODES];

@@ -203,6 +203,8 @@ Codex 官方登录缓存（`$CODEX_HOME/auth.json`）可能包含在导出包内
 
 传入 `--probe` 会为每个 Harness 追加一项检查：对激活配置的端点发起真实请求。可达时报告 `ok` 并附带延迟与模型数量；超时、凭据被拒等失败报告为 `error`，因为工具自身也会同样失败。没有激活配置的 Harness 以 `unknown` 跳过。所有 Harness 的探测并发执行。
 
+CLI 会额外追加一项服务自身无法完成的检查（`shellEnv`）。工具从启动它的终端读取配置，因此 `.zshrc` 里残留的 `ANTHROPIC_BASE_URL`，或 Codex `env_key` 配置依赖而终端从未导出的变量，都会让一次正确的切换看起来没有生效。`harness-switch doctor` 会在当前 shell 中查找各生效配置依赖的变量，并只把找到的值的 SHA-256 摘要发给服务；报告只给出变量名以及一致、不同、不受管理或缺失的结论，绝不包含值本身。这类结果都是 warning，不会触发 `--strict`。
+
 ## 管理本地 Unix 用户
 
 这是面向 Unix-like 主机的可选多用户能力。Windows 上，harness-switch 管理启动它的那个账号。
@@ -217,7 +219,7 @@ Dashboard 顶栏右侧的账户菜单可以在 `root`、`alice` 等本地登录�
 
 ## 用 CLI 自动化
 
-CLI 通过已运行的本地守护进程调用与 Web 界面相同的认证 HTTP API。使用数据命令前需先启动一次守护进程；`help` 和 `version` 无需连接服务。数据命令支持 `--json`（或 `-j`），便于脚本化：
+CLI 通过已运行的本地守护进程调用与 Web 界面相同的认证 HTTP API。使用数据命令前需先启动一次守护进程。任何命令都可以加上 `--start-daemon`，在本地服务没有响应时先把它拉起；该选项默认关闭，并且在 `HSW_URL` 指向别处时不会生效。`help` 和 `version` 无需连接服务。数据命令支持 `--json`（或 `-j`），便于脚本化：
 
 ```bash
 harness-switch list                          # Harness、激活配置与配置数量
@@ -319,6 +321,8 @@ Web 会话保存在 `~/.harness-switch/sessions.json`（同样是 `0600`），�
 | `POST` | `/api/drift/:harnessId/reapply` | 按激活配置重写 live 文件 |
 | `POST` | `/api/drift/:harnessId/adopt` | 把 live 文件读回配置记录 |
 | `GET` | `/api/doctor` | 只读诊断（`?probe=1` 会额外测试每个激活配置的端点） |
+| `GET` | `/api/doctor/shell` | 需要 CLI 在其 shell 中查找的环境变量名（`?harness=claude` 可过滤） |
+| `POST` | `/api/doctor/shell` | 用 shell 导出值的摘要与生效配置比对：`{ "shell": { "NAME": "<sha256>" } }`；值本身不会离开终端 |
 | `GET` | `/api/scan` | 各工具磁盘上已有的 provider；只读，凭据以掩码返回 |
 | `POST` | `/api/scan/import` | 把选中的候选存成配置或供应商库条目；不改动工具本身的配置 |
 | `GET` | `/api/operations` | 操作收据，最新在前（`?harness=claude` 可按 Harness 过滤） |

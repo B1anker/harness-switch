@@ -629,7 +629,11 @@
       "completionFailed": "模型 {{model}} 补全失败：端点可达，但这个模型无法作答",
       "completionOkCached": "模型 {{model}} 补全成功（{{latencyMs}}ms，缓存结果）",
       "completionFailedCached": "模型 {{model}} 补全失败：端点可达，但这个模型无法作答（缓存结果）",
-      "homePatchOverride": "{{path}} 覆盖了 {{entries}}；它优先于所有 profile，harness-switch 写入的 profile 配置对这些条目不会生效"
+      "homePatchOverride": "{{path}} 覆盖了 {{entries}}；它优先于所有 profile，harness-switch 写入的 profile 配置对这些条目不会生效",
+      "shellEnvMatches": "当前 shell 中的 {{name}} 与生效配置 {{profile}} 写入的值一致",
+      "shellEnvDiffers": "当前 shell 导出的 {{name}} 与生效配置 {{profile}} 写入的值不同，终端里导出的变量可能让切换不生效；请取消导出，或换一个没有该变量的终端启动工具",
+      "shellEnvUnmanaged": "当前 shell 导出了 {{name}}，而当前生效的配置并不管理它；工具会在当前生效的配置之上读到这个值",
+      "shellEnvMissing": "当前 shell 没有导出 {{name}}，而配置 {{profile}} 的凭据取自这个变量；请先 source env.sh 或手动导出，再启动工具"
     }
   },
   "notice": {
@@ -1763,8 +1767,11 @@
       "loginNoSession": "登录失败：服务端未返回会话",
       "loginFailed": "登录失败：{{reason}}",
       "requestFailed": "请求失败：HTTP {{status}}",
-      "serviceUnreachable": "无法连接本地服务 {{url}}，请先启动服务（harness-switch daemon 或 server）",
-      "passwordFileMissing": "未找到 {{file}}。请先运行一次服务（harness-switch daemon 或 server）生成密码，再使用 CLI。",
+      "daemonStartFailed": "本地服务未能启动，启动输出见上方",
+      "serviceUnreachable": "无法连接本地服务 {{url}}，请先启动服务（harness-switch daemon 或 server），或加上 --start-daemon",
+      "serviceUnreachableAtUrl": "无法连接 {{url}} 上的服务，请在它所在的机器上启动；设置 HSW_URL 时 --start-daemon 不生效",
+      "passwordFileMissing": "未找到 {{file}}。请先运行一次服务（harness-switch daemon 或 server）生成密码，再使用 CLI；或加上 --start-daemon",
+      "passwordFileMissingAtUrl": "未找到 {{file}}。请先运行一次服务（harness-switch daemon 或 server）生成密码，再使用 CLI",
       "syncNeedsUsers": "sync 需要 --from <来源用户> 和 --to <目标用户>",
       "importNeedsId": "import 需要至少一个候选 id，可先运行 harness-switch scan 查看",
       "nameSingleImportOnly": "--name 只能用于单条导入",
