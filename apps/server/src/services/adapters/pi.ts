@@ -191,7 +191,8 @@ export class PiAdapter extends BaseAdapter implements HarnessAdapter {
   }
 
   revoke(profile: AdapterProfile, current: CurrentFiles): RenderedFiles {
-    const id = providerId(profile);
+    let removedId = providerId(profile);
+    const rawId = profile.extras.providerId;
     const rendered: RenderedFiles = {};
 
     if (current[MODELS] !== undefined) {
@@ -199,7 +200,10 @@ export class PiAdapter extends BaseAdapter implements HarnessAdapter {
       if (models) {
         const providers = models.providers;
         if (isPlainObject(providers)) {
-          delete providers[id];
+          if (rawId && Object.hasOwn(providers, rawId)) {
+            removedId = rawId;
+          }
+          delete providers[removedId];
         }
         rendered[MODELS] = stringifyJson(models);
       }
@@ -209,7 +213,7 @@ export class PiAdapter extends BaseAdapter implements HarnessAdapter {
     if (current[SETTINGS] !== undefined) {
       const settings = tryParseJsonObject(current[SETTINGS]);
       if (settings) {
-        if (settings.defaultProvider === id) {
+        if (settings.defaultProvider === removedId) {
           delete settings.defaultProvider;
           delete settings.defaultModel;
         }

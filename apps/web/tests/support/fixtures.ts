@@ -13,6 +13,8 @@ import type {
   OverwriteReferenceId,
   ProfilePublic,
   ProviderPublic,
+  ScanCandidate,
+  ScanHarnessResult,
 } from '@seaveyon/harness-switch-shared';
 
 export function favoriteTargetFixture(favorite: FavoriteListItem) {
@@ -289,5 +291,43 @@ export function overwritePreviewFixture(
     affected,
     items: overrides.items ?? [],
     blockers: overrides.blockers ?? [],
+  };
+}
+
+export function scanCandidateFixture(overrides: Partial<ScanCandidate> = {}): ScanCandidate {
+  return {
+    id: 'kimi:relay',
+    harness: 'kimi',
+    sourceKey: 'relay',
+    suggestedName: 'relay',
+    baseUrl: 'https://api.example.com/v1',
+    model: 'kimi-k2',
+    apiKeyPresent: true,
+    apiKeyPreview: 'sk-••••1234',
+    extras: {},
+    active: false,
+    removable: true,
+    ...overrides,
+  };
+}
+
+export function scanHarnessResultFixture(
+  overrides: Partial<ScanHarnessResult> = {},
+): ScanHarnessResult {
+  return {
+    harness: 'kimi',
+    label: 'Kimi Code',
+    sources: [
+      {
+        key: 'config',
+        label: 'config.toml',
+        path: '/home/owner/.kimi-code/config.toml',
+        exists: true,
+        parsable: true,
+      },
+    ],
+    candidates: [],
+    noteCode: 'scan.note.allManaged',
+    ...overrides,
   };
 }

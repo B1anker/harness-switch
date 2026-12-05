@@ -233,6 +233,7 @@ export const WARNING_CODES = {
   scanProfileGone: 'warning.scan.profileGone',
   scanProfileExists: 'warning.scan.profileExists',
   scanImportFailed: 'warning.scan.importFailed',
+  scanPruneFailed: 'warning.scan.pruneFailed',
 } as const;
 
 export type WarningCode = (typeof WARNING_CODES)[keyof typeof WARNING_CODES];
@@ -293,6 +294,7 @@ export const SCAN_NOTE_CODES = {
   noConfigFiles: 'scan.note.noConfigFiles',
   unparsable: 'scan.note.unparsable',
   noCandidates: 'scan.note.noCandidates',
+  allManaged: 'scan.note.allManaged',
 } as const;
 
 export type ScanNoteCode = (typeof SCAN_NOTE_CODES)[keyof typeof SCAN_NOTE_CODES];

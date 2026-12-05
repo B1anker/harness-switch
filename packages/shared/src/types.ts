@@ -559,6 +559,10 @@ export type ScanCandidate = {
   conflictsWith?: string;
   /** Set when a vault entry already holds this exact credential. */
   matchesProvider?: string;
+  /** True when this entry has an internal hsw-* id no longer owned by any saved profile/template. */
+  orphan?: boolean;
+  /** True when this additive entry can be cleanly removed from the tool's native file. */
+  removable?: boolean;
 };
 
 export type ScanHarnessResult = {
@@ -582,6 +586,13 @@ export type ScanImportResponse = {
   skipped: number;
   providersCreated: number;
   /** Non-fatal problems; the successful selections are still saved. */
+  warnings: LocalizedMessage[];
+};
+
+export type ScanPruneResponse = {
+  ok: true;
+  removed: number;
+  skipped: number;
   warnings: LocalizedMessage[];
 };
 

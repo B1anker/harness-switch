@@ -15,27 +15,20 @@ import {
 import { TabList, TabPanel } from '@/components/ui/tabs';
 import { useTranslation } from '@/lib/i18n';
 
-/** Where configuration is coming from. Every source ends in this manager's own store. */
+/**
+ * Portable and cross-account migration paths come first; adopting unmanaged CLI native
+ * files sits last because it onboards hand-edited external files rather than moving
+ * harness-switch bundles between machines.
+ */
 const SOURCES = [
-  { id: 'scan', icon: FileSearch },
-  { id: 'user', icon: Users },
   { id: 'file', icon: FileLock2 },
   { id: 'gist', icon: Cloud },
+  { id: 'user', icon: Users },
+  { id: 'scan', icon: FileSearch },
 ] as const satisfies ReadonlyArray<{ id: string; icon: LucideIcon }>;
 
 type SourceId = (typeof SOURCES)[number]['id'];
 
-/**
- * One entry point for every way configuration gets moved in or out.
- *
- * These were four separate header buttons, which read as four features when they are one:
- * the same profiles and credentials arriving from a different place. The rail names the
- * source; the pane owns the flow, because the sources genuinely differ — the two local
- * ones decide conflicts per item, while the two portable ones share `TransferPreview` and
- * one global policy.
- *
- * Height is fixed so switching sources does not resize the shell; each pane scrolls inside.
- */
 export function ConfigTransferDialog({
   open,
   onOpenChange,
@@ -44,7 +37,7 @@ export function ConfigTransferDialog({
   onOpenChange: (open: boolean) => void;
 }) {
   const { t } = useTranslation();
-  const [source, setSource] = useState<SourceId>('scan');
+  const [source, setSource] = useState<SourceId>('file');
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
@@ -62,8 +55,8 @@ export function ConfigTransferDialog({
             items={SOURCES}
             value={source}
             onChange={setSource}
-            className="flex gap-2 overflow-x-auto border-b bg-card/45 p-3 sm:flex-col sm:overflow-x-visible sm:overflow-y-auto sm:border-b-0 sm:border-r"
-            tabClassName="gap-2.5 px-3 py-2.5 text-sm sm:w-full"
+            className="flex gap-1.5 overflow-x-auto border-b bg-card/45 p-3 sm:flex-col sm:overflow-x-visible sm:overflow-y-auto sm:border-b-0 sm:border-r"
+            tabClassName="gap-2.5 px-3 py-2 text-[13px] sm:w-full"
           >
             {(item) => (
               <>
@@ -80,10 +73,10 @@ export function ConfigTransferDialog({
             value={source}
             className="min-h-0 overflow-y-auto overscroll-contain px-4 py-5 pb-[max(1.25rem,env(safe-area-inset-bottom))] sm:px-6"
           >
-            {source === 'scan' ? <ScanPane /> : null}
-            {source === 'user' ? <UserPane onDone={() => onOpenChange(false)} /> : null}
             {source === 'file' ? <FilePane onDone={() => onOpenChange(false)} /> : null}
             {source === 'gist' ? <GistPane onDone={() => onOpenChange(false)} /> : null}
+            {source === 'user' ? <UserPane onDone={() => onOpenChange(false)} /> : null}
+            {source === 'scan' ? <ScanPane /> : null}
           </TabPanel>
         </div>
       </DialogContent>

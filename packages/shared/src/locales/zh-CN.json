@@ -832,7 +832,8 @@
     "scan": {
       "profileGone": "配置已不在磁盘上，已跳过",
       "profileExists": "同名配置已存在，已跳过",
-      "importFailed": "导入失败：{{reason}}"
+      "importFailed": "导入失败：{{reason}}",
+      "pruneFailed": "清理失败：{{reason}}"
     },
     "favorite": {
       "probeFailed": "{{count}} 个渠道连通性探测失败；模板已保存。"
@@ -943,7 +944,7 @@
     },
     "sourceLabel": "选择来源",
     "sources": {
-      "scan": "本机现有配置",
+      "scan": "本机外部配置",
       "user": "其他本地用户",
       "file": "加密文件",
       "gist": "GitHub Gist"
@@ -1001,40 +1002,62 @@
     "tokenScopeHint": "Token 需具备 gist 权限，才能读写加密配置文件。"
   },
   "import": {
-    "title": "导入已有配置",
-    "intro": "读取各支持的工具当前在磁盘上的配置，挑出可以接管的 provider。扫描和导入都不会改动它们的配置文件；导入后需要你手动激活才会真正写盘。",
-    "scanning": "正在读取现有配置…",
-    "failed": "导入失败",
-    "summary": "导入 {{imported}} 条，跳过 {{skipped}} 条，新建凭据 {{providersCreated}} 条",
-    "providerCount_one": "{{count}} 个 provider",
-    "providerCount_other": "{{count}} 个 provider",
-    "sourceMissing": "缺失",
+    "title": "本机未纳管配置",
+    "intro": "仅展示各客户端原生配置文件中尚未纳入 harness-switch 管理的条目：手写配置可「纳入配置库管理」，旧测试或废弃残留可「从原生配置移除」（自动备份，可随时撤销）。",
+    "scanning": "正在扫描客户端原生文件…",
+    "failed": "操作失败",
+    "summary": "已纳管 {{imported}} 条，跳过 {{skipped}} 条，新建凭据 {{providersCreated}} 条",
+    "pruneSummary": "已从原生配置移除 {{removed}} 条残留配置，跳过 {{skipped}} 条",
+    "harnessTabsLabel": "按客户端切换扫描结果",
+    "introHintLabel": "查看未纳管配置说明",
+    "filterAll": "全部 ({{count}})",
+    "filterExternal": "待纳管 ({{count}})",
+    "filterOrphan": "残留项 ({{count}})",
+    "selectAllVisible": "全选当前列表 ({{count}})",
+    "clearVisible": "取消当前选择",
+    "selectOrphans": "仅选残留项 ({{count}})",
+    "providerCount_one": "{{count}} 项待处理",
+    "providerCount_other": "{{count}} 项待处理",
+    "sourceMissing": "未创建",
     "sourceRead": "已读取",
     "sourceUnparsable": "无法解析",
     "select": "选择 {{name}}",
-    "inUse": "使用中",
+    "inUse": "当前生效",
+    "orphanBadge": "残留条目",
+    "orphanHint": "这是早期测试或已删模板留在原生文件中的残留路由，建议直接移除。",
     "nameTaken": "同名配置已存在",
     "matchesProvider": "凭据已在库中：{{name}}",
     "noBaseUrl": "（没有 base url）",
     "keyOutsideConfig": "凭据不在配置文件里",
-    "profileName": "配置名称",
+    "profileName": "纳管后的配置名称",
     "credentialTarget": "凭据保存方式",
     "targetProfile": "存进这条配置自己",
     "targetNewVault": "抽成新的凭据库条目",
     "targetExisting": "关联已有凭据：{{name}}",
     "apiKeyFromEnv": "这个 provider 从环境变量读取凭据，配置文件里没有",
     "overwriteExisting": "覆盖同名的现有配置",
-    "selected": "已选择 {{count}} 条",
-    "selectPrompt": "勾选要接管的 provider",
+    "selected": "已选择 {{count}} 项",
+    "selectedAcross_one": "已选择 {{count}} 项（涉及 {{tools}} 个工具）",
+    "selectedAcross_other": "已选择 {{count}} 项（涉及 {{tools}} 个工具）",
+    "selectPrompt": "勾选条目后可纳入配置库管理，或从原生配置移除",
     "rescan": "重新扫描",
-    "importSelected": "导入所选"
+    "importSelected": "纳入配置库管理",
+    "importSelectedCount_one": "纳入配置库管理 ({{count}})",
+    "importSelectedCount_other": "纳入配置库管理 ({{count}})",
+    "pruneSelected": "从原生配置移除",
+    "pruneSelectedCount_one": "从原生配置移除 ({{count}})",
+    "pruneSelectedCount_other": "从原生配置移除 ({{count}})",
+    "pruneConfirmTitle": "从原生配置文件中移除所选条目？",
+    "pruneConfirmBody": "将从对应工具的原生配置文件中移除所选的 {{count}} 个未纳管条目。写入前会自动创建快照，随时可在操作记录中撤销。",
+    "pruneConfirmAction": "确认移除"
   },
   "scan": {
     "note": {
-      "unsupported": "该工具暂不支持扫描导入",
+      "unsupported": "该工具暂不支持扫描",
       "noConfigFiles": "磁盘上没有找到该工具的配置文件",
-      "unparsable": "配置文件存在但无法解析，导入前请先修复它",
-      "noCandidates": "配置文件里没有找到可导入的 provider"
+      "unparsable": "配置文件存在但无法解析，操作前请先修复它",
+      "noCandidates": "原生配置文件里没有可接管的外部 provider",
+      "allManaged": "原生文件中的配置均已纳入 harness-switch 管理"
     }
   },
   "common": {

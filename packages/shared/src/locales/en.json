@@ -832,7 +832,8 @@
     "scan": {
       "profileGone": "The configuration is no longer on disk; skipped",
       "profileExists": "A profile with the same name already exists; skipped",
-      "importFailed": "Import failed: {{reason}}"
+      "importFailed": "Import failed: {{reason}}",
+      "pruneFailed": "Cleanup failed: {{reason}}"
     },
     "favorite": {
       "probeFailed": "{{count}} channels failed the connectivity probe; the template was saved anyway."
@@ -943,7 +944,7 @@
     },
     "sourceLabel": "Pick a source",
     "sources": {
-      "scan": "Config already here",
+      "scan": "Unmanaged CLI configs",
       "user": "Another local user",
       "file": "Encrypted file",
       "gist": "GitHub Gist"
@@ -1001,23 +1002,34 @@
     "tokenScopeHint": "The token needs the gist scope to read and write the encrypted config file."
   },
   "import": {
-    "title": "Import existing configuration",
-    "intro": "Reads what the supported tools currently have on disk and picks out the providers that can be adopted. Neither the scan nor the import touches their configuration files; you have to activate a profile yourself before anything is written.",
-    "scanning": "Reading the existing configuration…",
-    "failed": "Import failed",
-    "summary": "Imported {{imported}}, skipped {{skipped}}, created {{providersCreated}} credentials",
-    "providerCount_one": "{{count}} provider",
-    "providerCount_other": "{{count}} providers",
-    "sourceMissing": "missing",
+    "title": "Unmanaged local CLI configurations",
+    "intro": "Shows entries in each CLI's native config files not yet managed by harness-switch. Bring hand-written configs under library management, or remove leftover entries from native files (automatically backed up and undoable).",
+    "scanning": "Scanning native CLI configuration files…",
+    "failed": "Action failed",
+    "summary": "Added {{imported}} to library, skipped {{skipped}}, created {{providersCreated}} credentials",
+    "pruneSummary": "Removed {{removed}} leftover entries from native config files, skipped {{skipped}}",
+    "harnessTabsLabel": "Switch scan results by tool",
+    "introHintLabel": "About unmanaged CLI configurations",
+    "filterAll": "All ({{count}})",
+    "filterExternal": "External ({{count}})",
+    "filterOrphan": "Leftovers ({{count}})",
+    "selectAllVisible": "Select visible ({{count}})",
+    "clearVisible": "Clear visible",
+    "selectOrphans": "Select leftovers ({{count}})",
+    "providerCount_one": "{{count}} pending",
+    "providerCount_other": "{{count}} pending",
+    "sourceMissing": "not created",
     "sourceRead": "read",
     "sourceUnparsable": "unparseable",
     "select": "Select {{name}}",
-    "inUse": "In use",
+    "inUse": "Active in file",
+    "orphanBadge": "Leftover",
+    "orphanHint": "Leftover synthetic route from an earlier test or deleted template; safe to remove.",
     "nameTaken": "A profile with this name exists",
     "matchesProvider": "Already in the vault: {{name}}",
     "noBaseUrl": "(no base url)",
     "keyOutsideConfig": "credential is not in the config file",
-    "profileName": "Profile name",
+    "profileName": "Profile name in library",
     "credentialTarget": "Where to keep the credential",
     "targetProfile": "In this profile itself",
     "targetNewVault": "As a new vault entry",
@@ -1025,16 +1037,27 @@
     "apiKeyFromEnv": "This provider reads its credential from the environment, so it is not in the config file",
     "overwriteExisting": "Overwrite the existing profile with this name",
     "selected": "{{count}} selected",
-    "selectPrompt": "Check the providers to adopt",
+    "selectedAcross_one": "{{count}} selected across {{tools}} tool",
+    "selectedAcross_other": "{{count}} selected across {{tools}} tools",
+    "selectPrompt": "Check entries to add to your library or remove from native files",
     "rescan": "Scan again",
-    "importSelected": "Import selected"
+    "importSelected": "Add to library",
+    "importSelectedCount_one": "Add to library ({{count}})",
+    "importSelectedCount_other": "Add to library ({{count}})",
+    "pruneSelected": "Remove from native config",
+    "pruneSelectedCount_one": "Remove from native config ({{count}})",
+    "pruneSelectedCount_other": "Remove from native config ({{count}})",
+    "pruneConfirmTitle": "Remove selected entries from native files?",
+    "pruneConfirmBody": "This removes the {{count}} selected unmanaged entries from each tool's native configuration file. A snapshot is taken first and can be undone from Operation History.",
+    "pruneConfirmAction": "Confirm removal"
   },
   "scan": {
     "note": {
-      "unsupported": "This tool does not support scan-and-import yet",
+      "unsupported": "This tool does not support scanning yet",
       "noConfigFiles": "No config file for this tool was found on disk",
-      "unparsable": "The config file exists but cannot be parsed — fix it before importing",
-      "noCandidates": "No importable provider was found in the config file"
+      "unparsable": "The config file exists but cannot be parsed — fix it first",
+      "noCandidates": "No unmanaged external providers found in the native config file",
+      "allManaged": "All entries in this tool's native files are already managed by harness-switch"
     }
   },
   "common": {

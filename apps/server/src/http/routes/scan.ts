@@ -1,4 +1,8 @@
-import { type ScanResponse, scanImportRequestSchema } from '@seaveyon/harness-switch-shared';
+import {
+  type ScanResponse,
+  scanImportRequestSchema,
+  scanPruneRequestSchema,
+} from '@seaveyon/harness-switch-shared';
 import { Hono } from 'hono';
 import type { InstantiationService } from '../../di';
 import { IScanService } from '../../services/scan';
@@ -13,6 +17,11 @@ export function createScanRoutes(services: InstantiationService): Hono {
   app.post('/import', async (c) => {
     const body = await readJsonBody(c, scanImportRequestSchema);
     return c.json(scan.importSelections(body.selections));
+  });
+
+  app.post('/prune', async (c) => {
+    const body = await readJsonBody(c, scanPruneRequestSchema);
+    return c.json(scan.pruneSelections(body.ids));
   });
 
   return app;

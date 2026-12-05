@@ -294,6 +294,20 @@ export const scanImportRequestSchema = z.object({
     .max(200),
 });
 
+export const scanPruneRequestSchema = z.object({
+  ids: z
+    .array(
+      z
+        .string()
+        .min(1)
+        .max(MAX_NAME * 2),
+    )
+    .min(1, VALIDATION_CODES.selectionRequired)
+    .max(200),
+});
+
+export type ScanPruneRequest = z.infer<typeof scanPruneRequestSchema>;
+
 /**
  * Connectivity probe against an explicit base URL. The credential is either inline
  * (an unsaved form) or resolved server-side from the vault, so a draft key never has

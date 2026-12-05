@@ -284,4 +284,72 @@ describe('scan import', () => {
     });
     expect(bad.status).toBe(400);
   });
+
+  test('hides entries already managed by harness-switch, flags orphan hsw-* routes, and prunes leftovers', async () => {
+    const context = await createTestApp();
+    const created = await context.post('/api/harnesses/kimi/profiles', {
+      name: 'kimi-main',
+      baseUrl: 'https://api.moonshot.cn/v1',
+      apiKey: 'sk-managed-kimi',
+      model: 'kimi-k2',
+    });
+    expect(created.status).toBe(201);
+    expect((await context.post('/api/harnesses/kimi/profiles/kimi-main/activate')).status).toBe(
+      200,
+    );
+
+    const kimiConfig = sandbox.home('.kimi-code', 'config.toml');
+    const existingToml = readFileSync(kimiConfig, 'utf8');
+    writeFileSync(
+      kimiConfig,
+      [
+        existingToml,
+        '[providers.relay]',
+        'type = "kimi"',
+        'base_url = "https://relay.example.com/v1"',
+        'api_key = "sk-relay"',
+        '',
+        '[models.relay]',
+        'provider = "relay"',
+        'model = "kimi-k2"',
+        'max_context_size = 262144',
+        '',
+        '[providers.hsw-mf-orphan]',
+        'type = "kimi"',
+        'base_url = "https://old.example.com/v1"',
+        'api_key = "sk-old"',
+        '',
+        '[models.hsw-mf-orphan]',
+        'provider = "hsw-mf-orphan"',
+        'model = "model-old"',
+        'max_context_size = 262144',
+        '',
+      ].join('\n'),
+    );
+
+    const firstScan = resultFor(await scan(context), 'kimi');
+    expect(firstScan.candidates.map((item) => item.sourceKey).toSorted()).toEqual([
+      'hsw-mf-orphan',
+      'relay',
+    ]);
+    expect(firstScan.candidates.find((item) => item.sourceKey === 'hsw-mf-orphan')?.orphan).toBe(
+      true,
+    );
+    expect(firstScan.candidates.find((item) => item.sourceKey === 'relay')?.removable).toBe(true);
+
+    const pruned = await context.post('/api/scan/prune', {
+      ids: ['kimi:relay', 'kimi:hsw-mf-orphan'],
+    });
+    expect(pruned.status).toBe(200);
+    expect((await pruned.json()) as { removed: number }).toMatchObject({ removed: 2 });
+
+    const afterToml = readFileSync(kimiConfig, 'utf8');
+    expect(afterToml).toContain('kimi-main');
+    expect(afterToml).not.toContain('relay.example.com');
+    expect(afterToml).not.toContain('hsw-mf-orphan');
+
+    const secondScan = resultFor(await scan(context), 'kimi');
+    expect(secondScan.candidates).toHaveLength(0);
+    expect(secondScan.noteCode).toBe('scan.note.allManaged');
+  });
 });

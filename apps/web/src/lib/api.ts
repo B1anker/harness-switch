@@ -128,6 +128,10 @@ export function scanImportPath(): string {
   return `${scanPath()}/import`;
 }
 
+export function scanPrunePath(): string {
+  return `${scanPath()}/prune`;
+}
+
 /** Receipts for completed operations, and the undo built on them. */
 export function operationsPath(harnessId?: HarnessId | string): string {
   return harnessId ? `/api/operations?harness=${encodeURIComponent(harnessId)}` : '/api/operations';
