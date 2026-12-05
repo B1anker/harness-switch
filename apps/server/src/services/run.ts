@@ -1,10 +1,11 @@
 import { createHash } from 'node:crypto';
-import { existsSync, mkdirSync, mkdtempSync, readdirSync, rmSync } from 'node:fs';
+import { existsSync, readdirSync } from 'node:fs';
 import { basename, join } from 'node:path';
 import {
   ERROR_CODES,
   HARNESS_LABELS,
   type HarnessId,
+  RUN_DIRECTORY_TOKEN,
   type RunnableHarnessId,
   type RunPlan,
   type RunPlanLink,
@@ -50,58 +51,52 @@ export class RunService implements IRunService {
       });
     }
 
-    // Resolve and validate before creating the launch directory. Preview includes manual
-    // overrides but performs no writes, so this plan cannot alter the user's global route.
+    // Preview includes manual overrides but performs no writes, so this plan cannot alter
+    // the user's global route. One-shot directories are created later by the local CLI.
     const profile = this.profiles.decrypt(harness, name);
     const adapter = this.adapters.get(harness);
     adapter.validate?.(profile);
     const targets = this.activation.preview(harness, name);
-    const root = join(this.environment.dataDir, 'launches');
-    mkdirSync(root, { recursive: true, mode: 0o700 });
     const persistent = sharedSessions && harness !== 'claude';
     const directory = persistent
-      ? join(root, `${harness}-${profileHash(name)}`)
-      : mkdtempSync(join(root, `${harness}-`));
-    const existed = existsSync(directory);
-    try {
-      mkdirSync(directory, { recursive: true, mode: 0o700 });
-      const nativeHome = this.nativeHome(harness);
-      const files = targets.map((target) => ({
-        relativePath: basename(target.path),
-        content:
-          harness === 'codex'
-            ? target.content.replaceAll(
-                join(nativeHome, 'harness-switch-models.json'),
-                join(directory, 'harness-switch-models.json'),
-              )
-            : target.content,
-      }));
-      const env = adapter.envVars(profile);
-      if (harness === 'codex') {
-        env.CODEX_HOME = directory;
-      } else if (harness === 'kimi') {
-        env.KIMI_CODE_HOME = directory;
-      } else if (harness === 'pi') {
-        env.PI_CODING_AGENT_DIR = directory;
-      }
-
-      return {
-        harness,
-        profile: name,
-        directory,
-        persistent,
-        command: COMMANDS[harness],
-        args: harness === 'claude' ? ['--settings', join(directory, 'settings.json')] : [],
-        env,
-        files,
-        links: sharedSessions ? sharedLinks(harness, nativeHome) : [],
-      };
-    } catch (error) {
-      if (!persistent || !existed) {
-        rmSync(directory, { recursive: true, force: true });
-      }
-      throw error;
+      ? join(this.environment.dataDir, 'launches', `${harness}-${profileHash(name)}`)
+      : RUN_DIRECTORY_TOKEN;
+    const nativeHome = this.nativeHome(harness);
+    const sqliteHome = this.environment.harnessHomes.codexSqlite;
+    const files = targets.map((target) => ({
+      relativePath: basename(target.path),
+      content:
+        harness === 'codex'
+          ? target.content.replaceAll(
+              join(nativeHome, 'harness-switch-models.json'),
+              join(directory, 'harness-switch-models.json'),
+            )
+          : target.content,
+    }));
+    const env = adapter.envVars(profile);
+    if (harness === 'codex') {
+      env.CODEX_HOME = directory;
+      // Current Codex releases separate SQLite state from CODEX_HOME. Point both profiles
+      // at the native state home even before its first database exists.
+      env.CODEX_SQLITE_HOME = sqliteHome;
+    } else if (harness === 'kimi') {
+      env.KIMI_CODE_HOME = directory;
+    } else if (harness === 'pi') {
+      env.PI_CODING_AGENT_DIR = directory;
     }
+
+    return {
+      harness,
+      profile: name,
+      directory,
+      persistent,
+      command: COMMANDS[harness],
+      args: harness === 'claude' ? ['--settings', join(directory, 'settings.json')] : [],
+      env,
+      unsetEnv: harness === 'claude' ? ['ANTHROPIC_AUTH_TOKEN', 'ANTHROPIC_API_KEY'] : [],
+      files,
+      links: launchLinks(harness, nativeHome, sqliteHome, sharedSessions),
+    };
   }
 
   private nativeHome(harness: RunnableHarnessId): string {
@@ -127,7 +122,12 @@ function profileHash(name: string): string {
   return createHash('sha256').update(name).digest('hex').slice(0, 20);
 }
 
-function sharedLinks(harness: RunnableHarnessId, home: string): RunPlanLink[] {
+function launchLinks(
+  harness: RunnableHarnessId,
+  home: string,
+  sqliteHome: string,
+  fullHistory: boolean,
+): RunPlanLink[] {
   if (harness === 'claude') {
     // Claude's --settings overlays the ordinary home, so projects and resumes are shared
     // without redirecting CLAUDE_CONFIG_DIR in the first place.
@@ -140,22 +140,32 @@ function sharedLinks(harness: RunnableHarnessId, home: string): RunPlanLink[] {
     return [directoryLink('sessions', home)];
   }
 
-  const links = [
-    directoryLink('sessions', home),
-    directoryLink('archived_sessions', home),
-    fileLink('history.jsonl', home),
-    fileLink('session_index.jsonl', home),
-  ];
-  // SQLite databases and their future WAL/SHM siblings must stay in the same shared home;
-  // linking only the main db would let a private WAL diverge from the shared index.
-  const databases = existsSync(home)
-    ? readdirSync(home, { withFileTypes: true }).filter(
-        (entry) => entry.isFile() && /\.sqlite3?$/.test(entry.name),
-      )
-    : [];
-  for (const entry of databases) {
+  const links = [directoryLink('sessions', home), ...sqliteLinks(sqliteHome)];
+  if (fullHistory) {
+    links.push(
+      directoryLink('archived_sessions', home),
+      fileLink('history.jsonl', home),
+      fileLink('session_index.jsonl', home),
+    );
+  }
+  return links;
+}
+
+function sqliteLinks(home: string): RunPlanLink[] {
+  // These two are linked even when absent so first launches cannot create divergent
+  // databases in private homes. Other schema versions are linked as they appear.
+  const names = new Set(['state_5.sqlite', 'logs_2.sqlite']);
+  if (existsSync(home)) {
+    for (const entry of readdirSync(home, { withFileTypes: true })) {
+      if (entry.isFile() && /\.sqlite3?$/.test(entry.name)) {
+        names.add(entry.name);
+      }
+    }
+  }
+  const links: RunPlanLink[] = [];
+  for (const name of names) {
     for (const suffix of ['', '-wal', '-shm']) {
-      links.push(fileLink(`${entry.name}${suffix}`, home));
+      links.push(fileLink(`${name}${suffix}`, home));
     }
   }
   return links;

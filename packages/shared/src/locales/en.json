@@ -1650,7 +1650,11 @@
     "messageCount_other": "{{count}} messages",
     "loadMore": "Load more",
     "loadingDetail": "Reading the transcript…",
-    "noMessages": "This session has no displayable text messages yet."
+    "noMessages": "This session has no displayable text messages yet.",
+    "pagination": "Session list pagination",
+    "previousPage": "Previous",
+    "nextPage": "Next",
+    "page": "Page {{current}} of {{total}}"
   },
   "workspace": {
     "fileDiffTab": "File changes",

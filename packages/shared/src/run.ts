@@ -3,6 +3,9 @@ import type { HarnessId } from './harnesses';
 
 export type RunnableHarnessId = Extract<HarnessId, 'claude' | 'codex' | 'kimi' | 'pi'>;
 
+/** Replaced by the local CLI after it creates or selects the launch directory. */
+export const RUN_DIRECTORY_TOKEN = '__HSW_RUN_DIRECTORY__';
+
 export type RunPlanFile = {
   /** Path beneath RunPlan.directory. Never an absolute native-config path. */
   relativePath: string;
@@ -26,12 +29,14 @@ export type RunPlan = {
   harness: RunnableHarnessId;
   profile: string;
   directory: string;
-  /** Shared-session homes must survive; one-shot homes are removed after child exit. */
+  /** Shared-session homes persist; one-shot config homes are removed, native logs remain. */
   persistent: boolean;
   command: string;
   args: string[];
   /** May contain credentials for native env-key authentication. */
   env: Record<string, string>;
+  /** Inherited variables that must not leak into the selected profile's child process. */
+  unsetEnv: string[];
   files: RunPlanFile[];
   links: RunPlanLink[];
 };
@@ -47,6 +52,7 @@ export const runPlanSchema: z.ZodType<RunPlan> = z.object({
   command: z.enum(['claude', 'codex', 'kimi', 'pi']),
   args: z.array(z.string()),
   env: z.record(z.string(), z.string()),
+  unsetEnv: z.array(z.string()).default([]),
   files: z.array(z.object({ relativePath: launchFileName, content: z.string() })),
   links: z.array(
     z.object({

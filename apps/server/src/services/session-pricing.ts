@@ -22,6 +22,7 @@ const PRICES: ModelPrice[] = [
   { match: 'claude-haiku-4-5', input: 1, output: 5, cacheRead: 0.1, cacheWrite: 1.25 },
   { match: 'claude-opus-4-1', input: 15, output: 75, cacheRead: 1.5, cacheWrite: 18.75 },
   { match: 'claude-opus-4', input: 15, output: 75, cacheRead: 1.5, cacheWrite: 18.75 },
+  { match: 'gpt-5-mini', input: 0.25, output: 2, cacheRead: 0.025, cacheWrite: 0 },
   { match: 'gpt-5.2', input: 1.75, output: 14, cacheRead: 0.175, cacheWrite: 0 },
   { match: 'gpt-5.1', input: 1.25, output: 10, cacheRead: 0.125, cacheWrite: 0 },
   { match: 'gpt-5', input: 1.25, output: 10, cacheRead: 0.125, cacheWrite: 0 },
@@ -62,6 +63,16 @@ export function estimateCost(model: string, usage: TokenUsage): number | undefin
 }
 
 function matchesModel(model: string, match: string): boolean {
+  if (match === 'gpt-5-mini') {
+    return model.endsWith(match);
+  }
+  if (match === 'gpt-5.1' || match === 'gpt-5.2') {
+    return (
+      model.endsWith(match) ||
+      model.endsWith(`${match}-codex`) ||
+      model.endsWith(`${match}-chat-latest`)
+    );
+  }
   if (match === 'gpt-5') {
     return /(?:^|\/)gpt-5(?:-|$)/.test(model);
   }

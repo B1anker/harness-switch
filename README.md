@@ -250,7 +250,7 @@ harness-switch undo <operation-id>           # revert one complete operation
 
 `plan <harness> <profile>` includes exact rendered content and therefore may include an API key. Mutating commands prompt on a TTY and require `--yes` in non-interactive terminals (CI). Prefer `--api-key-env VAR` to `--api-key VALUE` so credentials do not enter shell history or the process list. Run `harness-switch help` for the complete command reference. `HSW_URL` selects a non-default local endpoint; `HSW_DATA_DIR` tells the CLI where to find `web_password`.
 
-`run <harness> <profile> -- [args]` supports Claude Code, Codex, Kimi Code, and Pi. It affects only the child process, never the active pointer or global native config. Claude receives a private `--settings` overlay; the other tools receive a private home. `--shared-sessions` links Codex sessions, archives, history, and SQLite/WAL indexes (and the respective session stores for Kimi and Pi), so its private launch home is persistent. One-shot homes are removed when the child exits. Everything after `--` is passed to the native tool verbatim.
+`run <harness> <profile> -- [args]` supports Claude Code, Codex, Kimi Code, and Pi. It affects only the child process, never the active pointer or global native config. Claude receives a private `--settings` overlay; the other tools receive a private home. Native sessions and resume indexes are linked back by default, so removing the one-shot config home does not remove session history or usage. `--shared-sessions` additionally links Codex archives and history and keeps the private launch home persistent. Codex SQLite state always points at the native state directory through `CODEX_SQLITE_HOME`. Everything after `--` is passed to the native tool verbatim.
 
 JSON failures retain the HTTP status and stable server error code when available. Each CLI invocation logs out its temporary API session before exiting, so repeated automation does not grow the persisted Web session table.
 
@@ -290,7 +290,7 @@ This protects against accidental plaintext disclosure in profile storage, but do
 | `HSW_PUBLIC_DIR` | auto | Optional override for the built frontend directory. |
 | `HSW_DESKTOP_GATEWAY_PORT` | `18788` | Loopback port of the Claude Desktop gateway written to `Claude-3p/hsw-gateway/`. Read when a profile is activated, so change it only if another program needs the port. |
 
-The tools' own overrides are honoured when locating their config: `CLAUDE_DESKTOP_3P_HOME`, `CODEX_HOME`, `KIMI_CODE_HOME`, and `PI_CODING_AGENT_DIR`.
+The tools' own overrides are honoured when locating their config: `CLAUDE_DESKTOP_3P_HOME`, `CODEX_HOME`, `CODEX_SQLITE_HOME`, `KIMI_CODE_HOME`, and `PI_CODING_AGENT_DIR`.
 
 ## HTTP API
 

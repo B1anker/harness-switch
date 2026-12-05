@@ -249,7 +249,7 @@ harness-switch undo <operation-id>           # 撤销一次完整操作
 
 `plan <harness> <profile>` 会输出完整渲染内容，其中可能包含 API Key。修改类命令在 TTY 中会询问确认，在非交互式终端（CI）中必须加 `--yes`。建议使用 `--api-key-env VAR`，不要把密钥直接放入 shell 历史或进程参数。完整命令说明见 `harness-switch help`。`HSW_URL` 可选择非默认本地服务地址；`HSW_DATA_DIR` 告诉 CLI 去哪里读取 `web_password`。
 
-`run <harness> <profile> -- [args]` 支持 Claude Code、Codex、Kimi Code 和 Pi，只影响本次子进程，不改 active 指针或全局原生配置。Claude 使用独立 `--settings`；其他工具使用私有 Home。`--shared-sessions` 会为 Codex 链接 sessions、归档、history 和 SQLite/WAL 索引（Kimi、Pi 链接各自的 sessions），其私有启动目录会持久保留；未共享的临时目录在子进程退出后删除。分隔符 `--` 后的参数原样交给原生工具。
+`run <harness> <profile> -- [args]` 支持 Claude Code、Codex、Kimi Code 和 Pi，只影响本次子进程，不改 active 指针或全局原生配置。Claude 使用独立 `--settings`；其他工具使用私有 Home。默认启动也会把原生 sessions 和恢复所需的状态索引链接回原目录，因此临时配置目录退出后删除，会话和用量仍保留并可恢复。`--shared-sessions` 额外为 Codex 链接归档和 history，并持久保留私有启动目录；Codex 的 SQLite 状态统一由 `CODEX_SQLITE_HOME` 指向原生状态目录。分隔符 `--` 后的参数原样交给原生工具。
 
 JSON 错误会尽可能保留 HTTP 状态码和稳定的服务端错误码。每次 CLI 调用退出前都会注销自己的临时 API Session，因此长期自动化不会让持久化的 Web Session 表不断增长。
 
@@ -289,7 +289,7 @@ Web 会话保存在 `~/.harness-switch/sessions.json`（同样是 `0600`），�
 | `HSW_PUBLIC_DIR` | 自动 | 可选，覆盖前端构建产物目录。 |
 | `HSW_DESKTOP_GATEWAY_PORT` | `18788` | 写入 `Claude-3p/hsw-gateway/` 的 Claude Desktop 本机网关所使用的回环端口。激活配置时读取，仅当端口被其他程序占用时才需要修改。 |
 
-定位各工具配置时，会遵循它们自己的覆盖变量：`CLAUDE_DESKTOP_3P_HOME`、`CODEX_HOME`、`KIMI_CODE_HOME` 和 `PI_CODING_AGENT_DIR`。
+定位各工具配置时，会遵循它们自己的覆盖变量：`CLAUDE_DESKTOP_3P_HOME`、`CODEX_HOME`、`CODEX_SQLITE_HOME`、`KIMI_CODE_HOME` 和 `PI_CODING_AGENT_DIR`。
 
 ## HTTP API
 

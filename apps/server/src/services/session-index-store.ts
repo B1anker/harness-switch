@@ -1,7 +1,6 @@
 import { createReadStream } from 'node:fs';
 import { open, readdir, readFile } from 'node:fs/promises';
 import { basename, join } from 'node:path';
-import { createInterface } from 'node:readline';
 import { z } from 'zod';
 import type { IEnvironmentService } from './environment';
 import type { IFileService } from './files';
@@ -13,6 +12,7 @@ import {
   type InsightState,
   indexedFileSchema,
   insightStateSchema,
+  SESSION_PARSER_VERSION,
 } from './session-insights-types';
 import { parseLogLine } from './session-log-parser';
 
@@ -149,6 +149,7 @@ export class SessionIndexStore {
       const reused =
         previous &&
         previous.harness === identity.harness &&
+        previous.parserVersion === SESSION_PARSER_VERSION &&
         previous.device === stat.dev &&
         previous.inode === stat.ino &&
         previous.offset <= stat.size;
@@ -166,7 +167,7 @@ export class SessionIndexStore {
         await enrichKimiState(path, file);
       }
       const after = `${file.lineNumber}:${file.sessionId}:${file.cwd}:${file.title}`;
-      return { file, changed: before !== after };
+      return { file, changed: !reused || before !== after };
     } finally {
       await handle.close();
     }
@@ -195,31 +196,32 @@ async function appendLines(
   end: number,
   complete: boolean,
 ): Promise<number> {
-  const input = createReadStream(path, {
-    start: file.offset,
-    end: end - 1,
-    encoding: 'utf8',
-  });
-  const lines = createInterface({ input, crlfDelay: Number.POSITIVE_INFINITY });
-  let pending: string | undefined;
+  const input = createReadStream(path, { start: file.offset, end: end - 1 });
+  let pending = Buffer.alloc(0);
   try {
-    for await (const line of lines) {
-      if (pending !== undefined) {
-        parseLogLine(file, pending, file.lineNumber);
+    for await (const chunk of input) {
+      const data = pending.length > 0 ? Buffer.concat([pending, chunk]) : chunk;
+      let start = 0;
+      let newline = data.indexOf(10, start);
+      while (newline !== -1) {
+        const line = data.subarray(start, newline);
+        // Decode only complete lines: a UTF-8 codepoint may be split at any byte boundary.
+        parseLogLine(
+          file,
+          line.subarray(0, line.at(-1) === 13 ? -1 : undefined).toString('utf8'),
+          file.lineNumber,
+        );
         file.lineNumber++;
+        start = newline + 1;
+        newline = data.indexOf(10, start);
       }
-      pending = line;
-    }
-    if (complete && pending !== undefined) {
-      parseLogLine(file, pending, file.lineNumber);
-      file.lineNumber++;
+      pending = data.subarray(start);
     }
   } finally {
-    lines.close();
     input.destroy();
   }
-  // A partial trailing line is re-read from its first byte after the writer appends the rest.
-  return complete ? end : end - Buffer.byteLength(pending ?? '');
+  // A partial trailing line is re-read from its first raw byte after the writer finishes it.
+  return complete ? end : end - pending.length;
 }
 
 function newIndexedFile(
@@ -239,6 +241,7 @@ function newIndexedFile(
     lastActivityAt: created,
     offset: 0,
     lineNumber: 0,
+    parserVersion: SESSION_PARSER_VERSION,
     device: stat.dev,
     inode: stat.ino,
     model: '',

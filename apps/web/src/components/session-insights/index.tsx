@@ -1,5 +1,14 @@
 import type { HarnessId, SessionListQuery, SessionSummary } from '@seaveyon/harness-switch-shared';
-import { Activity, Coins, Database, Loader2, RefreshCw, Search } from 'lucide-react';
+import {
+  Activity,
+  ChevronLeft,
+  ChevronRight,
+  Coins,
+  Database,
+  Loader2,
+  RefreshCw,
+  Search,
+} from 'lucide-react';
 import { type FormEvent, useEffect, useState } from 'react';
 import { Alert } from '@/components/ui/alert';
 import { Button } from '@/components/ui/button';
@@ -20,6 +29,7 @@ import { SessionList } from './session-list';
 import { CostTrendChart } from './trend-chart';
 
 const FILTERABLE_HARNESSES: HarnessId[] = ['claude', 'codex', 'kimi', 'pi'];
+const PAGE_SIZE = 50;
 
 export function SessionInsights() {
   const { t } = useTranslation();
@@ -36,6 +46,7 @@ export function SessionInsights() {
   const refreshInsights = useAppStore((state) => state.refreshInsights);
   const [query, setQuery] = useState('');
   const [harness, setHarness] = useState('all');
+  const [page, setPage] = useState(0);
   const [selected, setSelected] = useState<SessionSummary | null>(null);
   const [copiedId, setCopiedId] = useState('');
   const [refreshing, setRefreshing] = useState(false);
@@ -43,7 +54,8 @@ export function SessionInsights() {
   const filters: SessionListQuery = {
     query: query.trim() || undefined,
     harness: harness === 'all' ? undefined : (harness as HarnessId),
-    limit: 50,
+    offset: page * PAGE_SIZE,
+    limit: PAGE_SIZE,
   };
 
   useEffect(() => {
@@ -53,7 +65,24 @@ export function SessionInsights() {
 
   function search(event: FormEvent): void {
     event.preventDefault();
-    void loadSessions(filters);
+    setPage(0);
+    void loadSessions({ ...filters, offset: 0 });
+  }
+
+  function changeHarness(value: string): void {
+    setHarness(value);
+    setPage(0);
+    void loadSessions({
+      query: query.trim() || undefined,
+      harness: value === 'all' ? undefined : (value as HarnessId),
+      offset: 0,
+      limit: PAGE_SIZE,
+    });
+  }
+
+  function goToPage(next: number): void {
+    setPage(next);
+    void loadSessions({ ...filters, offset: next * PAGE_SIZE });
   }
 
   function refresh(): void {
@@ -162,7 +191,7 @@ export function SessionInsights() {
             aria-label={t('insights.searchLabel')}
             className="flex-1"
           />
-          <Select value={harness} onValueChange={setHarness}>
+          <Select value={harness} onValueChange={changeHarness}>
             <SelectTrigger className="sm:w-44" aria-label={t('insights.harnessFilter')}>
               <SelectValue />
             </SelectTrigger>
@@ -189,6 +218,37 @@ export function SessionInsights() {
               onCopy={copy}
               onOpen={setSelected}
             />
+          ) : null}
+          {total > PAGE_SIZE ? (
+            <nav
+              aria-label={t('insights.pagination')}
+              className="mt-4 flex items-center justify-between border-t pt-4"
+            >
+              <Button
+                variant="outline"
+                size="sm"
+                disabled={page === 0 || sessionsLoading}
+                onClick={() => goToPage(page - 1)}
+              >
+                <ChevronLeft />
+                {t('insights.previousPage')}
+              </Button>
+              <span className="text-xs text-muted-foreground">
+                {t('insights.page', {
+                  current: page + 1,
+                  total: Math.max(1, Math.ceil(total / PAGE_SIZE)),
+                })}
+              </span>
+              <Button
+                variant="outline"
+                size="sm"
+                disabled={(page + 1) * PAGE_SIZE >= total || sessionsLoading}
+                onClick={() => goToPage(page + 1)}
+              >
+                {t('insights.nextPage')}
+                <ChevronRight />
+              </Button>
+            </nav>
           ) : null}
           {!sessionsLoading && sessions && sessions.length === 0 ? (
             <p className="py-8 text-center text-sm text-muted-foreground">

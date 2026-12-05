@@ -333,6 +333,131 @@ describe('native session insights', () => {
     expect(typeof rebuilt.files[codexPath]?.lineNumber).toBe('number');
   });
 
+  test('messages without native ids stay distinct and legacy indexes are rebuilt', async () => {
+    const id = '123e4567-e89b-42d3-a456-426614174000';
+    write(sandbox.home('.codex', 'sessions', '2026', '12', '05', `rollout-${id}.jsonl`), [
+      {
+        timestamp: ago(5),
+        type: 'session_meta',
+        payload: { type: 'session_meta', id, cwd: '/tmp/project' },
+      },
+      {
+        timestamp: ago(4),
+        type: 'response_item',
+        payload: {
+          type: 'message',
+          role: 'user',
+          content: [{ type: 'input_text', text: 'Codex 第一条无 ID 消息' }],
+        },
+      },
+      {
+        timestamp: ago(3),
+        type: 'response_item',
+        payload: {
+          type: 'message',
+          role: 'assistant',
+          content: [{ type: 'output_text', text: 'Codex 第二条无 ID 消息' }],
+        },
+      },
+    ]);
+    const kimiSession = sandbox.home('.kimi-code', 'sessions', 'wd_test', 'session_noid');
+    write(join(kimiSession, 'agents', 'main', 'wire.jsonl'), [
+      { type: 'turn.prompt', input: 'Kimi 第一条无 ID 消息', time: baseTime - 1000 },
+      { type: 'turn.prompt', input: 'Kimi 第二条无 ID 消息', time: baseTime },
+    ]);
+
+    await context.post('/api/insights/refresh');
+    const initial = await context.json<SessionListResponse>('/api/insights/sessions');
+    expect(initial.items).toHaveLength(2);
+    for (const item of initial.items) {
+      const detail = await context.json<SessionDetailResponse>(`/api/insights/sessions/${item.id}`);
+      expect(detail.messages).toHaveLength(2);
+      expect(detail.messages[0]?.text).toContain('第一条无 ID 消息');
+      expect(detail.messages[1]?.text).toContain('第二条无 ID 消息');
+    }
+
+    const cachePath = sandbox.data('session-insights.json');
+    const cache = JSON.parse(await Bun.file(cachePath).text()) as {
+      files: Record<string, { parserVersion: number; messages: unknown[] }>;
+    };
+    for (const file of Object.values(cache.files)) {
+      file.parserVersion = 0;
+      file.messages = file.messages.slice(-1);
+    }
+    writeFileSync(cachePath, JSON.stringify(cache));
+    context = await createTestApp();
+    await context.post('/api/insights/refresh');
+
+    const rebuilt = await context.json<SessionListResponse>('/api/insights/sessions');
+    for (const item of rebuilt.items) {
+      const detail = await context.json<SessionDetailResponse>(`/api/insights/sessions/${item.id}`);
+      expect(detail.messages).toHaveLength(2);
+    }
+  });
+
+  test('an unchanged Codex cumulative snapshot is counted once even with nonzero last usage', async () => {
+    const id = '123e4567-e89b-42d3-a456-426614174000';
+    const tokenEvent = {
+      timestamp: ago(2),
+      type: 'event_msg',
+      payload: {
+        type: 'token_count',
+        info: {
+          total_token_usage: { input_tokens: 100, output_tokens: 10, cached_input_tokens: 0 },
+          last_token_usage: { input_tokens: 100, output_tokens: 10, cached_input_tokens: 0 },
+        },
+      },
+    };
+    write(sandbox.home('.codex', 'sessions', '2026', '12', '05', `rollout-${id}.jsonl`), [
+      {
+        timestamp: ago(5),
+        type: 'session_meta',
+        payload: { type: 'session_meta', id, cwd: '/tmp/project' },
+      },
+      {
+        timestamp: ago(4),
+        type: 'turn_context',
+        payload: { type: 'turn_context', model: 'gpt-5.2' },
+      },
+      tokenEvent,
+      { ...tokenEvent, timestamp: ago(1) },
+    ]);
+
+    const usage = await context.json<SessionUsageResponse>('/api/insights/usage');
+    expect(usage.totals.totalTokens).toBe(110);
+    expect(usage.totals.inputTokens).toBe(100);
+    expect(usage.totals.outputTokens).toBe(10);
+  });
+
+  test('a UTF-8 character split across two writes is decoded after the line completes', async () => {
+    const path = sandbox.home('.claude', 'projects', '-tmp-project', 'utf8.jsonl');
+    mkdirSync(dirname(path), { recursive: true });
+    const line = Buffer.from(
+      `${JSON.stringify({
+        type: 'user',
+        uuid: 'user-1',
+        sessionId: 'utf8',
+        cwd: '/tmp/project',
+        timestamp: ago(1),
+        message: { role: 'user', content: '中文字符分两次写入' },
+      })}\n`,
+    );
+    const chineseStart = line.indexOf(Buffer.from('中'));
+    writeFileSync(path, line.subarray(0, chineseStart + 1));
+    await context.post('/api/insights/refresh');
+    let sessions = await context.json<SessionListResponse>('/api/insights/sessions');
+    expect(sessions.items[0]?.messageCount).toBe(0);
+
+    appendFileSync(path, line.subarray(chineseStart + 1));
+    await context.post('/api/insights/refresh');
+    sessions = await context.json<SessionListResponse>('/api/insights/sessions');
+    const detail = await context.json<SessionDetailResponse>(
+      `/api/insights/sessions/${sessions.items[0]!.id}`,
+    );
+    expect(detail.messages).toHaveLength(1);
+    expect(detail.messages[0]?.text).toBe('中文字符分两次写入');
+  });
+
   test('empty roots return an honest zero report and invalid windows are rejected', async () => {
     const usage = await context.json<SessionUsageResponse>('/api/insights/usage');
     expect(usage.totals.totalTokens).toBe(0);

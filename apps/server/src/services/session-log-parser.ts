@@ -1,3 +1,4 @@
+import type { TokenUsage } from '@seaveyon/harness-switch-shared';
 import { z } from 'zod';
 import { type IndexedFile, type IndexedMessage, makeUsage } from './session-insights-types';
 
@@ -164,7 +165,7 @@ function parseCodex(file: IndexedFile, line: string, offset: number): void {
   const message = codexMessage(payloadType, payload);
   if (message) {
     putMessage(file, {
-      id: readString(payload.id) ?? `codex:${offset}`,
+      id: readString(payload.id) || `codex:${offset}`,
       role: message.role,
       timestamp,
       text: message.text,
@@ -177,9 +178,14 @@ function parseCodex(file: IndexedFile, line: string, offset: number): void {
   const info = readRecord(payload.info);
   const last = codexUsage(info?.last_token_usage);
   const total = codexUsage(info?.total_token_usage);
+  const previous = file.cumulativeUsage;
+  // Rate-limit refreshes can repeat last_token_usage while the cumulative counters stay
+  // unchanged. Only a changed cumulative snapshot may produce another billable event.
+  if (total && previous && sameUsage(total, previous)) {
+    return;
+  }
   let usage = last;
   if (!usage && total) {
-    const previous = file.cumulativeUsage;
     usage = previous
       ? makeUsage(
           total.inputTokens - previous.inputTokens,
@@ -215,6 +221,15 @@ function codexUsage(value: unknown) {
     parsed.data.output_tokens ?? 0,
     cached,
     0,
+  );
+}
+
+function sameUsage(left: TokenUsage, right: TokenUsage): boolean {
+  return (
+    left.inputTokens === right.inputTokens &&
+    left.outputTokens === right.outputTokens &&
+    left.cacheReadTokens === right.cacheReadTokens &&
+    left.cacheWriteTokens === right.cacheWriteTokens
   );
 }
 
@@ -265,7 +280,7 @@ function parseKimi(file: IndexedFile, line: string, offset: number): void {
   const message = kimiMessage(type, record);
   if (message) {
     putMessage(file, {
-      id: readString(record.id) ?? `kimi:${offset}`,
+      id: readString(record.id) || `kimi:${offset}`,
       role: message.role,
       timestamp,
       text: message.text,
@@ -379,7 +394,7 @@ function parsePi(file: IndexedFile, line: string, offset: number): void {
     const text = contentText(record.summary);
     if (text) {
       putMessage(file, {
-        id: readString(record.id) ?? `pi:${offset}`,
+        id: readString(record.id) || `pi:${offset}`,
         parentId: readString(record.parentId),
         role: 'system',
         timestamp,
@@ -393,7 +408,7 @@ function parsePi(file: IndexedFile, line: string, offset: number): void {
     const converted = piMessage(message);
     if (converted) {
       putMessage(file, {
-        id: readString(record.id) ?? `pi:${offset}`,
+        id: readString(record.id) || `pi:${offset}`,
         parentId: readString(record.parentId),
         role: converted.role,
         timestamp: isoTime(message.timestamp) ?? timestamp,
@@ -408,7 +423,7 @@ function parsePi(file: IndexedFile, line: string, offset: number): void {
   if (!parsed.success) {
     return;
   }
-  const id = readString(record.id) ?? `pi:${offset}`;
+  const id = readString(record.id) || `pi:${offset}`;
   file.events[id] = {
     id,
     timestamp,

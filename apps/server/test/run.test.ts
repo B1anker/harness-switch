@@ -1,8 +1,13 @@
+import { Database } from 'bun:sqlite';
 import { afterEach, beforeEach, describe, expect, test } from 'bun:test';
 import { EventEmitter } from 'node:events';
 import { existsSync, mkdirSync, readFileSync, readlinkSync, writeFileSync } from 'node:fs';
-import { join } from 'node:path';
-import type { RunPlan } from '@seaveyon/harness-switch-shared';
+import { dirname, join } from 'node:path';
+import {
+  RUN_DIRECTORY_TOKEN,
+  type RunPlan,
+  type SessionListResponse,
+} from '@seaveyon/harness-switch-shared';
 import { CliError } from '../src/cli/args';
 import { executeRunPlan, materializeRunPlan } from '../src/cli/run';
 import { IProfileService } from '../src/services/profiles';
@@ -14,68 +19,161 @@ let context: TestApp;
 
 beforeEach(async () => {
   sandbox = createSandbox('hsw-run', {
-    env: (home) => ({ CODEX_HOME: home('.codex') }),
+    env: (home) => ({ CODEX_HOME: home('.codex'), CODEX_SQLITE_HOME: home('.codex') }),
   });
   context = await createTestApp();
 });
 
 afterEach(() => sandbox.dispose());
 
-function createProfile(harness: 'claude' | 'codex', name = 'main'): void {
+function createProfile(
+  harness: 'claude' | 'codex' | 'kimi' | 'pi',
+  name = 'main',
+  options: { apiKey?: string; extras?: Record<string, string> } = {},
+): void {
+  const model = {
+    claude: 'claude-opus-4-6',
+    codex: 'gpt-5.2',
+    kimi: 'kimi-k2-thinking-turbo',
+    pi: 'claude-opus-4-6',
+  }[harness];
   context.services.get(IProfileService).upsert(
     harness,
     {
       name,
       baseUrl: 'https://api.example.com/v1',
-      apiKey: 'sk-isolated',
-      model: harness === 'claude' ? 'claude-opus-4-6' : 'gpt-5.2',
+      apiKey: options.apiKey ?? `sk-${name}`,
+      model,
+      extras: options.extras,
     },
     true,
   );
 }
 
+function materialized(plan: RunPlan): RunPlan {
+  return materializeRunPlan(plan).plan;
+}
+
+function exitingChild(onSpawn: (options: { env: NodeJS.ProcessEnv }) => void = () => {}) {
+  const child = new EventEmitter();
+  const spawnFake = (_command: string, _args: string[], options: { env: NodeJS.ProcessEnv }) => {
+    onSpawn(options);
+    queueMicrotask(() => child.emit('exit', 0, null));
+    return child;
+  };
+  return { child, spawnFake: spawnFake as never };
+}
+
 describe('isolated run plans', () => {
-  test('Claude uses a private settings overlay and leaves the live file untouched', async () => {
+  test('one-shot directories are created by the CLI, not the server', async () => {
     createProfile('claude');
     const plan = await context.postJson<RunPlan>('/api/harnesses/claude/profiles/main/run', {});
 
-    expect(plan.command).toBe('claude');
-    expect(plan.args).toEqual(['--settings', join(plan.directory, 'settings.json')]);
-    expect(plan.persistent).toBe(false);
-    expect(plan.files[0]?.content).toContain('sk-isolated');
-    expect(existsSync(sandbox.home('.claude', 'settings.json'))).toBe(false);
-
-    materializeRunPlan(plan);
-    const rendered = JSON.parse(readFileSync(join(plan.directory, 'settings.json'), 'utf8')) as {
+    expect(plan.directory).toBe(RUN_DIRECTORY_TOKEN);
+    const local = materialized(plan);
+    expect(local.directory).not.toBe(RUN_DIRECTORY_TOKEN);
+    expect(local.directory).toStartWith(sandbox.data('launches'));
+    const rendered = JSON.parse(readFileSync(join(local.directory, 'settings.json'), 'utf8')) as {
       env: Record<string, string>;
     };
-    expect(rendered.env.ANTHROPIC_AUTH_TOKEN).toBe('sk-isolated');
+    expect(rendered.env.ANTHROPIC_AUTH_TOKEN).toBe('sk-main');
     expect(existsSync(sandbox.home('.claude', 'settings.json'))).toBe(false);
   });
 
-  test('Codex shared mode links sessions, archives, history and SQLite sidecars', async () => {
-    createProfile('codex');
-    mkdirSync(sandbox.home('.codex', 'sessions', '2026', '12', '05'), { recursive: true });
-    writeFileSync(sandbox.home('.codex', 'state_5.sqlite'), 'sqlite');
-    const globalConfig = sandbox.home('.codex', 'config.toml');
-    writeFileSync(globalConfig, '# hand edited\n');
+  test('a server-supplied one-shot path is never recursively deleted', async () => {
+    createProfile('claude');
+    const plan = await context.postJson<RunPlan>('/api/harnesses/claude/profiles/main/run', {});
+    const outside = sandbox.root('outside');
+    mkdirSync(outside, { recursive: true });
+    writeFileSync(join(outside, 'keep.txt'), 'keep');
+    plan.directory = outside;
 
-    const plan = await context.postJson<RunPlan>('/api/harnesses/codex/profiles/main/run', {
-      sharedSessions: true,
+    const { spawnFake } = exitingChild();
+    expect(await executeRunPlan(plan, [], spawnFake)).toBe(0);
+    expect(readFileSync(join(outside, 'keep.txt'), 'utf8')).toBe('keep');
+  });
+
+  test('Claude removes inherited auth variants and preserves global settings byte-for-byte', async () => {
+    createProfile('claude', 'bearer', { apiKey: 'sk-bearer' });
+    createProfile('claude', 'api-key', {
+      apiKey: 'sk-api-key',
+      extras: { authVar: 'ANTHROPIC_API_KEY' },
     });
-    materializeRunPlan(plan);
+    const globalSettings = sandbox.home('.claude', 'settings.json');
+    mkdirSync(dirname(globalSettings), { recursive: true });
+    const original = Buffer.from('{"custom":true,"env":{"KEEP":"value"}}\n');
+    writeFileSync(globalSettings, original);
+    sandbox.setEnv('ANTHROPIC_AUTH_TOKEN', 'sk-inherited-bearer');
+    sandbox.setEnv('ANTHROPIC_API_KEY', 'sk-inherited-api');
 
-    expect(plan.persistent).toBe(true);
-    expect(plan.env.CODEX_HOME).toBe(plan.directory);
-    expect(readlinkSync(join(plan.directory, 'sessions'))).toBe(sandbox.home('.codex', 'sessions'));
-    expect(readlinkSync(join(plan.directory, 'archived_sessions'))).toBe(
-      sandbox.home('.codex', 'archived_sessions'),
+    for (const [profile, selected, conflicting, credential] of [
+      ['bearer', 'ANTHROPIC_AUTH_TOKEN', 'ANTHROPIC_API_KEY', 'sk-bearer'],
+      ['api-key', 'ANTHROPIC_API_KEY', 'ANTHROPIC_AUTH_TOKEN', 'sk-api-key'],
+    ] as const) {
+      const plan = await context.postJson<RunPlan>(
+        `/api/harnesses/claude/profiles/${profile}/run`,
+        {},
+      );
+      let childEnv: NodeJS.ProcessEnv | undefined;
+      const { spawnFake } = exitingChild((options) => {
+        childEnv = options.env;
+      });
+      expect(await executeRunPlan(plan, [], spawnFake)).toBe(0);
+      expect(childEnv?.[selected]).toBe(credential);
+      expect(childEnv?.[conflicting]).toBeUndefined();
+      expect(readFileSync(globalSettings)).toEqual(original);
+    }
+  });
+
+  test('Codex first launch shares one SQLite database across profiles and repeated launches', async () => {
+    createProfile('codex', 'alpha');
+    createProfile('codex', 'beta');
+    const nativeDatabase = sandbox.home('.codex', 'state_5.sqlite');
+    expect(existsSync(nativeDatabase)).toBe(false);
+
+    const alpha = materialized(
+      await context.postJson<RunPlan>('/api/harnesses/codex/profiles/alpha/run', {
+        sharedSessions: true,
+      }),
     );
-    expect(readlinkSync(join(plan.directory, 'state_5.sqlite-wal'))).toBe(
-      sandbox.home('.codex', 'state_5.sqlite-wal'),
+    const beta = materialized(
+      await context.postJson<RunPlan>('/api/harnesses/codex/profiles/beta/run', {
+        sharedSessions: true,
+      }),
     );
-    expect(readFileSync(globalConfig, 'utf8')).toBe('# hand edited\n');
-    expect(readFileSync(join(plan.directory, 'config.toml'), 'utf8')).toContain('sk-isolated');
+    expect(alpha.env.CODEX_SQLITE_HOME).toBe(sandbox.home('.codex'));
+    expect(beta.env.CODEX_SQLITE_HOME).toBe(sandbox.home('.codex'));
+    expect(readlinkSync(join(alpha.directory, 'state_5.sqlite'))).toBe(nativeDatabase);
+    expect(readlinkSync(join(beta.directory, 'state_5.sqlite'))).toBe(nativeDatabase);
+
+    const first = new Database(join(alpha.directory, 'state_5.sqlite'));
+    first.exec('PRAGMA journal_mode = WAL');
+    first.exec('CREATE TABLE hsw_launch_test (value TEXT)');
+    first.prepare('INSERT INTO hsw_launch_test VALUES (?)').run('alpha');
+    first.close();
+
+    const second = new Database(join(beta.directory, 'state_5.sqlite'));
+    expect(
+      (second.prepare('SELECT value FROM hsw_launch_test').all() as Array<{ value: string }>).map(
+        (row) => row.value,
+      ),
+    ).toEqual(['alpha']);
+    second.prepare('INSERT INTO hsw_launch_test VALUES (?)').run('beta');
+    second.close();
+
+    const repeated = materialized(
+      await context.postJson<RunPlan>('/api/harnesses/codex/profiles/alpha/run', {
+        sharedSessions: true,
+      }),
+    );
+    const reopened = new Database(join(repeated.directory, 'state_5.sqlite'));
+    const rows = reopened
+      .prepare('SELECT value FROM hsw_launch_test ORDER BY value')
+      .all() as Array<{
+      value: string;
+    }>;
+    expect(rows.map((row) => row.value)).toEqual(['alpha', 'beta']);
+    reopened.close();
   });
 
   test('a real directory at a shared link path is never replaced', async () => {
@@ -97,27 +195,99 @@ describe('isolated run plans', () => {
     const child = new EventEmitter();
     let received: { command: string; args: string[]; settingsExists: boolean } | undefined;
     const spawnFake = ((command: string, args: string[]) => {
-      received = {
-        command,
-        args,
-        settingsExists: existsSync(join(plan.directory, 'settings.json')),
-      };
+      const settings = args[args.indexOf('--settings') + 1]!;
+      received = { command, args, settingsExists: existsSync(settings) };
       queueMicrotask(() => child.emit('exit', 23, null));
       return child;
     }) as never;
 
     const code = await executeRunPlan(plan, ['--resume', 'session-1'], spawnFake);
     expect(code).toBe(23);
-    expect(received).toEqual({
-      command: 'claude',
-      args: ['--settings', join(plan.directory, 'settings.json'), '--resume', 'session-1'],
-      settingsExists: true,
-    });
-    expect(existsSync(plan.directory)).toBe(false);
+    expect(received?.command).toBe('claude');
+    expect(received?.args.at(-2)).toBe('--resume');
+    expect(received?.args.at(-1)).toBe('session-1');
+    expect(received?.settingsExists).toBe(true);
+    const settings = received!.args[received!.args.indexOf('--settings') + 1]!;
+    expect(existsSync(dirname(settings))).toBe(false);
   });
 
   test('non-terminal harnesses are rejected with a stable error code', async () => {
     const response = await context.post('/api/harnesses/claude-desktop/profiles/main/run', {});
     await expectResponseError(response, 'activation.runUnsupported', 400);
+  });
+});
+
+describe('default run session persistence', () => {
+  test('Codex sessions and usage survive temporary config cleanup and can be resumed', async () => {
+    createProfile('codex');
+    const plan = await context.postJson<RunPlan>('/api/harnesses/codex/profiles/main/run', {});
+    const id = '123e4567-e89b-42d3-a456-426614174000';
+    let launchHome = '';
+    const { spawnFake } = exitingChild((options) => {
+      launchHome = options.env.CODEX_HOME!;
+      const path = join(launchHome, 'sessions', '2026', '12', '05', `rollout-${id}.jsonl`);
+      mkdirSync(dirname(path), { recursive: true });
+      writeFileSync(
+        path,
+        `${JSON.stringify({ timestamp: '2026-12-05T10:00:00Z', type: 'session_meta', payload: { type: 'session_meta', id, cwd: '/tmp/project' } })}\n${JSON.stringify({ timestamp: '2026-12-05T10:01:00Z', type: 'turn_context', payload: { type: 'turn_context', model: 'gpt-5.2' } })}\n${JSON.stringify({ timestamp: '2026-12-05T10:02:00Z', type: 'event_msg', payload: { type: 'token_count', info: { last_token_usage: { input_tokens: 100, output_tokens: 10 } } } })}\n`,
+      );
+    });
+
+    expect(await executeRunPlan(plan, [], spawnFake)).toBe(0);
+    expect(existsSync(launchHome)).toBe(false);
+    expect(existsSync(join(plan.env.CODEX_SQLITE_HOME!, 'sessions'))).toBe(true);
+    await context.post('/api/insights/refresh');
+    const sessions = await context.json<SessionListResponse>(
+      '/api/insights/sessions?harness=codex',
+    );
+    expect(sessions.items).toHaveLength(1);
+    expect(sessions.items[0]?.totalTokens).toBe(110);
+    expect(sessions.items[0]?.resumeCommand).toBe(`cd '/tmp/project' && codex resume '${id}'`);
+  });
+
+  test('Kimi and Pi session files also survive temporary config cleanup', async () => {
+    for (const harness of ['kimi', 'pi'] as const) {
+      createProfile(harness, harness);
+      const plan = await context.postJson<RunPlan>(
+        `/api/harnesses/${harness}/profiles/${harness}/run`,
+        {},
+      );
+      let launchHome = '';
+      const { spawnFake } = exitingChild((options) => {
+        if (harness === 'kimi') {
+          launchHome = options.env.KIMI_CODE_HOME!;
+          const session = join(launchHome, 'sessions', 'wd_test', `session_${harness}`);
+          mkdirSync(join(session, 'agents', 'main'), { recursive: true });
+          writeFileSync(
+            join(session, 'state.json'),
+            JSON.stringify({ id: `session_${harness}`, cwd: '/tmp/project', title: harness }),
+          );
+          writeFileSync(
+            join(session, 'agents', 'main', 'wire.jsonl'),
+            `${JSON.stringify({ type: 'turn.prompt', input: harness, time: 1782113184943 })}\n${JSON.stringify({ type: 'usage.record', model: 'kimi-k2-thinking-turbo', usageScope: 'turn', usage: { inputOther: 10, output: 5 }, time: 1782113184943 })}\n`,
+          );
+        } else {
+          launchHome = options.env.PI_CODING_AGENT_DIR!;
+          const path = join(launchHome, 'sessions', '--tmp-project', 'one.jsonl');
+          mkdirSync(dirname(path), { recursive: true });
+          writeFileSync(
+            path,
+            `${JSON.stringify({ type: 'session', id: 'pi-one', cwd: '/tmp/project', timestamp: '2026-12-05T10:00:00Z' })}\n${JSON.stringify({ type: 'message', id: 'm1', timestamp: '2026-12-05T10:01:00Z', message: { role: 'assistant', model: 'claude-opus-4-6', content: 'done', usage: { input: 10, output: 5, cost: { total: 0.01 } } } })}\n`,
+          );
+        }
+      });
+
+      expect(await executeRunPlan(plan, [], spawnFake)).toBe(0);
+      expect(existsSync(launchHome)).toBe(false);
+      await context.post('/api/insights/refresh');
+      const sessions = await context.json<SessionListResponse>(
+        `/api/insights/sessions?harness=${harness}`,
+      );
+      expect(sessions.items).toHaveLength(1);
+      expect(sessions.items[0]?.totalTokens).toBe(15);
+      expect(sessions.items[0]?.resumeCommand).toContain(
+        harness === 'kimi' ? "kimi --session 'session_kimi'" : 'pi --session',
+      );
+    }
   });
 });

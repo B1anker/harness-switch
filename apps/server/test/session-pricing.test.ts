@@ -6,6 +6,7 @@ const usage = makeUsage(1_000_000, 1_000_000, 0, 0);
 
 describe('session pricing', () => {
   test('prices only explicitly known model families', () => {
+    expect(estimateCost('gpt-5-mini', usage)).toBe(2.25);
     expect(estimateCost('gpt-5.2', usage)).toBe(15.75);
     expect(estimateCost('openai/gpt-5-codex', usage)).toBe(11.25);
     expect(estimateCost('claude-opus-4-6', usage)).toBe(30);

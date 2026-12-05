@@ -100,7 +100,7 @@ test('shows cost completeness, full-text filters, and copies the native resume c
     target: { value: '缓存回归' },
   });
   fireEvent.click(screen.getByRole('button', { name: '搜索' }));
-  expect(loads.at(-1)).toEqual([{ query: '缓存回归', harness: undefined, limit: 50 }]);
+  expect(loads.at(-1)).toEqual([{ query: '缓存回归', harness: undefined, offset: 0, limit: 50 }]);
 
   fireEvent.click(screen.getByRole('button', { name: '复制 修复缓存回归 的恢复命令' }));
   expect(writes).toEqual([session.resumeCommand]);
@@ -141,4 +141,62 @@ test('opens a transcript and loads later pages with the correct offset', async (
   fireEvent.click(within(dialog).getByRole('button', { name: '加载更多' }));
   await waitFor(() => expect(within(dialog).getByText('第二条消息')).toBeInTheDocument());
   expect(offsets).toEqual([0, 1]);
+});
+
+test('paginates beyond fifty sessions and resets to the first page on filter changes', async () => {
+  seed();
+  const firstPage = Array.from({ length: 50 }, (_, index) => ({
+    ...session,
+    id: `session-${index}`,
+    title: `第 ${index + 1} 条会话`,
+  }));
+  const secondPage = { ...session, id: 'session-51', title: '第 51 条会话' };
+  const requests: Array<{ offset?: number; harness?: string; query?: string; limit?: number }> = [];
+  const writes: string[] = [];
+  Object.defineProperty(navigator, 'clipboard', {
+    configurable: true,
+    value: { writeText: async (text: string) => writes.push(text) },
+  });
+  setStoreState({
+    sessionList: firstPage,
+    sessionTotal: 51,
+    loadSessions: async (query = {}) => {
+      requests.push(query);
+      setStoreState({
+        sessionList: (query.offset ?? 0) === 0 ? firstPage : [secondPage],
+        sessionTotal: 51,
+      });
+    },
+    loadSessionDetail: async () => ({
+      session: secondPage,
+      messages: [
+        {
+          id: 'second-page-message',
+          role: 'user',
+          timestamp: secondPage.startedAt,
+          text: '第二页消息',
+        },
+      ],
+      messageTotal: 1,
+      offset: 0,
+      limit: 200,
+    }),
+  });
+  render(<SessionInsights />);
+
+  fireEvent.click(await screen.findByRole('button', { name: '下一页' }));
+  expect(await screen.findByText('第 51 条会话')).toBeInTheDocument();
+  expect(requests.at(-1)).toMatchObject({ offset: 50, limit: 50 });
+
+  fireEvent.click(screen.getByRole('button', { name: '打开会话 第 51 条会话' }));
+  const dialog = await screen.findByRole('dialog');
+  expect(await within(dialog).findByText('第二页消息')).toBeInTheDocument();
+  fireEvent.click(within(dialog).getByRole('button', { name: '复制恢复命令' }));
+  expect(writes).toEqual([secondPage.resumeCommand]);
+  fireEvent.click(within(dialog).getByRole('button', { name: '关闭对话框' }));
+
+  fireEvent.click(screen.getByRole('combobox', { name: '按工具筛选' }));
+  fireEvent.click(await screen.findByRole('option', { name: 'Codex' }));
+  await waitFor(() => expect(requests.at(-1)).toMatchObject({ harness: 'codex', offset: 0 }));
+  expect(screen.getByText('第 1 / 2 页')).toBeInTheDocument();
 });

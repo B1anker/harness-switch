@@ -39,6 +39,8 @@ const messageSchema = z.object({
   text: z.string(),
 });
 
+export const SESSION_PARSER_VERSION = 1;
+
 export const indexedFileSchema = z.object({
   harness: z.enum(['claude', 'codex', 'kimi', 'pi']),
   path: z.string(),
@@ -49,6 +51,8 @@ export const indexedFileSchema = z.object({
   lastActivityAt: z.string(),
   offset: z.number().int().nonnegative(),
   lineNumber: z.number().int().nonnegative(),
+  /** Rebuild once when parsing or de-duplication rules change. */
+  parserVersion: z.number().int().nonnegative().default(0),
   device: z.number(),
   inode: z.number(),
   model: z.string().default(''),
