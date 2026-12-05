@@ -1,12 +1,15 @@
 import type {
   HarnessSummary,
+  ProbeResult,
   ProfilePublic,
   ToolModelOption,
 } from '@seaveyon/harness-switch-shared';
-import { Loader2, Play, Zap } from 'lucide-react';
+import { Eye, Loader2, MoreHorizontal, Play } from 'lucide-react';
 import { useEffect, useState } from 'react';
+import { ProfilePingButton } from '@/components/profile-ping-badge';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
+import { DropdownMenu, DropdownMenuItem } from '@/components/ui/dropdown-menu';
 import {
   Select,
   SelectContent,
@@ -36,6 +39,9 @@ export function CollectionProfileCard({
   harness,
   switching,
   drifted = false,
+  probeResult,
+  probing = false,
+  onPing,
   onActivate,
   onOpenTemplate,
   onInspectUpdate,
@@ -44,6 +50,9 @@ export function CollectionProfileCard({
   harness: HarnessSummary;
   switching?: boolean;
   drifted?: boolean;
+  probeResult?: ProbeResult;
+  probing?: boolean;
+  onPing?(profileName: string): void;
   onActivate(profile: ProfilePublic): void;
   onOpenTemplate?(id: string): void;
   onInspectUpdate?(favorite: FavoriteListItem): void;
@@ -166,6 +175,15 @@ export function CollectionProfileCard({
         </div>
       </div>
       <div className="flex shrink-0 flex-wrap items-center gap-1.5 self-end sm:self-auto">
+        {onPing ? (
+          <ProfilePingButton
+            profileName={selectedOption?.name ?? base.name}
+            result={probeResult}
+            pending={probing}
+            disabled={switchingModel}
+            onPing={() => onPing(selectedOption?.name ?? base.name)}
+          />
+        ) : null}
         <Select
           value={selectedOption?.id ?? base.name}
           disabled={switchingModel}
@@ -198,11 +216,8 @@ export function CollectionProfileCard({
         {!active ? (
           <>
             <Button
-              size="icon"
-              variant="ghost"
-              className="size-8 text-primary hover:bg-primary/10 hover:text-primary"
-              aria-label={t('harness.quickActivate', { name: displayName })}
-              title={t('harness.quickActivate', { name: displayName })}
+              size="sm"
+              variant="outline"
               disabled={switchingModel}
               onClick={() => {
                 if (drifted) {
@@ -212,21 +227,35 @@ export function CollectionProfileCard({
                 void switchCollectionModel(selected.toolModelItemId);
               }}
             >
-              {switchingModel ? (
-                <Loader2 className="size-3.5 animate-spin" />
-              ) : (
-                <Zap className="size-3.5" />
-              )}
-            </Button>
-            <Button
-              size="sm"
-              variant="outline"
-              disabled={switchingModel}
-              onClick={() => onActivate(selected)}
-            >
-              <Play />
+              {switchingModel ? <Loader2 className="animate-spin" /> : <Play />}
               {t(switching ? 'workspace.useConfiguration' : words.apply)}
             </Button>
+            <DropdownMenu
+              label={`${t('harness.moreActions')} ${displayName}`}
+              trigger={
+                <Button
+                  type="button"
+                  size="icon"
+                  variant="ghost"
+                  className="size-8"
+                  aria-label={`${t('harness.moreActions')} ${displayName}`}
+                >
+                  <MoreHorizontal />
+                </Button>
+              }
+            >
+              {(close) => (
+                <DropdownMenuItem
+                  onClick={() => {
+                    close();
+                    onActivate(selected);
+                  }}
+                >
+                  <Eye className="mr-2 size-4 text-muted-foreground" />
+                  {t('harness.previewSwitchDiff')}
+                </DropdownMenuItem>
+              )}
+            </DropdownMenu>
           </>
         ) : null}
       </div>

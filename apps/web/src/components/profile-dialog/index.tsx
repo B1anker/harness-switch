@@ -36,7 +36,7 @@ export function ProfileDialog({
 }: ProfileDialogProps) {
   const { t } = useTranslation();
   const form = useProfileForm({ harness, profile, copySource, onOpenChange });
-  const wideDialog = harness.id === 'claude' || form.advanced;
+  const wideDialog = (harness.id === 'claude' && !form.isClaudeListMode) || form.advanced;
 
   return (
     <Dialog open onOpenChange={onOpenChange}>
@@ -94,6 +94,43 @@ export function ProfileDialog({
                   >
                     {(value) => {
                       const option = form.dshProviderTypeField?.options?.find(
+                        (item) => item.value === value,
+                      );
+                      return option?.labelCode ? t(option.labelCode) : value;
+                    }}
+                  </SegmentedControl>
+                </div>
+              </div>
+            ) : null}
+            {form.claudeModelModeField ? (
+              <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2">
+                <Label className="text-sm font-semibold">
+                  {fieldText(
+                    t,
+                    form.claudeModelModeField.labelCode,
+                    form.claudeModelModeField.params,
+                  )}
+                </Label>
+                <div
+                  role="group"
+                  aria-label={fieldText(
+                    t,
+                    form.claudeModelModeField.labelCode,
+                    form.claudeModelModeField.params,
+                  )}
+                  className="w-full sm:ml-auto sm:w-auto"
+                >
+                  <SegmentedControl
+                    options={(form.claudeModelModeField.options ?? []).map(
+                      (option) => option.value,
+                    )}
+                    value={form.extras.modelMode === 'tiers' ? 'tiers' : 'list'}
+                    onChange={(value) => form.setExtra('modelMode', value)}
+                    className="p-0.5"
+                    buttonClassName="px-3 py-1 text-xs"
+                  >
+                    {(value) => {
+                      const option = form.claudeModelModeField?.options?.find(
                         (item) => item.value === value,
                       );
                       return option?.labelCode ? t(option.labelCode) : value;

@@ -1,4 +1,5 @@
 import type { HarnessSummary } from '@seaveyon/harness-switch-shared';
+import type { ReactNode } from 'react';
 import { PresetPickerBar, ProviderKeyField } from '@/components/provider-creator';
 import { Alert } from '@/components/ui/alert';
 import { Button } from '@/components/ui/button';
@@ -13,6 +14,7 @@ import {
   SelectValue,
 } from '@/components/ui/select';
 import { SegmentedControl } from '@/components/ui/tabs';
+import { effectiveEndpointUrl } from '@/lib/effective-endpoint';
 import { useTranslation } from '@/lib/i18n';
 import { lineText, type MessageLine } from '@/lib/messages';
 import { presetsForHarness } from '@/lib/preset-connections';
@@ -196,7 +198,11 @@ function SavedProvider({ form }: { form: ProfileForm }) {
             <FormField
               id="provider-base-url"
               label={t('profile.baseUrl')}
-              hint={t('profile.baseUrlFromVault', { endpoint: endpoint.key })}
+              hint={endpointHint(
+                t,
+                t('profile.baseUrlFromVault', { endpoint: endpoint.key }),
+                effectiveEndpointUrl(form.harness.id, endpoint.baseUrl, form.extras),
+              )}
             >
               {(control) => (
                 <Input
@@ -212,7 +218,11 @@ function SavedProvider({ form }: { form: ProfileForm }) {
               id="baseUrl"
               label={t('profile.baseUrl')}
               error={errorText(form.fieldErrors.baseUrl)}
-              hint={provider.endpoints.length === 0 ? t('profile.noEndpoints') : undefined}
+              hint={endpointHint(
+                t,
+                provider.endpoints.length === 0 ? t('profile.noEndpoints') : undefined,
+                effectiveEndpointUrl(form.harness.id, form.baseUrl, form.extras),
+              )}
             >
               {(control) => (
                 <Input
@@ -271,6 +281,11 @@ function InlineKey({ harness, form }: Props) {
           id="baseUrl"
           label={t('profile.baseUrl')}
           error={form.fieldErrors.baseUrl ? lineText(t, form.fieldErrors.baseUrl) : undefined}
+          hint={endpointHint(
+            t,
+            undefined,
+            effectiveEndpointUrl(harness.id, form.baseUrl, form.extras),
+          )}
         >
           {(control) => (
             <Input
@@ -300,5 +315,25 @@ function InlineKey({ harness, form }: Props) {
         />
       </div>
     </div>
+  );
+}
+
+function endpointHint(
+  t: (key: string, params?: Record<string, unknown>) => string,
+  primary: string | undefined,
+  effective: string | null,
+): ReactNode {
+  if (!primary && !effective) {
+    return undefined;
+  }
+  return (
+    <span className="flex flex-col gap-0.5">
+      {primary ? <span>{primary}</span> : null}
+      {effective ? (
+        <span className="break-all font-mono text-[11px]">
+          {t('profile.effectiveEndpoint', { url: effective })}
+        </span>
+      ) : null}
+    </span>
   );
 }

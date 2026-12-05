@@ -87,12 +87,20 @@ test('switches the visible harness directly on the first screen without an extra
   fireEvent.click(screen.getByRole('button', { name: '关闭对话框' }));
 
   const claudeTab = screen.getByRole('tab', { name: /Claude Code/ });
-  const codexTab = screen.getByRole('tab', { name: /Codex/ });
   expect(claudeTab).toHaveAttribute('aria-selected', 'true');
+
+  // Hide Codex into the collapsible section, then restore it.
+  fireEvent.click(screen.getByRole('button', { name: '收起 Codex' }));
+  expect(screen.getByRole('button', { name: '已收起工具（1）' })).toBeInTheDocument();
+  fireEvent.click(screen.getByRole('button', { name: '已收起工具（1）' }));
+  fireEvent.click(screen.getByRole('button', { name: '移回主列表' }));
+  expect(screen.queryByRole('button', { name: /已收起工具/ })).toBeNull();
+  window.localStorage.removeItem('hsw:sidebar-tools:v1');
   expect(
     within(screen.getByRole('tabpanel', { name: /Claude Code/ })).getAllByText('claude-main'),
   ).not.toHaveLength(0);
 
+  const codexTab = screen.getByRole('tab', { name: /Codex/ });
   fireEvent.click(codexTab);
 
   expect(codexTab).toHaveAttribute('aria-selected', 'true');

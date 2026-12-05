@@ -52,7 +52,7 @@ test('says so when there is nothing configured yet', () => {
   expect(screen.getByText('还没有配置档案')).toBeInTheDocument();
 });
 
-test('activating opens the diff confirmation before switching', () => {
+test('previewing switch changes from the overflow menu opens the diff confirmation dialog', () => {
   render(
     <HarnessCard
       harness={harnessFixture({ profiles: [profileFixture()] })}
@@ -61,13 +61,14 @@ test('activating opens the diff confirmation before switching', () => {
     />,
   );
 
-  fireEvent.click(screen.getByRole('button', { name: '激活' }));
+  fireEvent.click(screen.getByRole('button', { name: '更多操作 openrouter-main' }));
+  fireEvent.click(screen.getByRole('button', { name: '预览写入变更…' }));
   expect(screen.getByRole('heading', { name: '激活配置？' })).toBeInTheDocument();
   expect(screen.getByText(/将把 Claude Code 切换到「openrouter-main」/)).toBeInTheDocument();
   expect(screen.getByRole('button', { name: '确认激活' })).toBeInTheDocument();
 });
 
-test('quick switch activates directly when safe and falls back to diff confirmation when Codex overwrites auth.json', async () => {
+test('primary activate button switches directly when safe and falls back to diff confirmation when Codex overwrites auth.json', async () => {
   const actions = stubStoreActions(['activateProfile']);
   const safeProfile = profileFixture({
     harness: 'codex',
@@ -91,13 +92,14 @@ test('quick switch activates directly when safe and falls back to diff confirmat
     />,
   );
 
-  fireEvent.click(screen.getByRole('button', { name: '立即切换 bearer-profile' }));
+  const buttons = screen.getAllByRole('button', { name: '激活' });
+  fireEvent.click(buttons[0]!);
   await waitFor(() =>
     expect(actions.activateProfile).toEqual([['codex', 'bearer-profile', undefined]]),
   );
   expect(screen.queryByRole('heading', { name: '激活配置？' })).toBeNull();
 
-  fireEvent.click(screen.getByRole('button', { name: '立即切换 auth-profile' }));
+  fireEvent.click(buttons[1]!);
   expect(screen.getByRole('heading', { name: '激活配置？' })).toBeInTheDocument();
 });
 
@@ -196,6 +198,7 @@ test('copying hands the profile to the editable copy flow', () => {
     />,
   );
 
+  fireEvent.click(screen.getByRole('button', { name: '更多操作 openrouter-main' }));
   fireEvent.click(screen.getByRole('button', { name: '复制 openrouter-main' }));
   expect(copied[0]?.name).toBe('openrouter-main');
 });
@@ -213,6 +216,7 @@ test('the active profile cannot be deleted, and says why', () => {
     />,
   );
 
+  fireEvent.click(screen.getByRole('button', { name: '更多操作 openrouter-main' }));
   const remove = screen.getByRole('button', { name: '删除 openrouter-main' });
   // Deleting it would leave an orphan provider in the harness's own config file.
   expect(remove).toBeDisabled();
@@ -229,6 +233,7 @@ test('deleting asks for confirmation before calling the store', () => {
     />,
   );
 
+  fireEvent.click(screen.getByRole('button', { name: '更多操作 openrouter-main' }));
   fireEvent.click(screen.getByRole('button', { name: '删除 openrouter-main' }));
   expect(calls.deleteProfile).toEqual([]);
 
@@ -272,6 +277,7 @@ test('warns that an additive harness also loses its provider entry', () => {
     />,
   );
 
+  fireEvent.click(screen.getByRole('button', { name: '更多操作 openrouter-main' }));
   fireEvent.click(screen.getByRole('button', { name: '删除 openrouter-main' }));
   expect(screen.getByText(/provider 条目也会被一并摘掉/)).toBeInTheDocument();
 });
@@ -308,6 +314,7 @@ test('allows deleting a non-default duplicate DSH official record', () => {
     />,
   );
 
+  fireEvent.click(screen.getByRole('button', { name: '更多操作 deepseek-official' }));
   const duplicateDelete = screen.getByRole('button', { name: '删除 deepseek-official' });
   expect((duplicateDelete as HTMLButtonElement).disabled).toBe(false);
   fireEvent.click(duplicateDelete);
@@ -336,6 +343,7 @@ test('explains that deleting the last unmanaged DSH official profile clears its 
     />,
   );
 
+  fireEvent.click(screen.getByRole('button', { name: '更多操作 official' }));
   fireEvent.click(screen.getByRole('button', { name: '删除 official' }));
   expect(screen.getByText(/DeepSeek 原生路由和凭据引用也会被一并移除/)).toBeInTheDocument();
 });
@@ -374,6 +382,7 @@ test('keeps legacy duplicate DSH official records manageable after pinning the p
     />,
   );
 
+  fireEvent.click(screen.getByRole('button', { name: '更多操作 legacy-official' }));
   expect(
     (screen.getByRole('button', { name: '删除 legacy-official' }) as HTMLButtonElement).disabled,
   ).toBe(false);
@@ -660,4 +669,57 @@ test('switching between an active configuration and another template opens the c
 
   fireEvent.click(screen.getByRole('button', { name: '使用此配置' }));
   expect(screen.getByRole('heading', { name: '激活配置？' })).toBeInTheDocument();
+});
+
+test('inline ping and standalone multi-model switcher work directly from the profile row', async () => {
+  const updates: unknown[][] = [];
+  setStoreState({
+    probeProfile: async () => ({
+      ok: true,
+      status: 200,
+      latencyMs: 86,
+      models: ['deepseek-chat', 'glm-5'],
+    }),
+    updateProfile: async (...args: unknown[]) => {
+      updates.push(args);
+    },
+  });
+  renderWithI18n(
+    <HarnessCard
+      harness={harnessFixture({
+        active: {
+          name: 'multi-claude',
+          baseUrl: 'https://api.example.com',
+          model: 'deepseek-chat',
+        },
+        profiles: [
+          profileFixture({
+            name: 'multi-claude',
+            model: 'deepseek-chat',
+            extras: { modelMode: 'list', models: 'glm-5=GLM-5\nkimi-k2.5' },
+          }),
+        ],
+      })}
+      onAdd={() => {}}
+      onEdit={() => {}}
+    />,
+  );
+
+  fireEvent.click(screen.getByRole('button', { name: '测速 multi-claude' }));
+  expect(await screen.findByText('86ms')).toBeInTheDocument();
+
+  fireEvent.click(screen.getByRole('combobox', { name: '启动默认模型' }));
+  fireEvent.click(screen.getByRole('option', { name: 'GLM-5 (glm-5)' }));
+  await waitFor(() => expect(updates).toHaveLength(1));
+  expect(updates[0]).toEqual([
+    'claude',
+    'multi-claude',
+    {
+      model: 'glm-5',
+      extras: {
+        modelMode: 'list',
+        models: 'deepseek-chat\nglm-5=GLM-5\nkimi-k2.5',
+      },
+    },
+  ]);
 });

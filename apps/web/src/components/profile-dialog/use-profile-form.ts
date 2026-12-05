@@ -63,21 +63,31 @@ export function useProfileForm({ harness, profile, copySource, onOpenChange }: P
   const isDshOfficial = harness.id === 'dsh' && extras.providerType === 'official';
   const dshProviderTypeField =
     harness.id === 'dsh' ? harness.fields.find((field) => field.key === 'providerType') : undefined;
+  const claudeModelModeField =
+    harness.id === 'claude' ? harness.fields.find((field) => field.key === 'modelMode') : undefined;
+  const isClaudeListMode = Boolean(claudeModelModeField) && extras.modelMode !== 'tiers';
   // The official route's catalog and limits belong to DSH, which declares capabilities
   // there that nothing here could express, so an official profile has no fields of its own.
   const regularFields =
     harness.id === 'claude'
-      ? harness.fields.filter((field) => !CLAUDE_MODEL_FIELD_KEYS.has(field.key))
+      ? harness.fields.filter(
+          (field) =>
+            !CLAUDE_MODEL_FIELD_KEYS.has(field.key) &&
+            field.key !== 'modelMode' &&
+            (isClaudeListMode || field.key !== 'models'),
+        )
       : harness.id === 'dsh'
         ? harness.fields.filter((field) => field.key !== 'providerType' && !isDshOfficial)
         : harness.fields;
   const fieldsBeforeMapping = isDshOfficial
     ? []
     : harness.id === 'claude'
-      ? regularFields.filter((field) => field.key === 'authVar')
+      ? regularFields.filter((field) => field.key === 'authVar' || field.key === 'models')
       : regularFields;
   const fieldsAfterMapping =
-    harness.id === 'claude' ? regularFields.filter((field) => field.key !== 'authVar') : [];
+    harness.id === 'claude'
+      ? regularFields.filter((field) => field.key !== 'authVar' && field.key !== 'models')
+      : [];
 
   function clearFieldErrors(...keys: string[]) {
     setFieldErrors((current) => {
@@ -197,6 +207,7 @@ export function useProfileForm({ harness, profile, copySource, onOpenChange }: P
       providerMissing: connection.providerMissing,
       endpointMissing: connection.endpointMissing,
       model,
+      claudeListMode: isClaudeListMode,
       extras,
       fieldLabel: (field) => fieldText(t, field.labelCode, field.params),
       providerErrors: showDraft
@@ -291,6 +302,8 @@ export function useProfileForm({ harness, profile, copySource, onOpenChange }: P
     isCopy,
     isDshOfficial,
     dshProviderTypeField,
+    claudeModelModeField,
+    isClaudeListMode,
     fieldsBeforeMapping,
     fieldsAfterMapping,
     ...connection,

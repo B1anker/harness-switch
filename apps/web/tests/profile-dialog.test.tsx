@@ -717,3 +717,58 @@ test('stubStoreActions keeps the dialog from reaching the network', () => {
   const calls = stubStoreActions(['createProfile']);
   expect(calls.createProfile).toEqual([]);
 });
+
+test('supports Claude Code multi-model list mode and live effective endpoint preview', async () => {
+  const recorded = setup();
+  const baseHarness = harnessFixture();
+  render(
+    <ProfileDialog
+      harness={{
+        ...baseHarness,
+        fields: [
+          {
+            key: 'modelMode',
+            labelCode: 'harness.field.claude.modelMode.label',
+            kind: 'select',
+            defaultValue: 'list',
+            options: [
+              { value: 'list', labelCode: 'harness.field.claude.modelMode.option.list' },
+              { value: 'tiers', labelCode: 'harness.field.claude.modelMode.option.tiers' },
+            ],
+          },
+          {
+            key: 'models',
+            labelCode: 'harness.field.claudeDesktop.models.label',
+            kind: 'textarea',
+            fullWidth: true,
+          },
+          ...baseHarness.fields,
+        ],
+      }}
+      profile={null}
+      onOpenChange={() => {}}
+    />,
+  );
+  goInline();
+
+  expect(screen.queryByText('模型映射')).toBeNull();
+  fill('配置名称', 'claude-multi');
+  fill('API Base URL', 'https://relay.example.com/anthropic');
+  expect(
+    screen.getByText('实际请求端点：https://relay.example.com/anthropic/v1/messages'),
+  ).toBeInTheDocument();
+  fill('API Key', 'sk-test');
+  fill('模型', 'deepseek-chat');
+  fill('附加模型列表（可选）', 'glm-5=GLM-5\nkimi-k2.5');
+  fireEvent.click(screen.getByRole('button', { name: '保存配置' }));
+
+  await waitFor(() => expect(recorded.created).toHaveLength(1));
+  expect(recorded.created[0]?.[1]).toMatchObject({
+    name: 'claude-multi',
+    model: 'deepseek-chat',
+    extras: {
+      modelMode: 'list',
+      models: 'glm-5=GLM-5\nkimi-k2.5',
+    },
+  });
+});
