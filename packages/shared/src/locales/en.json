@@ -1513,7 +1513,7 @@
       "toolHint": "Save how each tool uses this template.",
       "useConnection": "Connection",
       "noCompatible": "Add a compatible connection and model first.",
-      "default": "Use the default model for all tiers",
+      "default": "Multi-model list (written to /model picker)",
       "tiers": "Assign models by tier",
       "chooseModel": "Choose a model",
       "sameConnection": "Choose within one connection. Models can be reused.",

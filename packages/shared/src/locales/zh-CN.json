@@ -1513,7 +1513,7 @@
       "toolHint": "保存各工具的使用方式。",
       "useConnection": "使用连接",
       "noCompatible": "请先添加此工具支持的连接和模型。",
-      "default": "统一使用默认模型",
+      "default": "多模型列表（写入 /model 菜单）",
       "tiers": "按档位分配",
       "chooseModel": "选择模型",
       "sameConnection": "同一连接内分配，可重复选择模型。",

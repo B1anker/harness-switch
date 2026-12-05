@@ -60,6 +60,7 @@ export function ToolBindings({
   const supportedEfforts =
     facts?.reasoningSupported === false ? [] : facts?.supportedReasoningEfforts;
   const selectedIds = binding.modelIds ?? candidates.map((entry) => entry.id);
+  const claudeTiers = tool === 'claude' && binding.mode === 'tiers';
   const change = (patch: Partial<typeof binding>) =>
     setDraft((current) => ({
       ...current,
@@ -156,7 +157,13 @@ export function ToolBindings({
                       {t('favorites.scheme.allDefault')}
                     </Button>
                   </div>
-                ) : null}
+                ) : (
+                  <ModelSelectionGroups
+                    connections={candidates}
+                    selectedIds={selectedIds}
+                    onChange={(modelIds) => change({ modelIds })}
+                  />
+                )}
               </>
             ) : (
               <ModelSelectionGroups
@@ -171,9 +178,7 @@ export function ToolBindings({
               value={binding.defaultModelId ?? 'inherit'}
               options={[
                 { value: 'inherit', label: t('favorites.scheme.followTemplate') },
-                ...options.filter(
-                  (entry) => tool === 'claude' || selectedIds.includes(entry.value),
-                ),
+                ...options.filter((entry) => claudeTiers || selectedIds.includes(entry.value)),
               ]}
               onChange={(value) =>
                 change({ defaultModelId: value === 'inherit' ? undefined : value })
@@ -181,7 +186,7 @@ export function ToolBindings({
               error={
                 !candidates.some(
                   (entry) =>
-                    entry.id === defaultId && (tool === 'claude' || selectedIds.includes(entry.id)),
+                    entry.id === defaultId && (claudeTiers || selectedIds.includes(entry.id)),
                 )
                   ? t('favorites.scheme.defaultIncompatible')
                   : undefined
