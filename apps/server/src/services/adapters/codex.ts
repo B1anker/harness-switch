@@ -16,10 +16,10 @@ import {
   parseTomlObject,
   readString,
   stringifyJson,
-  stringifyToml,
   tryParseJsonObject,
   tryParseTomlObject,
 } from './serialize';
+import { rewriteToml } from './toml-patch';
 import type {
   AdapterProfile,
   AdapterTarget,
@@ -210,7 +210,7 @@ export class CodexAdapter extends BaseAdapter implements HarnessAdapter {
     } else if (config.model_catalog_json === catalogPath) {
       delete config.model_catalog_json;
     }
-    rendered[CONFIG] = stringifyToml(config);
+    rendered[CONFIG] = rewriteToml(current[CONFIG], config);
     if (mode === 'openai_auth') {
       const auth = parseJsonObject(current[AUTH]);
       auth[DEFAULT_ENV_KEY] = profile.apiKey;
@@ -235,7 +235,7 @@ export class CodexAdapter extends BaseAdapter implements HarnessAdapter {
       delete config.model_catalog_json;
     }
 
-    const rendered: RenderedFiles = { [CONFIG]: stringifyToml(config) };
+    const rendered: RenderedFiles = { [CONFIG]: rewriteToml(current[CONFIG], config) };
     if (current[AUTH] !== undefined) {
       const auth = parseJsonObject(current[AUTH]);
       if (DEFAULT_ENV_KEY in auth) {

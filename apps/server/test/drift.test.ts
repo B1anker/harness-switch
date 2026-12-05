@@ -74,6 +74,49 @@ describe('drift inspect', () => {
     expect(report.files.every((file) => file.status === 'in-sync')).toBe(true);
   });
 
+  test('a Codex switch that keeps the notes in config.toml still reads as in-sync', () => {
+    // The switch edits the file in place instead of regenerating it, so the live text
+    // no longer equals the rendered text byte for byte. Drift compares meanings, which
+    // is what lets the user's layout be kept without looking like a hand edit.
+    mkdirSync(sandbox.home('.codex'), { recursive: true });
+    const config = sandbox.home('.codex', 'config.toml');
+    writeFileSync(
+      config,
+      [
+        '# Codex config',
+        'model = "gpt-5"   # inline note',
+        '',
+        '[mcp_servers.fs]  # filesystem access',
+        'command = "npx"',
+        '',
+        '[model_providers.old]',
+        'name = "Old"   # old relay',
+        'base_url = "https://old.example.com/v1"',
+        '',
+      ].join('\n'),
+    );
+    profiles().upsert(
+      'codex',
+      {
+        name: 'relay',
+        baseUrl: 'https://relay.example.com/v1',
+        apiKey: 'sk-relay',
+        model: 'gpt-5-codex',
+      },
+      true,
+    );
+
+    activation().activate('codex', 'relay');
+
+    const written = readFileSync(config, 'utf8');
+    expect(written).toContain('# Codex config');
+    expect(written).toContain('[mcp_servers.fs]  # filesystem access');
+    expect(written).toContain('name = "Old"   # old relay');
+    expect(written).toContain('model_provider = "relay"');
+    expect(written).toContain('model = "gpt-5-codex"   # inline note');
+    expect(drift().inspect('codex').status).toBe('in-sync');
+  });
+
   test('does not report an absent unmanaged Codex login cache as drift', () => {
     activation().activateOfficial('codex');
 
