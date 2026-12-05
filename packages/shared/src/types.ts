@@ -401,6 +401,13 @@ export type ProviderMutationResponse = {
   warnings: LocalizedMessage[];
 };
 
+/** A saved profile's inline credential after it was moved into a vault entry. */
+export type ExtractProfileProviderResponse = {
+  provider: ProviderPublic;
+  /** The profile as it stands now, bound to `provider`. Never carries the key. */
+  profile: ProfilePublic;
+};
+
 /* ------------------------------------------------------------------ */
 /* Connectivity probe                                                  */
 /* ------------------------------------------------------------------ */

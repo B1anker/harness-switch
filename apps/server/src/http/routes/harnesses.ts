@@ -1,7 +1,11 @@
-import type { ProbeResponse } from '@seaveyon/harness-switch-shared';
+import type {
+  ExtractProfileProviderResponse,
+  ProbeResponse,
+} from '@seaveyon/harness-switch-shared';
 import {
   createProfileRequestSchema,
   ERROR_CODES,
+  extractProfileProviderRequestSchema,
   FAVORITE_CODES,
   favoriteDetachRequestSchema,
   probeStoredRequestSchema,
@@ -17,6 +21,7 @@ import { IHarnessService } from '../../services/harness';
 import { IModelFavoriteService } from '../../services/model-favorite';
 import { IProbeProfileService } from '../../services/probe-profile';
 import { IProfileService } from '../../services/profiles';
+import { IProviderService } from '../../services/provider';
 import { IHarnessRegistry } from '../../services/registry';
 import { param } from '../params';
 import { readJsonBody, readOptionalJsonBody } from '../validate';
@@ -85,6 +90,21 @@ export function createHarnessRoutes(services: InstantiationService): Hono {
     return c.json({
       result: await profileProbe.probe(harnessId, decrypted, body),
     } satisfies ProbeResponse);
+  });
+
+  app.post('/:harnessId/profiles/:name/extract-provider', async (c) => {
+    const harnessId = registry.require(param(c, 'harnessId'));
+    // An absent body is fine: both options fall back to a default.
+    const body = await readOptionalJsonBody(c, extractProfileProviderRequestSchema);
+    return c.json(
+      services
+        .get(IProviderService)
+        .extractFromProfile(
+          harnessId,
+          param(c, 'name'),
+          body,
+        ) satisfies ExtractProfileProviderResponse,
+    );
   });
 
   app.post('/:harnessId/profiles/:name/activate', (c) => {

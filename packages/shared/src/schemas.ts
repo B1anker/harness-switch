@@ -153,6 +153,42 @@ export const updateProviderRequestSchema = z.object({
   notes: optionalText(MAX_NOTES).optional(),
 });
 
+/**
+ * Both fields accept a blank string as "not given", so a form that submits an empty input
+ * still gets the default instead of a rejection.
+ */
+const optionalProviderName = z
+  .string()
+  .trim()
+  .max(MAX_NAME, VALIDATION_CODES.nameTooLong)
+  .refine(
+    (value) => !value || (!value.includes('/') && !value.includes('\\')),
+    VALIDATION_CODES.nameSlash,
+  );
+
+const optionalEndpointKey = z
+  .string()
+  .trim()
+  .max(MAX_ENDPOINT_KEY, VALIDATION_CODES.endpointKeyTooLong)
+  .refine(
+    (value) => !value || (!value.includes('/') && !value.includes('\\')),
+    VALIDATION_CODES.endpointKeySlash,
+  );
+
+/**
+ * Moving a saved profile's inline credential into a vault entry.
+ *
+ * The key is deliberately absent: the server decrypts the stored one and writes the new
+ * entry itself, so a legacy profile can be upgraded without its secret ever reaching a
+ * browser.
+ */
+export const extractProfileProviderRequestSchema = z.object({
+  /** Display name for the new entry; blank or absent uses the profile's name. */
+  providerName: optionalProviderName.optional(),
+  /** Key of the endpoint created from the profile's base URL; blank or absent is `main`. */
+  endpointKey: optionalEndpointKey.optional(),
+});
+
 export const userSyncRequestSchema = z.object({
   sourceUser: z.string().trim().min(1, VALIDATION_CODES.sourceUserRequired).max(MAX_NAME),
   conflictPolicy: conflictPolicySchema.optional(),
@@ -376,6 +412,7 @@ export type UpdateProfileRequest = z.infer<typeof updateProfileRequestSchema>;
 export type ProviderEndpointRequest = z.infer<typeof providerEndpointRequestSchema>;
 export type CreateProviderRequest = z.infer<typeof createProviderRequestSchema>;
 export type UpdateProviderRequest = z.infer<typeof updateProviderRequestSchema>;
+export type ExtractProfileProviderRequest = z.infer<typeof extractProfileProviderRequestSchema>;
 export type UserSyncRequest = z.infer<typeof userSyncRequestSchema>;
 export type TransferExportRequest = z.infer<typeof transferExportRequestSchema>;
 export type TransferImportRequest = z.infer<typeof transferImportRequestSchema>;
