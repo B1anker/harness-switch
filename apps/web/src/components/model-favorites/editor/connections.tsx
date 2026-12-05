@@ -16,7 +16,7 @@ export function FavoriteConnections({
   fieldErrors,
   cardErrors,
   modelHints,
-  openVault,
+  createProvider,
   update,
   addConnection,
   onModelSettings,
@@ -35,7 +35,8 @@ export function FavoriteConnections({
    * the default model, notes. The guided flow keeps them behind "advanced".
    */
   advanced?: boolean;
-  openVault(id: string | null): void;
+  /** Starts creating a provider for `id`, or for a new channel when null. */
+  createProvider(id: string | null): void;
   update(id: string, patch: Partial<FavoriteConnection>): void;
   addConnection(): void;
   onModelSettings?(id: string): void;
@@ -64,7 +65,7 @@ export function FavoriteConnections({
             error={cardErrors[connection.id]}
             fieldErrors={fieldErrors}
             modelHints={modelHints?.[`${connection.providerId}/${connection.endpointKey}`]}
-            onAddProvider={() => openVault(connection.id)}
+            onAddProvider={() => createProvider(connection.id)}
             onChange={(patch) => {
               for (const item of group) {
                 update(item.id, patch);
@@ -81,11 +82,9 @@ export function FavoriteConnections({
             <Button variant="outline" disabled={busy} onClick={addConnection}>
               {t('favorites.addConnection')}
             </Button>
-            {!providers.length ? (
-              <Button variant="ghost" disabled={busy} onClick={() => openVault(null)}>
-                {t('favorites.addProvider')}
-              </Button>
-            ) : null}
+            <Button variant="ghost" disabled={busy} onClick={() => createProvider(null)}>
+              {t('favorites.addProvider')}
+            </Button>
           </div>
         </div>
       ) : advanced ? (

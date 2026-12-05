@@ -9,7 +9,7 @@ import type { Slice } from '../types';
 
 export type ProbeSlice = {
   /** Tests unsaved form values; the credential is inline or resolved from the vault. */
-  probeDraft: (input: ProbeRequest) => Promise<ProbeResult>;
+  probeDraft: (input: ProbeRequest, signal?: AbortSignal) => Promise<ProbeResult>;
   /** Tests a saved profile with its stored credential. */
   probeProfile: (
     harnessId: HarnessId,
@@ -21,16 +21,17 @@ export type ProbeSlice = {
 };
 
 export const createProbeSlice: Slice<ProbeSlice> = () => ({
-  probeDraft: async (input) => post(probePath(), input),
+  probeDraft: async (input, signal) => post(probePath(), input, signal),
   probeProfile: async (harnessId, name, options) =>
     post(profileProbePath(harnessId, name), options ?? {}),
   probeVaultEntry: async (id, options) => post(providerProbePath(id), options ?? {}),
 });
 
-async function post(path: string, body: unknown): Promise<ProbeResult> {
+async function post(path: string, body: unknown, signal?: AbortSignal): Promise<ProbeResult> {
   const response = await api<{ result: ProbeResult }>(path, {
     method: 'POST',
     body: JSON.stringify(body),
+    signal,
   });
   return response.result;
 }

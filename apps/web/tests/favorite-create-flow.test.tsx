@@ -179,14 +179,20 @@ test('a preset without a vault entry creates it inline and adopts curated model 
   fireEvent.click(screen.getByRole('button', { name: '新建模板' }));
   fireEvent.click(screen.getByRole('button', { name: /快速创建（推荐）/ }));
   fireEvent.click(screen.getByRole('button', { name: 'DeepSeek' }));
-  expect(await screen.findByText(/api\.deepseek\.com/)).toBeInTheDocument();
+  expect(await screen.findByLabelText('Endpoint 1 Base URL')).toHaveValue(
+    'https://api.deepseek.com/v1',
+  );
   fireEvent.change(screen.getByLabelText('API Key'), { target: { value: 'sk-test' } });
   fireEvent.click(screen.getByRole('button', { name: '连接供应商' }));
+  // Both protocols the preset speaks are filed, so the same key serves every tool.
   expect(created[0]).toEqual([
     {
       name: 'DeepSeek',
       apiKey: 'sk-test',
-      endpoints: [{ key: 'main', baseUrl: 'https://api.deepseek.com/v1' }],
+      endpoints: [
+        { key: 'main', label: '', baseUrl: 'https://api.deepseek.com/v1' },
+        { key: 'anthropic', label: '', baseUrl: 'https://api.deepseek.com/anthropic' },
+      ],
     },
   ]);
   // Curated candidates are offered without a live catalog, and choosing one adopts its facts.

@@ -7,7 +7,7 @@ import {
 } from '@seaveyon/harness-switch-shared';
 import { useState } from 'react';
 import { toast } from 'sonner';
-import { ProviderVaultDialog } from '@/components/provider-vault-dialog';
+import { QuickCreateProviderDialog } from '@/components/provider-creator';
 import { Button } from '@/components/ui/button';
 import { Dialog, DialogContent } from '@/components/ui/dialog';
 import { TabPanel } from '@/components/ui/tabs';
@@ -78,9 +78,10 @@ export function FavoriteEditor({
     draft,
     setDraft,
     providers,
-    vaultTarget,
-    setVaultTarget,
-    openVault,
+    creatorTarget,
+    setCreatorTarget,
+    openProviderCreator,
+    bindCreatedProvider,
     addConnection,
     update,
     selectModels,
@@ -100,7 +101,7 @@ export function FavoriteEditor({
    */
   const [conflict, setConflict] = useState<FavoriteInput | null>(null);
   const requestClose = () => {
-    if (busy || vaultTarget !== undefined) {
+    if (busy || creatorTarget !== undefined) {
       return;
     }
     if (dirty) {
@@ -261,7 +262,7 @@ export function FavoriteEditor({
                     cardErrors={cardErrors}
                     modelHints={modelHints}
                     advanced={advanced}
-                    openVault={openVault}
+                    createProvider={openProviderCreator}
                     update={update}
                     addConnection={addConnection}
                     selectModels={selectModels}
@@ -308,13 +309,14 @@ export function FavoriteEditor({
           </div>
         </DialogContent>
       </Dialog>
-      <ProviderVaultDialog
-        open={vaultTarget !== undefined}
+      <QuickCreateProviderDialog
+        open={creatorTarget !== undefined}
         onOpenChange={(open) => {
           if (!open) {
-            setVaultTarget(undefined);
+            setCreatorTarget(undefined);
           }
         }}
+        onCreated={bindCreatedProvider}
       />
       {conflict && favorite ? (
         <OverwriteDialog

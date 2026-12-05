@@ -10,13 +10,7 @@ import { Button } from '@/components/ui/button';
 import { Checkbox } from '@/components/ui/checkbox';
 import { FieldError } from '@/components/ui/form-field';
 import { useTranslation } from '@/lib/i18n';
-import { presetProtocolForUrl } from './preset-connections';
-
-const PROTOCOL_LABEL_KEYS = {
-  'openai-chat': 'openaiChat',
-  'openai-responses': 'openaiResponses',
-  'anthropic-messages': 'anthropicMessages',
-} as const;
+import { presetProtocolForUrl, protocolLabelKey } from '@/lib/preset-connections';
 
 export function ConnectionSettings({
   connection,
@@ -50,9 +44,7 @@ export function ConnectionSettings({
         <div className="flex min-w-0 flex-1 flex-wrap items-center gap-x-3 gap-y-1">
           {!showEditor ? (
             <p className="text-xs font-medium">
-              {selected
-                .map((protocol) => t(`favorites.protocolOptions.${PROTOCOL_LABEL_KEYS[protocol]}`))
-                .join(' · ')}
+              {selected.map((protocol) => t(protocolLabelKey(protocol))).join(' · ')}
             </p>
           ) : null}
           {endpoint ? (
@@ -85,7 +77,7 @@ export function ConnectionSettings({
                     disabled={required || (selected.length === 1 && selected[0] === protocol)}
                     onCheckedChange={(value) => toggle(protocol, value === true)}
                   />
-                  {t(`favorites.protocolOptions.${PROTOCOL_LABEL_KEYS[protocol]}`)}
+                  {t(protocolLabelKey(protocol))}
                 </label>
               );
             })}

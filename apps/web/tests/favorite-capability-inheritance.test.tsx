@@ -6,7 +6,7 @@ import {
   updateConnectionFacts,
 } from '@/components/model-favorites/draft-facts';
 import { FavoriteEditor } from '@/components/model-favorites/editor';
-import { presetFactsForConnection } from '@/components/model-favorites/preset-connections';
+import { presetFactsForConnection } from '@/lib/preset-connections';
 import {
   favoriteFixture,
   providerFixture,

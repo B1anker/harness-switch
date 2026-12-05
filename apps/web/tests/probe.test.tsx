@@ -161,14 +161,15 @@ test('a vault-referenced profile resolves its key through providerId, not inline
     />,
   );
 
-  fireEvent.click(screen.getByRole('button', { name: '拉取模型' }));
-
+  // A saved connection is looked up unasked, the way the template editor does it, so the
+  // model field can become a dropdown without a click.
   await waitFor(() => expect(calls.draft).toHaveLength(1));
-  // The base URL comes from the named endpoint; the key stays in the vault.
-  expect(calls.draft[0]?.[0]).toMatchObject({
-    baseUrl: 'https://openrouter.ai/api/v1',
-    providerId: 'openrouter',
-  });
+  fireEvent.click(screen.getByRole('button', { name: '拉取模型' }));
+  await waitFor(() => expect(calls.draft).toHaveLength(2));
+  // Both requests take the address from the named endpoint; the key stays in the vault.
+  for (const [input] of calls.draft) {
+    expect(input).toEqual({ baseUrl: 'https://openrouter.ai/api/v1', providerId: 'openrouter' });
+  }
 });
 
 test('creating without any key points at the API Key field instead of firing a request', async () => {
@@ -335,6 +336,9 @@ function setupVaultDialog(): VaultCalls {
     providersLoading: false,
     providersError: null,
     loadProviders: async () => {},
+    // The dialog also loads what uses each entry, which these probes do not concern.
+    loadFavorites: async () => {},
+    loadHarnesses: async () => {},
     createProvider: async () => providerFixture(),
     updateProvider: async () => ({ provider: providerFixture(), warnings: [] }),
     deleteProvider: async () => {},

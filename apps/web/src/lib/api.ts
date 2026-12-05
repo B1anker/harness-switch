@@ -93,6 +93,11 @@ export function profileProbePath(harnessId: HarnessId | string, name: string): s
   return `${profilePath(harnessId, name)}/probe`;
 }
 
+/** Moves a saved profile's inline key into the vault; the key never reaches the browser. */
+export function profileExtractProviderPath(harnessId: HarnessId | string, name: string): string {
+  return `${profilePath(harnessId, name)}/extract-provider`;
+}
+
 /** Connectivity probe with the credential stored in a vault entry. */
 export function providerProbePath(id: string): string {
   return `${providerPath(id)}/probe`;

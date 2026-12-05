@@ -158,11 +158,10 @@ export class VaultService implements IVaultService {
     }
     const references = this.references(id);
     if (references.length > 0) {
-      throw new HttpError(
-        409,
-        `Provider 正被 ${references.length} 个配置引用，请先移除这些引用再删除`,
-        { code: ERROR_CODES.providerInUse, params: { count: references.length } },
-      );
+      throw new HttpError(409, `供应商正被 ${references.length} 个配置引用，请先解除引用`, {
+        code: ERROR_CODES.providerInUse,
+        params: { count: references.length },
+      });
     }
     delete store.entries[id];
     this.write(store);

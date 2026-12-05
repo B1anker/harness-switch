@@ -116,11 +116,13 @@ test('the header opens the vault dialog and command palette', async () => {
     ],
   });
   const actions = stubStoreActions(['activateProfile']);
+  // Opening the vault loads what references each entry.
+  stubStoreActions(['loadFavorites']);
 
   render(<DashboardPage />);
 
-  fireEvent.click(screen.getByRole('button', { name: '凭据库' }));
-  expect(screen.getByRole('heading', { name: '凭据库' })).toBeInTheDocument();
+  fireEvent.click(screen.getByRole('button', { name: '供应商与密钥' }));
+  expect(screen.getByRole('heading', { name: '供应商与密钥' })).toBeInTheDocument();
   fireEvent.click(screen.getByRole('button', { name: '关闭对话框' }));
 
   // Command palette opens via Ctrl+K / Meta+K and quick-switches a profile in one step.

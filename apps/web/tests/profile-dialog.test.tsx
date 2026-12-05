@@ -1,14 +1,14 @@
 import { expect, test } from '@rstest/core';
-import type { FieldSpec, PreviewTarget } from '@seaveyon/harness-switch-shared';
+import type { FieldSpec, PreviewTarget, ProviderPublic } from '@seaveyon/harness-switch-shared';
 import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { ProfileDialog } from '@/components/profile-dialog';
 import { i18n } from '@/lib/i18n';
 import { harnessFixture, profileFixture, setStoreState, stubStoreActions } from './support';
 
-type Recorded = { created: unknown[][]; updated: unknown[][] };
+type Recorded = { created: unknown[][]; updated: unknown[][]; providers: unknown[][] };
 
 function setup(preview: PreviewTarget[] = []): Recorded {
-  const recorded: Recorded = { created: [], updated: [] };
+  const recorded: Recorded = { created: [], updated: [], providers: [] };
   setStoreState({
     providers: [],
     createProfile: async (...args: unknown[]) => {
@@ -19,8 +19,22 @@ function setup(preview: PreviewTarget[] = []): Recorded {
     },
     previewProfile: async () => preview,
     loadProviders: async () => {},
+    // Nothing in this file submits a provider; the default-flow tests live next door.
+    createProvider: async (...args: unknown[]): Promise<ProviderPublic> => {
+      recorded.providers.push(args);
+      throw new Error('this file keeps its keys inline');
+    },
+    probeDraft: async () => ({ ok: true, models: [] }),
   });
   return recorded;
+}
+
+/**
+ * These tests are about the fields around the connection, so they keep the key on the
+ * profile. The default — filing it as a provider — is covered in profile-dialog-provider.
+ */
+function goInline() {
+  fireEvent.click(screen.getByRole('button', { name: '仅此配置独立填写' }));
 }
 
 function fill(label: string, value: string) {
@@ -133,6 +147,7 @@ test('selecting an option updates the controlled extra field', async () => {
   fireEvent.pointerDown(select, { button: 0, pointerType: 'mouse' });
   fireEvent.click(screen.getByRole('option', { name: /^ANTHROPIC_API_KEY/ }));
 
+  goInline();
   fill('配置名称', 'component-select');
   fill('API Base URL', 'https://api.example.com/v1');
   fill('API Key', 'sk-test');
@@ -212,6 +227,7 @@ test('validates the adapter model and required dynamic fields consistently', () 
 test('creating submits the core fields together with the field defaults', async () => {
   const recorded = setup();
   render(<ProfileDialog harness={harnessFixture()} profile={null} onOpenChange={() => {}} />);
+  goInline();
 
   fill('配置名称', 'openrouter-main');
   fill('API Base URL', 'https://api.example.com/v1');
@@ -419,6 +435,7 @@ test('does not repeat the 1M fields as generic fields outside the mapping grid',
 test('checking a 1M box submits the string the adapter reads', async () => {
   const recorded = setup();
   render(<ProfileDialog harness={harnessFixture()} profile={null} onOpenChange={() => {}} />);
+  goInline();
 
   fill('配置名称', 'one-m-main');
   fill('API Base URL', 'https://api.example.com/v1');
@@ -638,6 +655,9 @@ test('shows the reason a save failed instead of closing silently', async () => {
       throw new Error('profile already exists');
     },
     loadProviders: async () => {},
+    createProvider: async () => {
+      throw new Error('the inline path must not create a provider');
+    },
   });
   const closes: boolean[] = [];
   render(
@@ -647,6 +667,7 @@ test('shows the reason a save failed instead of closing silently', async () => {
       onOpenChange={(open) => closes.push(open)}
     />,
   );
+  goInline();
 
   fill('配置名称', 'openrouter-main');
   fill('API Base URL', 'https://api.example.com/v1');
