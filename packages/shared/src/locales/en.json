@@ -354,6 +354,7 @@
     "model": "Model",
     "fallbackModelPlaceholder": "Optional; used when no tier matches, e.g. glm-5",
     "modelPlaceholder": "e.g. claude-sonnet-4-5",
+    "modelExample": "e.g. {{example}}",
     "claudeModelHint": "Leave empty to keep Claude Code's default model; map the individual tiers below.",
     "notes": "Notes (optional)",
     "advanced": "Advanced: raw configuration",

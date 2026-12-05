@@ -354,6 +354,7 @@
     "model": "模型",
     "fallbackModelPlaceholder": "可选；各档未匹配时使用，例如 glm-5",
     "modelPlaceholder": "例如：claude-sonnet-4-5",
+    "modelExample": "例如：{{example}}",
     "claudeModelHint": "留空则沿用 Claude Code 默认模型；可在下面分别映射各模型档位。",
     "notes": "备注（可选）",
     "advanced": "高级：原始配置",

@@ -27,9 +27,9 @@ export function PresetPickerBar({
     return null;
   }
   return (
-    <div className="space-y-2" data-slot="preset-picker-bar">
-      <div className="flex flex-wrap items-center gap-2">
-        <span className="text-xs text-muted-foreground">{label}</span>
+    <div className="space-y-1.5" data-slot="preset-picker-bar">
+      <div className="flex flex-wrap items-center gap-1.5">
+        <span className="mr-0.5 text-xs font-medium text-muted-foreground">{label}</span>
         {presets.map((preset) => (
           <Button
             key={preset.id}
@@ -37,7 +37,7 @@ export function PresetPickerBar({
             size="sm"
             variant="outline"
             aria-pressed={preset.id === activeId}
-            className="aria-pressed:border-primary/45 aria-pressed:bg-primary/[0.06] aria-pressed:text-primary"
+            className="h-7 rounded-md bg-background px-2.5 text-xs font-normal aria-pressed:border-primary/50 aria-pressed:bg-primary/[0.08] aria-pressed:font-medium aria-pressed:text-primary"
             onClick={() => onPick(preset)}
           >
             {t(preset.nameKey)}

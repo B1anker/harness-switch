@@ -51,6 +51,7 @@ export function EndpointEditor({
                 value={endpoint.baseUrl}
                 placeholder={t('vault.endpointUrlPlaceholder')}
                 error={errors[index]?.baseUrl}
+                inputClassName="font-mono text-xs"
                 onChange={(value) => onChange(index, { baseUrl: value })}
               />
               <Input
@@ -91,6 +92,7 @@ function EndpointCell({
   value,
   placeholder,
   error,
+  inputClassName,
   onChange,
 }: {
   id: string;
@@ -98,6 +100,7 @@ function EndpointCell({
   value: string;
   placeholder: string;
   error?: MessageLine;
+  inputClassName?: string;
   onChange: (value: string) => void;
 }) {
   const { t } = useTranslation();
@@ -108,6 +111,7 @@ function EndpointCell({
         aria-label={label}
         value={value}
         placeholder={placeholder}
+        className={inputClassName}
         onChange={(event) => onChange(event.target.value)}
       />
       <FieldError id={id}>{error ? lineText(t, error) : undefined}</FieldError>

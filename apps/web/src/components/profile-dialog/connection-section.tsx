@@ -42,15 +42,21 @@ export function ConnectionSection({ harness, form }: Props) {
   }
   const extracted = form.extracted;
   return (
-    <div data-slot="provider-reference-fields" className="space-y-4 rounded-xl border p-3">
+    <div data-slot="provider-reference-fields" className="shrink-0 space-y-3.5">
       <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2">
-        <Label className="font-medium">{t('profile.connectionTitle')}</Label>
+        <Label className="text-sm font-semibold">{t('profile.connectionTitle')}</Label>
         <div
           role="group"
           aria-label={t('profile.connectionModeLabel')}
-          className="w-full sm:ml-auto sm:w-auto sm:min-w-80"
+          className="w-full sm:ml-auto sm:w-auto"
         >
-          <SegmentedControl options={CONNECTION_MODES} value={form.mode} onChange={form.switchMode}>
+          <SegmentedControl
+            options={CONNECTION_MODES}
+            value={form.mode}
+            onChange={form.switchMode}
+            className="p-0.5"
+            buttonClassName="px-3 py-1 text-xs"
+          >
             {(option) => t(`profile.connectionMode.${option}`)}
           </SegmentedControl>
         </div>
@@ -84,36 +90,36 @@ function SavedProvider({ form }: { form: ProfileForm }) {
     return <InlineProviderPanel harness={form.harness} form={form} />;
   }
   return (
-    <div className="space-y-3">
-      <div className="grid gap-x-4 gap-y-3 sm:grid-cols-2">
-        <FormField
-          id="provider-select"
-          label={t('profile.providerLabel')}
-          error={errorText(form.fieldErrors.providerId)}
-        >
-          {(control) => (
-            <Select
-              value={form.providerId}
-              onValueChange={form.selectProvider}
-              disabled={form.providers === null}
-            >
-              <SelectTrigger {...control} aria-label={t('profile.providerLabel')}>
-                <SelectValue placeholder={t('profile.providerPlaceholder')} />
-              </SelectTrigger>
-              <SelectContent>
-                {form.providerEntries.map((entry) => (
-                  <SelectItem key={entry.id} value={entry.id}>
-                    {entry.name}
+    <div className="space-y-3.5">
+      {provider ? (
+        <div className="grid gap-x-4 gap-y-3.5 sm:grid-cols-2">
+          <FormField
+            id="provider-select"
+            label={t('profile.providerLabel')}
+            error={errorText(form.fieldErrors.providerId)}
+          >
+            {(control) => (
+              <Select
+                value={form.providerId}
+                onValueChange={form.selectProvider}
+                disabled={form.providers === null}
+              >
+                <SelectTrigger {...control} aria-label={t('profile.providerLabel')}>
+                  <SelectValue placeholder={t('profile.providerPlaceholder')} />
+                </SelectTrigger>
+                <SelectContent>
+                  {form.providerEntries.map((entry) => (
+                    <SelectItem key={entry.id} value={entry.id}>
+                      {entry.name}
+                    </SelectItem>
+                  ))}
+                  <SelectItem value={NEW_PROVIDER_OPTION}>
+                    {t('profile.createNewProviderOption')}
                   </SelectItem>
-                ))}
-                <SelectItem value={NEW_PROVIDER_OPTION}>
-                  {t('profile.createNewProviderOption')}
-                </SelectItem>
-              </SelectContent>
-            </Select>
-          )}
-        </FormField>
-        {provider ? (
+                </SelectContent>
+              </Select>
+            )}
+          </FormField>
           <FormField
             id="provider-endpoint"
             label={t('profile.namedEndpoint')}
@@ -137,14 +143,54 @@ function SavedProvider({ form }: { form: ProfileForm }) {
               </Select>
             )}
           </FormField>
-        ) : null}
-      </div>
+        </div>
+      ) : (
+        <FormField
+          id="provider-select"
+          label={t('profile.providerLabel')}
+          error={errorText(form.fieldErrors.providerId)}
+        >
+          {(control) => (
+            <div className="flex gap-2">
+              <Select
+                value={form.providerId}
+                onValueChange={form.selectProvider}
+                disabled={form.providers === null}
+              >
+                <SelectTrigger
+                  {...control}
+                  aria-label={t('profile.providerLabel')}
+                  className="min-w-0 flex-1"
+                >
+                  <SelectValue placeholder={t('profile.providerPlaceholder')} />
+                </SelectTrigger>
+                <SelectContent>
+                  {form.providerEntries.map((entry) => (
+                    <SelectItem key={entry.id} value={entry.id}>
+                      {entry.name}
+                    </SelectItem>
+                  ))}
+                  <SelectItem value={NEW_PROVIDER_OPTION}>
+                    {t('profile.createNewProviderOption')}
+                  </SelectItem>
+                </SelectContent>
+              </Select>
+              {form.providerEntries.length > 0 ? (
+                <Button
+                  type="button"
+                  variant="outline"
+                  className="shrink-0 px-3.5 text-xs"
+                  onClick={() => form.selectProvider(NEW_PROVIDER_OPTION)}
+                >
+                  {t('profile.createNewProviderOption')}
+                </Button>
+              ) : null}
+            </div>
+          )}
+        </FormField>
+      )}
       {provider ? (
         <>
-          <div className="space-y-0.5 text-xs text-muted-foreground">
-            <p>{t('profile.keyFromVault')}</p>
-            <p>{t('profile.apiKeySharedHint')}</p>
-          </div>
           {endpoint ? (
             // Read-only, not disabled: the address stays selectable for copying.
             <FormField
@@ -157,7 +203,7 @@ function SavedProvider({ form }: { form: ProfileForm }) {
                   {...control}
                   readOnly
                   value={endpoint.baseUrl}
-                  className="read-only:bg-muted/40"
+                  className="font-mono text-xs read-only:bg-muted/40"
                 />
               )}
             </FormField>
@@ -172,12 +218,17 @@ function SavedProvider({ form }: { form: ProfileForm }) {
                 <Input
                   {...control}
                   value={form.baseUrl}
+                  className="font-mono text-xs"
                   onChange={(event) => form.setBaseUrl(event.target.value)}
                   placeholder={t('profile.baseUrlPlaceholder')}
                 />
               )}
             </FormField>
           )}
+          <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5 text-xs text-muted-foreground">
+            <span>{t('profile.keyFromVault')}</span>
+            <span>{t('profile.apiKeySharedHint')}</span>
+          </div>
         </>
       ) : null}
     </div>
@@ -191,7 +242,7 @@ function InlineKey({ harness, form }: Props) {
   // the hint would describe a key that is about to be replaced. Nor after it was moved.
   const legacy = form.isEdit && !form.profile?.providerId && !form.apiKey.trim() && !form.extracted;
   return (
-    <div className="space-y-4">
+    <div className="space-y-3.5">
       {legacy ? (
         <Alert variant="muted" size="sm" className="flex flex-wrap items-center gap-x-2 gap-y-1">
           <span>{t('profile.inlineLegacyHint')}</span>
@@ -207,40 +258,47 @@ function InlineKey({ harness, form }: Props) {
           </Button>
         </Alert>
       ) : null}
-      <PresetPickerBar
-        label={t('profile.quickFill')}
-        presets={presetsForHarness(harness.id)}
-        activeId={form.pickedPresetId}
-        onPick={form.applyPreset}
-      />
-      <FormField
-        id="baseUrl"
-        label={t('profile.baseUrl')}
-        error={form.fieldErrors.baseUrl ? lineText(t, form.fieldErrors.baseUrl) : undefined}
-      >
-        {(control) => (
-          <Input
-            {...control}
-            value={form.baseUrl}
-            onChange={(event) => form.setBaseUrl(event.target.value)}
-            placeholder={t('profile.baseUrlPlaceholder')}
-          />
-        )}
-      </FormField>
-      <ProviderKeyField
-        id="apiKey"
-        value={form.apiKey}
-        error={form.fieldErrors.apiKey}
-        onChange={form.setApiKey}
-        placeholder={
-          form.isEdit || form.isCopy
-            ? t('profile.apiKeyKeep')
-            : t('profile.apiKeyRequiredPlaceholder')
-        }
-        hint={
-          form.isCopy ? t('profile.copyKeyHint', { name: form.copySource?.name ?? '' }) : undefined
-        }
-      />
+      <div className="rounded-lg border bg-muted/25 px-3 py-2.5">
+        <PresetPickerBar
+          label={t('profile.quickFill')}
+          presets={presetsForHarness(harness.id)}
+          activeId={form.pickedPresetId}
+          onPick={form.applyPreset}
+        />
+      </div>
+      <div className="grid gap-x-4 gap-y-3.5 sm:grid-cols-2">
+        <FormField
+          id="baseUrl"
+          label={t('profile.baseUrl')}
+          error={form.fieldErrors.baseUrl ? lineText(t, form.fieldErrors.baseUrl) : undefined}
+        >
+          {(control) => (
+            <Input
+              {...control}
+              value={form.baseUrl}
+              className="font-mono text-xs"
+              onChange={(event) => form.setBaseUrl(event.target.value)}
+              placeholder={t('profile.baseUrlPlaceholder')}
+            />
+          )}
+        </FormField>
+        <ProviderKeyField
+          id="apiKey"
+          value={form.apiKey}
+          error={form.fieldErrors.apiKey}
+          onChange={form.setApiKey}
+          placeholder={
+            form.isEdit || form.isCopy
+              ? t('profile.apiKeyKeep')
+              : t('profile.apiKeyRequiredPlaceholder')
+          }
+          hint={
+            form.isCopy
+              ? t('profile.copyKeyHint', { name: form.copySource?.name ?? '' })
+              : undefined
+          }
+        />
+      </div>
     </div>
   );
 }

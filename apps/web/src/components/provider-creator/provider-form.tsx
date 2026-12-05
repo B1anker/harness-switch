@@ -179,15 +179,9 @@ export function ProviderForm({
         />
       ) : null}
 
-      <div className="grid gap-x-4 gap-y-3 sm:grid-cols-2">
-        <ProviderNameField
-          className="sm:col-span-2"
-          value={draft.name}
-          error={errors.name}
-          onChange={creator.setName}
-        />
+      <div className="grid gap-x-4 gap-y-3.5 sm:grid-cols-2">
+        <ProviderNameField value={draft.name} error={errors.name} onChange={creator.setName} />
         <ProviderKeyField
-          className="sm:col-span-2"
           value={draft.apiKey}
           error={errors.apiKey}
           onChange={creator.setApiKey}

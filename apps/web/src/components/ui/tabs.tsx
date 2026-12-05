@@ -115,12 +115,14 @@ export function SegmentedControl<T extends string>({
   value,
   onChange,
   className,
+  buttonClassName,
   children,
 }: {
   options: readonly T[];
   value: T;
   onChange: (value: T) => void;
   className?: string;
+  buttonClassName?: string;
   children: (option: T) => React.ReactNode;
 }) {
   return (
@@ -136,6 +138,7 @@ export function SegmentedControl<T extends string>({
             option === value
               ? 'bg-background text-foreground shadow-sm'
               : 'cursor-pointer text-muted-foreground hover:text-foreground',
+            buttonClassName,
           )}
         >
           {children(option)}

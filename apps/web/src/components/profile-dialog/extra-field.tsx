@@ -11,17 +11,20 @@ import {
 import { Textarea } from '@/components/ui/textarea';
 import { useTranslation } from '@/lib/i18n';
 import { fieldText, lineText, type MessageLine, placeholderText } from '@/lib/messages';
+import { cn } from '@/lib/utils';
 
 /** One control described entirely by the adapter's `FieldSpec`. */
 export function ExtraField({
   field,
   value,
   error,
+  className,
   onChange,
 }: {
   field: FieldSpec;
   value: string;
   error?: MessageLine;
+  className?: string;
   onChange: (value: string) => void;
 }) {
   const { t } = useTranslation();
@@ -33,7 +36,10 @@ export function ExtraField({
       label={label}
       error={error ? lineText(t, error) : undefined}
       hint={field.helpCode ? fieldText(t, field.helpCode, field.params) : undefined}
-      className={field.kind === 'textarea' || field.fullWidth ? 'sm:col-span-2' : undefined}
+      className={cn(
+        field.kind === 'textarea' || field.fullWidth ? 'sm:col-span-2' : undefined,
+        className,
+      )}
     >
       {(control) =>
         field.kind === 'select' ? (

@@ -5,15 +5,16 @@ import { Button } from '@/components/ui/button';
 import {
   Dialog,
   DialogContent,
-  DialogDescription,
   DialogFooter,
   DialogHeader,
   DialogTitle,
 } from '@/components/ui/dialog';
+import { Label } from '@/components/ui/label';
+import { SegmentedControl } from '@/components/ui/tabs';
 import { useTranslation } from '@/lib/i18n';
-import { lineText, specText } from '@/lib/messages';
+import { fieldText, lineText } from '@/lib/messages';
+import { cn } from '@/lib/utils';
 import { ConnectionSection } from './connection-section';
-import { ExtraField } from './extra-field';
 import { ProfileFields } from './profile-fields';
 import { RawEditor } from './raw-editor';
 import { type ProfileForm, useProfileForm } from './use-profile-form';
@@ -35,12 +36,19 @@ export function ProfileDialog({
 }: ProfileDialogProps) {
   const { t } = useTranslation();
   const form = useProfileForm({ harness, profile, copySource, onOpenChange });
+  const wideDialog = harness.id === 'claude' || form.advanced;
 
   return (
     <Dialog open onOpenChange={onOpenChange}>
-      <DialogContent className="max-h-[92vh] w-[calc(100vw-2rem)] overflow-hidden p-0 sm:max-w-[1120px]">
+      <DialogContent
+        aria-describedby={undefined}
+        className={cn(
+          'max-h-[92vh] w-[calc(100vw-2rem)] overflow-hidden p-0',
+          wideDialog ? 'sm:max-w-4xl' : 'sm:max-w-[720px]',
+        )}
+      >
         <form onSubmit={form.onSubmit} noValidate className="flex max-h-[92vh] min-h-0 flex-col">
-          <DialogHeader className="shrink-0 border-b bg-card px-6 py-5 pr-12">
+          <DialogHeader className="shrink-0 border-b bg-card px-5 py-4 pr-12">
             <DialogTitle>
               {profile
                 ? t('profile.editTitle', { harness: harness.label, profile: profile.name })
@@ -51,26 +59,48 @@ export function ProfileDialog({
                     })
                   : t('profile.createTitle', { harness: harness.label })}
             </DialogTitle>
-            <DialogDescription>
-              {t('profile.intro', {
-                targets: harness.targets
-                  .map((target) => specText(t, target.labelCode, target.label))
-                  .join(t('common.listSeparator')),
-              })}
-              {harness.mode === 'additive' ? t('profile.additiveNote') : ''}
-            </DialogDescription>
           </DialogHeader>
 
           <div
             data-slot="profile-dialog-scroll"
-            className="flex min-h-0 flex-1 flex-col gap-4 overflow-y-auto px-6 py-5"
+            className="flex min-h-0 flex-1 flex-col gap-5 overflow-y-auto px-5 py-4 [&>*]:shrink-0"
           >
             {form.dshProviderTypeField && !(form.isEdit && form.isDshOfficial) ? (
-              <ExtraField
-                field={form.dshProviderTypeField}
-                value={form.extras.providerType ?? 'custom'}
-                onChange={form.setProviderType}
-              />
+              <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2">
+                <Label className="text-sm font-semibold">
+                  {fieldText(
+                    t,
+                    form.dshProviderTypeField.labelCode,
+                    form.dshProviderTypeField.params,
+                  )}
+                </Label>
+                <div
+                  role="group"
+                  aria-label={fieldText(
+                    t,
+                    form.dshProviderTypeField.labelCode,
+                    form.dshProviderTypeField.params,
+                  )}
+                  className="w-full sm:ml-auto sm:w-auto"
+                >
+                  <SegmentedControl
+                    options={(form.dshProviderTypeField.options ?? []).map(
+                      (option) => option.value,
+                    )}
+                    value={form.extras.providerType ?? 'custom'}
+                    onChange={form.setProviderType}
+                    className="p-0.5"
+                    buttonClassName="px-3 py-1 text-xs"
+                  >
+                    {(value) => {
+                      const option = form.dshProviderTypeField?.options?.find(
+                        (item) => item.value === value,
+                      );
+                      return option?.labelCode ? t(option.labelCode) : value;
+                    }}
+                  </SegmentedControl>
+                </div>
+              </div>
             ) : null}
             <ConnectionSection harness={harness} form={form} />
             <ProfileFields harness={harness} form={form} />
@@ -78,7 +108,7 @@ export function ProfileDialog({
             {form.error ? <Alert>{lineText(t, form.error)}</Alert> : null}
           </div>
 
-          <DialogFooter className="shrink-0 border-t bg-card px-6 py-4">
+          <DialogFooter className="shrink-0 border-t bg-card px-5 py-3.5">
             <Button type="button" variant="outline" onClick={() => onOpenChange(false)}>
               {t('common.cancel')}
             </Button>

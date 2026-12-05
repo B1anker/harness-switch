@@ -31,35 +31,46 @@ export function InlineProviderPanel({
   const primary = form.creator.primary;
   const others = draft.endpoints.filter((endpoint) => endpoint.key !== primary?.key);
   return (
-    <div data-slot="inline-provider-panel" className="space-y-4">
-      {form.providerEntries.length > 0 ? (
-        <Button
-          type="button"
-          variant="link"
-          size="sm"
-          className="h-auto px-0 text-xs"
-          onClick={() => form.setCreating(false)}
-        >
-          {t('profile.pickExistingProvider')}
-        </Button>
-      ) : (
-        <p className="text-xs text-muted-foreground">{t('profile.vaultEmpty')}</p>
-      )}
-      <PresetPickerBar
-        label={t('profile.quickFill')}
-        presets={presetsForHarness(harness.id)}
-        activeId={form.pickedPresetId}
-        onPick={form.applyPreset}
-      />
-      <p className="text-xs text-muted-foreground">{t('profile.newProviderIntro')}</p>
-      <div className="grid gap-x-4 gap-y-3 sm:grid-cols-2">
+    <div data-slot="inline-provider-panel" className="space-y-3.5">
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <p className="flex flex-wrap items-center gap-x-1.5 gap-y-0.5 text-xs text-muted-foreground">
+          {form.providerEntries.length === 0 ? <span>{t('profile.vaultEmpty')}</span> : null}
+          <span>{t('profile.newProviderIntro')}</span>
+        </p>
+        {form.providerEntries.length > 0 ? (
+          <Button
+            type="button"
+            variant="outline"
+            size="sm"
+            className="h-7 shrink-0 px-2.5 text-xs"
+            onClick={() => form.setCreating(false)}
+          >
+            {t('profile.pickExistingProvider')}
+          </Button>
+        ) : null}
+      </div>
+      <div className="rounded-lg border bg-muted/25 px-3 py-2.5">
+        <PresetPickerBar
+          label={t('profile.quickFill')}
+          presets={presetsForHarness(harness.id)}
+          activeId={form.pickedPresetId}
+          onPick={form.applyPreset}
+        />
+      </div>
+      <div className="grid gap-x-4 gap-y-3.5 sm:grid-cols-2">
         <ProviderNameField
           id="provider-name"
-          className="sm:col-span-2"
           label={t('profile.newProviderName')}
           value={draft.name}
           error={form.fieldErrors.providerName}
           onChange={form.creator.setName}
+        />
+        <ProviderKeyField
+          id="provider-api-key"
+          value={draft.apiKey}
+          error={form.fieldErrors.providerApiKey}
+          onChange={form.creator.setApiKey}
+          placeholder={t('profile.apiKeyRequiredPlaceholder')}
         />
         <FormField
           id="baseUrl"
@@ -76,6 +87,7 @@ export function InlineProviderPanel({
             <Input
               {...control}
               value={primary?.baseUrl ?? ''}
+              className="font-mono text-xs"
               onChange={(event) => form.setDraftBaseUrl(event.target.value)}
               placeholder={t('profile.baseUrlPlaceholder')}
             />
@@ -91,14 +103,6 @@ export function InlineProviderPanel({
             ))}
           </ul>
         ) : null}
-        <ProviderKeyField
-          id="provider-api-key"
-          className="sm:col-span-2"
-          value={draft.apiKey}
-          error={form.fieldErrors.providerApiKey}
-          onChange={form.creator.setApiKey}
-          placeholder={t('profile.apiKeyRequiredPlaceholder')}
-        />
       </div>
     </div>
   );
