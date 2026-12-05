@@ -14,7 +14,7 @@
 |---|---|
 | 一套档案覆盖多种 provider 或使用场景 | 在一个界面切换 Base URL、密钥、模型和工具专属选项。 |
 | 安全写入原生文件 | 每次激活都会校验、事务化写入、创建备份，并支持撤销。 |
-| 复用凭据 | 在凭据库保存一次密钥，多个配置档案可共同引用。 |
+| 复用凭据 | 在供应商库保存一次密钥，多个配置档案可共同引用。 |
 | 导入、导出与同步 | 接管已有配置、在机器间迁移加密包，或在 Unix 用户间复制配置。 |
 | 诊断 | 对比当前激活档案与 live 文件，发现漂移后可重新应用或采纳现场修改。 |
 
@@ -149,34 +149,36 @@ PREPARED → APPLYING → METADATA_COMMITTED → COMMITTED
 
 扫描会列出能从各工具原生配置中读取的 provider。Claude Desktop 仅显示由 harness-switch 管理的网关条目；模型经本机网关转发时该条目不含凭据，不会列出。additive 模式的工具（Codex、Kimi Code、Pi、DeepSeek Harness）配了几个就列几个，并标出当前正在使用的那个；Claude Code 只有一份路由，因此至多一条。凭据不会随扫描结果返回，界面上只显示掩码；导入时由服务端重新从磁盘读取，明文始终不经过浏览器。
 
-每条候选可以单独决定存成独立配置，还是把凭据抽进凭据库再引用；如果库里已经有一模一样的凭据，界面会直接提示复用而不是新建。同名配置默认跳过，需要显式勾选才覆盖。有些 provider 从环境变量读凭据（例如 Codex 的 `env_key` 模式），磁盘上没有可读的 key，这类候选需要你手动补一个。
+每条候选可以单独决定存成独立配置，还是把凭据抽进供应商库再引用；如果库里已经有一模一样的凭据，界面会直接提示复用而不是新建。同名配置默认跳过，需要显式勾选才覆盖。有些 provider 从环境变量读凭据（例如 Codex 的 `env_key` 模式），磁盘上没有可读的 key，这类候选需要你手动补一个。
 
-**扫描和导入都不会改动工具本身的配置文件。** 导入只写 harness-switch 自己的配置档案和凭据库；要真正生效，还需要你手动激活一次。配置文件存在但无法解析时，该工具会被整体跳过并说明原因，而不是猜测其内容。
+**扫描和导入都不会改动工具本身的配置文件。** 导入只写 harness-switch 自己的配置档案和供应商库；要真正生效，还需要你手动激活一次。配置文件存在但无法解析时，该工具会被整体跳过并说明原因，而不是猜测其内容。
 
 ### 迁移配置到另一台机器
 
-使用顶栏的 **导入 / 导出** 可以生成一个 `.hsw-backup` 文件，其中包含全部 Harness 配置、Provider Vault 凭据与 endpoint、API Key、原始文件覆盖内容以及当前的激活选择。该包用你自己设定的迁移密码加密，因此不依赖源机器的 `aes-256-gcm.key`。
+使用顶栏的 **导入 / 导出** 可以生成一个 `.hsw-backup` 文件，其中包含全部 Harness 配置、供应商库凭据与 endpoint、API Key、原始文件覆盖内容以及当前的激活选择。该包用你自己设定的迁移密码加密，因此不依赖源机器的 `aes-256-gcm.key`。
 
-在目标机器上选择该文件并输入迁移密码。界面会在写入任何内容之前展示配置、凭据数量和同名配置冲突。导入默认保留目标机器上的配置；覆盖需要显式选择。Provider Vault 条目始终以独立副本恢复，绝不覆盖目标机器已有凭据；若 ID 冲突，系统会生成新的导入 ID，并让被导入的配置引用该副本。是否恢复导出时的激活状态是可选的。
+在目标机器上选择该文件并输入迁移密码。界面会在写入任何内容之前展示配置、凭据数量和同名配置冲突。导入默认保留目标机器上的配置；覆盖需要显式选择。供应商库条目始终以独立副本恢复，绝不覆盖目标机器已有凭据；若 ID 冲突，系统会生成新的导入 ID，并让被导入的配置引用该副本。是否恢复导出时的激活状态是可选的。
 
 Codex 官方登录缓存（`$CODEX_HOME/auth.json`）可能包含在导出包内。只有在包内与目标机器的 JSON 内容确实不同时，导入界面才会提示迁移并要求二次确认；内容一致时不会重复提示或写入。
 
 请将迁移密码与备份包分开保管。它无法从导出文件中还原。
 
-### 通过凭据库复用密钥
+### 通过供应商库复用密钥
 
-**凭据库**让一个 API Key 只保存一次，并挂在一个具名条目下，条目下可含多个具名 endpoint（每个一个 Base URL），使用与 `profiles.json` 相同的 AES-256-GCM 密钥加密。某个配置可以引用凭据库条目，而不再自带密钥：
+**供应商库**（顶栏的「供应商与密钥」）让一个 API Key 只保存一次，并挂在一个具名条目下，条目下可含多个具名 endpoint（每个一个 Base URL），使用与 `profiles.json` 相同的 AES-256-GCM 密钥加密。某个配置可以引用供应商库条目，而不再自带密钥：
 
-- 凭据库拥有凭据；配置里保留一份物化缓存，因此现有读取方（迁移导出、`active.json`、`env.sh`）无需改动仍能工作。
-- 轮换凭据库密钥或 endpoint 时，所有**已激活**且引用该条目的配置会被重新应用，live 文件立即跟上；失败以 warnings 报告。
+- 供应商库拥有凭据；配置里保留一份物化缓存，因此现有读取方（迁移导出、`active.json`、`env.sh`）无需改动仍能工作。
+- 轮换供应商库密钥或 endpoint 时，所有**已激活**且引用该条目的配置会被重新应用，live 文件立即跟上；失败以 warnings 报告。
 - 仍被配置引用的条目无法删除（HTTP `409`）。
-- 在配置表单中清除 Provider 选择即可解除引用；缓存的密钥会作为该配置自己的内联密钥保留。
+- 在配置表单里把「连接方式」切到「仅此配置独立填写」并保存即可解除引用；缓存的密钥会作为该配置自己的内联密钥保留。
+- 新建配置默认「复用 / 存入供应商库」：选一个已有供应商，或就地填写一次，供应商会随配置一起存入；需要一次性地址时再切到「仅此配置独立填写」。带内联密钥的旧配置可在弹窗里点「提取为共享供应商」，由服务端解密、转存并关联，明文不经过浏览器。
+- 模板编辑器的每个渠道也能「+ 新建供应商…」，保存后当前渠道立即用上它。
 
 ## 验证与修复配置
 
 ### 连通性测试与模型目录
 
-每个「凭据 + Base URL」相遇的地方都有**测试连接**按钮：配置表单（未保存的草稿值）、凭据库条目（用已存密钥测试任一 endpoint），以及 Doctor 的 `--probe`。服务端发起一个轻量的 `GET {base}/v1/models` 请求——404 时回退到 `{base}/models`，同时携带 `Authorization: Bearer` 与 Anthropic 风格的请求头，因此 OpenAI 与 Anthropic 两种形态的中转都能识别。
+每个「凭据 + Base URL」相遇的地方都有**测试连接**按钮：配置表单（未保存的草稿值）、供应商库条目（用已存密钥测试任一 endpoint），以及 Doctor 的 `--probe`。服务端发起一个轻量的 `GET {base}/v1/models` 请求——404 时回退到 `{base}/models`，同时携带 `Authorization: Bearer` 与 Anthropic 风格的请求头，因此 OpenAI 与 Anthropic 两种形态的中转都能识别。
 
 结果包含延迟和一个可翻译的稳定错误码（如 `probe.timeout`、`probe.unauthorized`），而不是原始报错。探测成功时还会返回端点的**模型目录**，自动填入配置表单中模型输入框的下拉列表——不用再等到 CLI 报错才发现模型名拼错。凭据本身绝不出现在任何响应里；草稿密钥由服务端直接测试，无需先保存。
 
@@ -205,9 +207,9 @@ Codex 官方登录缓存（`$CODEX_HOME/auth.json`）可能包含在导出包内
 
 这是面向 Unix-like 主机的可选多用户能力。Windows 上，harness-switch 管理启动它的那个账号。
 
-Dashboard 顶栏右侧的账户菜单可以在 `root`、`alice` 等本地登录用户之间切换，也集中提供退出登录操作。每个用户使用自己 Home 下独立的配置档案、凭据库、加密密钥、激活状态和备份；切换用户本身不会写入 Harness 文件，只有显式激活配置才会写入。
+Dashboard 顶栏右侧的账户菜单可以在 `root`、`alice` 等本地登录用户之间切换，也集中提供退出登录操作。每个用户使用自己 Home 下独立的配置档案、供应商库、加密密钥、激活状态和备份；切换用户本身不会写入 Harness 文件，只有显式激活配置才会写入。
 
-“同步用户配置”可以把另一个用户的配置和它引用的 Provider Vault 凭据一次性复制到当前用户。同步时密钥只在服务端解密，并使用目标用户的本地密钥重新加密；激活状态、备份和原生配置文件不会复制。同名配置默认跳过，也可以显式选择覆盖。
+“同步用户配置”可以把另一个用户的配置和它引用的供应商库凭据一次性复制到当前用户。同步时密钥只在服务端解密，并使用目标用户的本地密钥重新加密；激活状态、备份和原生配置文件不会复制。同名配置默认跳过，也可以显式选择覆盖。
 
 来源用户的 Codex 官方登录缓存（`auth.json`）是唯一可选的例外。只有源、目标 JSON 内容确实不同时才会显示迁移选项，并需要再次确认。覆盖前会备份目标缓存，新文件归目标用户所有且权限为 `0600`。
 
@@ -224,7 +226,7 @@ harness-switch create claude main \
   --base-url https://api.example.com/v1 \
   --model claude-sonnet-4-5 \
   --api-key-env ANTHROPIC_TOKEN              # 避免密钥进入 shell 历史
-harness-switch providers                     # 凭据库条目
+harness-switch providers                     # 供应商库条目
 harness-switch doctor                        # 只读诊断
 harness-switch doctor --strict --harness claude  # 有 error 检查时退出码为 1
 harness-switch plan claude main              # 激活将写入的原生文件精确内容
@@ -238,7 +240,7 @@ harness-switch sync --from root --to alice   # 一次性复制；同名项默认
 harness-switch sync --from root --to alice --overwrite
 harness-switch scan                          # 列出各工具磁盘上已有的 provider
 harness-switch import codex:alpha --name 主力  # 存成配置；不改动工具本身
-harness-switch import claude:claude --vault  # 把凭据抽进凭据库再引用
+harness-switch import claude:claude --vault  # 把凭据抽进供应商库再引用
 harness-switch operations                    # 操作收据，最新在前
 harness-switch undo <operation-id>           # 撤销一次完整操作
 ```
@@ -300,14 +302,15 @@ Web 会话保存在 `~/.harness-switch/sessions.json`（同样是 `0600`），�
 | `GET` | `/api/harnesses/:id/profiles/:name/preview` | 将要写入的确切内容 |
 | `POST` | `/api/harnesses/:id/profiles/:name/activate` | 写入原生配置，然后提交此次切换 |
 | `POST` | `/api/harnesses/:id/profiles/:name/probe` | 用已存凭据测试已存的 Base URL |
+| `POST` | `/api/harnesses/:id/profiles/:name/extract-provider` | 把该配置的内联密钥转存为新的供应商条目，并让配置改为引用它；可选 `{ "providerName", "endpointKey" }`。明文只在服务端经手 |
 | `POST` | `/api/harnesses/:id/official/activate` | 让支持的 Harness 恢复工具自身的官方登录 |
 | `GET` | `/api/backups` | 快照列表，最新的在前 |
 | `POST` | `/api/backups/:id/restore` | 原样恢复某个快照 |
 | `POST` | `/api/transfer/export` | 生成一个用密码加密的可迁移备份包 |
 | `POST` | `/api/transfer/preview` | 解密并报告配置数量与冲突，不写入任何内容 |
 | `POST` | `/api/transfer/import` | 导入，冲突处理方式为 `skip` 或 `overwrite` |
-| `GET` | `/api/providers` | 凭据库条目（不含密钥材料） |
-| `POST` | `/api/providers` | 创建凭据库条目 |
+| `GET` | `/api/providers` | 供应商库条目（不含密钥材料） |
+| `POST` | `/api/providers` | 创建供应商库条目 |
 | `PATCH` | `/api/providers/:id` | 更新；自动重新应用引用它的已激活配置 |
 | `POST` | `/api/providers/:id/probe` | 测试已存密钥与某个 endpoint（`{ "endpoint": "key" }`，默认第一个） |
 | `DELETE` | `/api/providers/:id` | 删除；仍被配置引用时返回 `409` |
@@ -317,7 +320,7 @@ Web 会话保存在 `~/.harness-switch/sessions.json`（同样是 `0600`），�
 | `POST` | `/api/drift/:harnessId/adopt` | 把 live 文件读回配置记录 |
 | `GET` | `/api/doctor` | 只读诊断（`?probe=1` 会额外测试每个激活配置的端点） |
 | `GET` | `/api/scan` | 各工具磁盘上已有的 provider；只读，凭据以掩码返回 |
-| `POST` | `/api/scan/import` | 把选中的候选存成配置或凭据库条目；不改动工具本身的配置 |
+| `POST` | `/api/scan/import` | 把选中的候选存成配置或供应商库条目；不改动工具本身的配置 |
 | `GET` | `/api/operations` | 操作收据，最新在前（`?harness=claude` 可按 Harness 过滤） |
 | `GET` | `/api/operations/:id` | 单条收据 |
 | `POST` | `/api/operations/:id/undo` | 把原生文件与「当前激活」一起退回该操作之前 |

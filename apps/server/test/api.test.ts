@@ -11,6 +11,7 @@ import type {
 import { ERROR_CODES } from '@seaveyon/harness-switch-shared';
 import { instanceFingerprint } from '../src/common/instance';
 import { CLAUDE_DESKTOP_ENTRY_ID } from '../src/services/adapters/claude-desktop';
+import { IBackupService } from '../src/services/backup';
 import {
   asSession,
   createSandbox,
@@ -161,7 +162,7 @@ describe('rest api', () => {
     const { app } = await createTestApp();
     const response = await app.request('/api/harnesses');
     expect(response.status).toBe(401);
-    expect((await app.request('/api/backups')).status).toBe(401);
+    expect((await app.request('/api/operations')).status).toBe(401);
     expect(
       (
         await app.request('/api/transfer/export', {
@@ -181,7 +182,6 @@ describe('rest api', () => {
     const guarded = [
       'users',
       'harnesses',
-      'backups',
       'scan',
       'operations',
       'transfer',
@@ -604,7 +604,7 @@ describe('rest api', () => {
       (
         await createProfile(context, 'pi', {
           name: 'main',
-          baseUrl: 'https://api.seavey.ai/cliproxy/v1',
+          baseUrl: 'https://gateway.example.com/cliproxy/v1',
           apiKey: 'sk-test',
           model: 'gpt-5.6-sol',
           extras: { api: 'openai-responses', reasoning: 'true' },
@@ -1259,12 +1259,12 @@ describe('rest api', () => {
 
     expect(JSON.parse(await readFile(authFile, 'utf8')).OPENAI_API_KEY).toBe('sk-or');
 
-    const listed = (await (await context.get('/api/backups')).json()) as {
+    const listed = (await (await context.get('/api/operations?harness=codex')).json()) as {
       items: Array<{ id: string; files: Array<{ path: string }> }>;
     };
     expect(listed.items[0]?.files.map((file) => file.path)).toContain(authFile);
 
-    await context.post(`/api/backups/${encodeURIComponent(listed.items[0]?.id ?? '')}/restore`);
+    await context.post(`/api/operations/${encodeURIComponent(listed.items[0]?.id ?? '')}/undo`);
     expect(await readFile(authFile, 'utf8')).toBe(original);
   });
 
@@ -1314,7 +1314,7 @@ describe('rest api', () => {
     expect((await summary(context, 'claude')).profiles).toHaveLength(1);
   });
 
-  test('lists backups and restores the file they captured', async () => {
+  test('captures internal file backups on activation and reverts atomically via operations undo', async () => {
     const context = await createTestApp();
     await mkdir(sandbox.home('.claude'), { recursive: true });
     await writeFile(claudeSettings(), '{"env":{"ORIGINAL":"1"}}\n');
@@ -1326,26 +1326,23 @@ describe('rest api', () => {
     });
     await activate(context, 'claude', 'main');
 
-    const listed = (await (await context.get('/api/backups')).json()) as {
-      items: Array<{ id: string }>;
-    };
-    expect(listed.items).not.toBeEmpty();
+    const backups = context.services.get(IBackupService);
+    const listed = backups.list();
+    expect(listed).not.toBeEmpty();
 
-    const detail = await context.get(
-      `/api/backups/${encodeURIComponent(listed.items[0]?.id ?? '')}`,
-    );
-    expect(detail.status).toBe(200);
-    const body = (await detail.json()) as {
-      files: Array<{ content: string | null; currentContent: string | null }>;
-    };
+    const body = backups.detail(listed[0]!.id);
     expect(body.files[0]?.content).toBe('{"env":{"ORIGINAL":"1"}}\n');
     expect(body.files[0]?.currentContent).toContain('ANTHROPIC_BASE_URL');
 
-    const restored = await context.post(
-      `/api/backups/${encodeURIComponent(listed.items[0]?.id ?? '')}/restore`,
+    const ops = (await (await context.get('/api/operations?harness=claude')).json()) as {
+      items: Array<{ id: string }>;
+    };
+    const undone = await context.post(
+      `/api/operations/${encodeURIComponent(ops.items[0]?.id ?? '')}/undo`,
     );
-    expect(restored.status).toBe(200);
+    expect(undone.status).toBe(200);
     expect(await readFile(claudeSettings(), 'utf8')).toBe('{"env":{"ORIGINAL":"1"}}\n');
+    expect((await summary(context, 'claude')).active).toBeNull();
   });
 
   test('exports and imports the Codex login cache only with separate opt-ins', async () => {
@@ -1543,9 +1540,8 @@ describe('rest api', () => {
     await context.post('/api/harnesses/codex/official/activate');
     await context.del('/api/harnesses/codex/profiles/third-party');
     await writeFile(authPath, JSON.stringify({ tokens: { refresh_token: 'target-session' } }));
-    const backupsBeforeImport = (
-      (await (await context.get('/api/backups')).json()) as { items: Array<{ id: string }> }
-    ).items.length;
+    const backupService = context.services.get(IBackupService);
+    const backupsBeforeImport = backupService.list().length;
 
     const preview = await context.post('/api/transfer/preview', {
       envelope,
@@ -1576,13 +1572,11 @@ describe('rest api', () => {
       OPENAI_API_KEY: 'sk-portable-openai',
     });
 
-    const backups = (await (await context.get('/api/backups')).json()) as {
-      items: Array<{ files: Array<{ path: string }> }>;
-    };
-    expect(backups.items).toHaveLength(backupsBeforeImport + 1);
-    expect(
-      backups.items.some((backup) => backup.files.some((file) => file.path === authPath)),
-    ).toBe(true);
+    const backups = backupService.list();
+    expect(backups).toHaveLength(backupsBeforeImport + 1);
+    expect(backups.some((backup) => backup.files.some((file) => file.path === authPath))).toBe(
+      true,
+    );
   });
 
   test('plans Codex activation effects from the profile selected by the conflict policy', async () => {

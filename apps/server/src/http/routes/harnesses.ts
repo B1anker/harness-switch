@@ -1,7 +1,11 @@
-import type { ProbeResponse } from '@seaveyon/harness-switch-shared';
+import type {
+  ExtractProfileProviderResponse,
+  ProbeResponse,
+} from '@seaveyon/harness-switch-shared';
 import {
   createProfileRequestSchema,
   ERROR_CODES,
+  extractProfileProviderRequestSchema,
   FAVORITE_CODES,
   favoriteDetachRequestSchema,
   probeStoredRequestSchema,
@@ -17,6 +21,7 @@ import { IHarnessService } from '../../services/harness';
 import { IModelFavoriteService } from '../../services/model-favorite';
 import { IProbeProfileService } from '../../services/probe-profile';
 import { IProfileService } from '../../services/profiles';
+import { IProviderService } from '../../services/provider';
 import { IHarnessRegistry } from '../../services/registry';
 import { param } from '../params';
 import { readJsonBody, readOptionalJsonBody } from '../validate';
@@ -87,20 +92,45 @@ export function createHarnessRoutes(services: InstantiationService): Hono {
     } satisfies ProbeResponse);
   });
 
+  app.post('/:harnessId/profiles/:name/extract-provider', async (c) => {
+    const harnessId = registry.require(param(c, 'harnessId'));
+    // An absent body is fine: both options fall back to a default.
+    const body = await readOptionalJsonBody(c, extractProfileProviderRequestSchema);
+    return c.json(
+      services
+        .get(IProviderService)
+        .extractFromProfile(
+          harnessId,
+          param(c, 'name'),
+          body,
+        ) satisfies ExtractProfileProviderResponse,
+    );
+  });
+
   app.post('/:harnessId/profiles/:name/activate', (c) => {
     const harnessId = registry.require(c.req.param('harnessId'));
     const name = param(c, 'name');
     const itemId = modelItemId(c.req.query('itemId'));
     const result = activation.activate(harnessId, name, itemId);
     audit.record(AUDIT_EVENTS.profileActivated, { harness: harnessId, profile: name });
-    return c.json({ ok: true, envFile: result.envFile, warnings: result.warnings });
+    return c.json({
+      ok: true,
+      envFile: result.envFile,
+      operationId: result.operationId,
+      warnings: result.warnings,
+    });
   });
 
   app.post('/:harnessId/official/activate', (c) => {
     const harnessId = registry.require(c.req.param('harnessId'));
     const result = activation.activateOfficial(harnessId);
     audit.record(AUDIT_EVENTS.officialActivated, { harness: harnessId });
-    return c.json({ ok: true, envFile: result.envFile, warnings: result.warnings });
+    return c.json({
+      ok: true,
+      envFile: result.envFile,
+      operationId: result.operationId,
+      warnings: result.warnings,
+    });
   });
 
   return app;

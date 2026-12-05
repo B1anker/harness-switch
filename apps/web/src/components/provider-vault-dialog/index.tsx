@@ -1,6 +1,8 @@
 import type { ProviderPublic } from '@seaveyon/harness-switch-shared';
-import { Eye, EyeOff, Pencil, Plus, Trash2 } from 'lucide-react';
-import { useEffect, useState } from 'react';
+import { PROVIDER_PRESETS } from '@seaveyon/harness-switch-shared';
+import { Plus } from 'lucide-react';
+import { useEffect, useMemo, useRef, useState } from 'react';
+import { ProviderForm } from '@/components/provider-creator';
 import { Alert } from '@/components/ui/alert';
 import {
   AlertDialog,
@@ -12,7 +14,6 @@ import {
   AlertDialogHeader,
   AlertDialogTitle,
 } from '@/components/ui/alert-dialog';
-import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import {
   Dialog,
@@ -22,11 +23,12 @@ import {
   DialogHeader,
   DialogTitle,
 } from '@/components/ui/dialog';
-import { useI18n, useTranslation } from '@/lib/i18n';
-import { errorLineWith, lineText, type MessageLine } from '@/lib/messages';
+import { useTranslation } from '@/lib/i18n';
+import { errorLineWith, lineText, type MessageLine, messageLine } from '@/lib/messages';
 import { useEnsureLoaded } from '@/lib/use-probe';
 import { useAppStore } from '@/stores/app-store';
-import { EntryForm } from './entry-form';
+import { EntryList } from './entry-list';
+import { type ProviderUsage, providerUsage } from './usage';
 
 type ProviderVaultDialogProps = {
   open: boolean;
@@ -36,19 +38,22 @@ type ProviderVaultDialogProps = {
 type View = { kind: 'list' } | { kind: 'create' } | { kind: 'edit'; entry: ProviderPublic };
 
 /**
- * Provider Vault: one place to see every stored provider entry (name, key
- * status, endpoints) and to rotate credentials or edit endpoints. The server
- * never returns key material, so the list only shows metadata and rotation is
- * done by submitting a new key.
+ * Providers & Keys: one place to see every stored provider (name, key status, endpoints
+ * and what uses it) and to rotate credentials or edit endpoints. The server never returns
+ * key material, so the list only shows metadata and rotation is done by submitting a new
+ * key. Creating an entry uses the shared provider form, presets included.
  */
 export function ProviderVaultDialog({ open, onOpenChange }: ProviderVaultDialogProps) {
-  const { locale } = useI18n();
   const { t } = useTranslation();
   const providers = useAppStore((state) => state.providers);
   const providersLoading = useAppStore((state) => state.providersLoading);
   const providersError = useAppStore((state) => state.providersError);
   const loadProviders = useAppStore((state) => state.loadProviders);
   const deleteProvider = useAppStore((state) => state.deleteProvider);
+  const favorites = useAppStore((state) => state.favorites);
+  const loadFavorites = useAppStore((state) => state.loadFavorites);
+  const harnesses = useAppStore((state) => state.harnesses);
+  const loadHarnesses = useAppStore((state) => state.loadHarnesses);
   const [view, setView] = useState<View>({ kind: 'list' });
   const [message, setMessage] = useState<MessageLine[] | null>(null);
   const [error, setError] = useState<MessageLine | null>(null);
@@ -57,6 +62,45 @@ export function ProviderVaultDialog({ open, onOpenChange }: ProviderVaultDialogP
   /** Plaintext keys the user chose to reveal, keyed by entry id. */
   const [revealed, setRevealed] = useState<Record<string, string>>({});
   const revealProvider = useAppStore((state) => state.revealProvider);
+  /** Guards the one harness-list request an open may trigger, so a failure cannot loop. */
+  const harnessesRequested = useRef(false);
+
+  useEffect(() => {
+    if (!open) {
+      harnessesRequested.current = false;
+      return;
+    }
+    // Profiles live in the harness list, which the dashboard loads at sign-in. This only
+    // matters when the vault opens before that finished, or after it failed.
+    if (harnesses.length === 0 && !harnessesRequested.current) {
+      harnessesRequested.current = true;
+      void loadHarnesses();
+    }
+  }, [open, harnesses.length, loadHarnesses]);
+
+  useEffect(() => {
+    if (!open) {
+      return;
+    }
+    setView({ kind: 'list' });
+    setMessage(null);
+    setError(null);
+    setDeleteError(null);
+    setRevealed({});
+  }, [open]);
+
+  useEnsureLoaded(providers, loadProviders, open);
+  useEnsureLoaded(favorites, loadFavorites, open);
+
+  const usageOf = useMemo(() => {
+    const cache = new Map<string, ProviderUsage | null>();
+    return (id: string) => {
+      if (!cache.has(id)) {
+        cache.set(id, providerUsage(id, favorites, harnesses));
+      }
+      return cache.get(id) ?? null;
+    };
+  }, [favorites, harnesses]);
 
   async function confirmDelete(entry: ProviderPublic) {
     setDeleteError(null);
@@ -86,19 +130,8 @@ export function ProviderVaultDialog({ open, onOpenChange }: ProviderVaultDialogP
     }
   }
 
-  useEffect(() => {
-    if (!open) {
-      return;
-    }
-    setView({ kind: 'list' });
-    setMessage(null);
-    setError(null);
-    setDeleteError(null);
-  }, [open]);
-
-  useEnsureLoaded(providers, loadProviders, open);
-
   const entries = providers ?? [];
+  const editing = view.kind === 'create' || view.kind === 'edit';
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
@@ -111,9 +144,7 @@ export function ProviderVaultDialog({ open, onOpenChange }: ProviderVaultDialogP
                 ? t('vault.editTitle', { name: view.entry.name })
                 : t('vault.title')}
           </DialogTitle>
-          <DialogDescription>
-            {view.kind === 'list' ? t('vault.intro') : t('vault.formIntro')}
-          </DialogDescription>
+          <DialogDescription>{editing ? t('vault.formIntro') : t('vault.intro')}</DialogDescription>
         </DialogHeader>
 
         {providersLoading && entries.length === 0 ? (
@@ -121,16 +152,21 @@ export function ProviderVaultDialog({ open, onOpenChange }: ProviderVaultDialogP
         ) : null}
         {providersError ? <Alert>{lineText(t, providersError)}</Alert> : null}
 
-        {view.kind === 'create' || view.kind === 'edit' ? (
-          <EntryForm
+        {editing ? (
+          <ProviderForm
             entry={view.kind === 'edit' ? view.entry : null}
+            presets={PROVIDER_PRESETS}
             onCancel={() => {
               setView({ kind: 'list' });
               setError(null);
             }}
-            onSaved={(lines) => {
+            onSaved={(result) => {
               setView({ kind: 'list' });
-              setMessage(lines);
+              setMessage(
+                result.created
+                  ? [{ key: 'vault.created' }]
+                  : [{ key: 'vault.updated' }, ...result.warnings.map(messageLine)],
+              );
               setError(null);
             }}
           />
@@ -156,90 +192,20 @@ export function ProviderVaultDialog({ open, onOpenChange }: ProviderVaultDialogP
             {entries.length === 0 ? (
               <p className="py-6 text-center text-sm text-muted-foreground">{t('vault.empty')}</p>
             ) : (
-              <ul className="max-h-80 divide-y overflow-y-auto rounded-xl border">
-                {entries.map((entry) => (
-                  <li key={entry.id} className="px-4 py-3">
-                    <div className="flex items-start justify-between gap-3">
-                      <div className="min-w-0">
-                        <div className="flex flex-wrap items-center gap-2">
-                          <p className="font-medium">{entry.name}</p>
-                          {entry.apiKeyConfigured ? (
-                            <Badge variant="secondary">{t('vault.keyConfigured')}</Badge>
-                          ) : (
-                            <Badge variant="outline">{t('vault.keyMissing')}</Badge>
-                          )}
-                          <span className="font-mono text-[11px] text-muted-foreground">
-                            {formatTime(entry.updatedAt, locale)}
-                          </span>
-                        </div>
-                        {entry.notes ? (
-                          <p className="mt-1 text-xs text-muted-foreground">{entry.notes}</p>
-                        ) : null}
-                        {entry.endpoints.length > 0 ? (
-                          <ul className="mt-2 space-y-1">
-                            {entry.endpoints.map((endpoint) => (
-                              <li
-                                key={endpoint.key}
-                                className="flex flex-wrap items-center gap-x-2 gap-y-0.5"
-                              >
-                                <code className="font-mono text-xs">{endpoint.key}</code>
-                                <span className="break-all font-mono text-[11px] text-muted-foreground">
-                                  {endpoint.baseUrl}
-                                </span>
-                              </li>
-                            ))}
-                          </ul>
-                        ) : (
-                          <p className="mt-1 text-xs text-muted-foreground">
-                            {t('vault.noEndpoints')}
-                          </p>
-                        )}
-                      </div>
-                      <div className="flex shrink-0 items-center gap-1.5">
-                        <Button
-                          size="icon"
-                          variant="ghost"
-                          aria-label={
-                            revealed[entry.id] !== undefined
-                              ? t('vault.hide', { name: entry.name })
-                              : t('vault.reveal', { name: entry.name })
-                          }
-                          onClick={() => void toggleReveal(entry)}
-                        >
-                          {revealed[entry.id] !== undefined ? <EyeOff /> : <Eye />}
-                        </Button>
-                        <Button
-                          size="icon"
-                          variant="ghost"
-                          aria-label={t('vault.edit', { name: entry.name })}
-                          onClick={() => {
-                            setView({ kind: 'edit', entry });
-                            setError(null);
-                          }}
-                        >
-                          <Pencil />
-                        </Button>
-                        <Button
-                          size="icon"
-                          variant="ghost"
-                          aria-label={t('vault.delete', { name: entry.name })}
-                          onClick={() => {
-                            setDeleteError(null);
-                            setPendingDelete(entry);
-                          }}
-                        >
-                          <Trash2 className="text-destructive" />
-                        </Button>
-                      </div>
-                    </div>
-                    {revealed[entry.id] !== undefined ? (
-                      <p className="mt-2 break-all rounded-lg bg-muted/60 px-3 py-2 font-mono text-xs">
-                        {revealed[entry.id]}
-                      </p>
-                    ) : null}
-                  </li>
-                ))}
-              </ul>
+              <EntryList
+                entries={entries}
+                revealed={revealed}
+                usageOf={usageOf}
+                onToggleReveal={(entry) => void toggleReveal(entry)}
+                onEdit={(entry) => {
+                  setView({ kind: 'edit', entry });
+                  setError(null);
+                }}
+                onDelete={(entry) => {
+                  setDeleteError(null);
+                  setPendingDelete(entry);
+                }}
+              />
             )}
           </>
         )}
@@ -284,9 +250,4 @@ export function ProviderVaultDialog({ open, onOpenChange }: ProviderVaultDialogP
       </AlertDialog>
     </Dialog>
   );
-}
-
-function formatTime(value: string, locale: string): string {
-  const date = new Date(value);
-  return Number.isNaN(date.getTime()) ? value : date.toLocaleString(locale);
 }

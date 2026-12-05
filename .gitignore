@@ -30,3 +30,4 @@ __pycache__/
 
 # Local toolchain
 .tools/
+.audit/

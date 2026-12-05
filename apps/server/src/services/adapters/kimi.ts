@@ -150,8 +150,6 @@ export class KimiAdapter extends BaseAdapter implements HarnessAdapter {
   }
 
   revoke(profile: AdapterProfile, current: CurrentFiles): RenderedFiles {
-    const id = providerId(profile);
-    const modelId = profile.extras.modelId || id;
     if (current[CONFIG] === undefined) {
       return {};
     }
@@ -162,6 +160,12 @@ export class KimiAdapter extends BaseAdapter implements HarnessAdapter {
 
     const providers = config.providers;
     const models = config.models;
+    const rawId = profile.extras.providerId;
+    const id =
+      rawId && isPlainObject(providers) && Object.hasOwn(providers, rawId)
+        ? rawId
+        : providerId(profile);
+    const modelId = profile.extras.modelId || id;
     if (isPlainObject(models)) {
       delete models[modelId];
     }
@@ -250,7 +254,11 @@ export class KimiAdapter extends BaseAdapter implements HarnessAdapter {
       Object.entries(models).map(([modelId, model]) => {
         const id = readString(model, 'provider') || modelId;
         const provider = providers[id];
-        if (!isPlainObject(provider)) {
+        if (
+          !isPlainObject(provider) ||
+          id.startsWith('managed:') ||
+          isPlainObject(provider.oauth)
+        ) {
           return null;
         }
         const seed = seedProfile({

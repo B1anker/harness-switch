@@ -3,7 +3,7 @@ import type {
   ProfilePublic,
   ToolModelOption,
 } from '@seaveyon/harness-switch-shared';
-import { Loader2, Play } from 'lucide-react';
+import { Loader2, Play, Zap } from 'lucide-react';
 import { useEffect, useState } from 'react';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
@@ -35,6 +35,7 @@ export function CollectionProfileCard({
   group,
   harness,
   switching,
+  drifted = false,
   onActivate,
   onOpenTemplate,
   onInspectUpdate,
@@ -42,6 +43,7 @@ export function CollectionProfileCard({
   group: ProfileGroup;
   harness: HarnessSummary;
   switching?: boolean;
+  drifted?: boolean;
   onActivate(profile: ProfilePublic): void;
   onOpenTemplate?(id: string): void;
   onInspectUpdate?(favorite: FavoriteListItem): void;
@@ -109,31 +111,32 @@ export function CollectionProfileCard({
       (group.profiles.some((profile) => profile.name === ref.name) ||
         options.some((option) => option.name === ref.name)),
   );
+  const displayName = favorite?.name ?? group.selected.name;
   return (
     <div
       className={cn(
-        'flex flex-col gap-4 rounded-xl border bg-card px-4 py-4 shadow-[0_10px_28px_-26px_rgb(36_39_70/0.38)] transition-[border-color,background-color,box-shadow] sm:flex-row sm:items-center sm:justify-between',
+        'flex flex-col gap-3 rounded-lg border bg-card px-4 py-3 transition-colors sm:flex-row sm:items-center sm:justify-between',
         active
-          ? 'border-primary/20 bg-primary/[0.035] shadow-[0_12px_30px_-24px_rgb(99_91_255/0.35)]'
-          : 'hover:border-primary/15 hover:bg-card/85',
+          ? 'border-primary/35 bg-primary/[0.035]'
+          : 'hover:border-primary/20 hover:bg-muted/20',
       )}
     >
       <div className="flex min-w-0 items-start gap-3">
         <span
           className={cn(
             'mt-2 size-2 shrink-0 rounded-full',
-            active ? 'bg-primary' : 'bg-muted-foreground/30',
+            active ? 'bg-emerald-500' : 'bg-muted-foreground/30',
           )}
         />
         <div className="min-w-0">
           <div className="flex flex-wrap items-center gap-2">
-            <p className="font-medium">{favorite?.name ?? group.selected.name}</p>
+            <p className="text-sm font-medium">{displayName}</p>
             {group.favoriteId ? (
               <Button
                 size="sm"
                 variant="outline"
                 title={t('favorites.edit')}
-                className="h-6 rounded-full px-2 text-xs"
+                className="h-5 rounded-md px-1.5 text-[11px]"
                 disabled={!onOpenTemplate}
                 onClick={() => onOpenTemplate?.(group.favoriteId!)}
               >
@@ -145,7 +148,7 @@ export function CollectionProfileCard({
               <Button
                 size="sm"
                 variant="outline"
-                className="h-6 rounded-full border-amber-500/30 bg-amber-500/10 px-2.5 text-xs font-medium text-amber-700 hover:bg-amber-500/20 dark:text-amber-300"
+                className="h-5 rounded-md border-amber-500/30 bg-amber-500/10 px-2 text-[11px] font-medium text-amber-700 hover:bg-amber-500/20 dark:text-amber-300"
                 disabled={!onInspectUpdate}
                 onClick={() => onInspectUpdate?.(favorite)}
               >
@@ -156,7 +159,7 @@ export function CollectionProfileCard({
               {t('favorites.scheme.collectionProfile', { count: options.length })}
             </Badge>
           </div>
-          <p className="mt-1 truncate font-mono text-xs text-muted-foreground">{shownBaseUrl}</p>
+          <p className="mt-0.5 truncate font-mono text-xs text-muted-foreground">{shownBaseUrl}</p>
           <p title={shownModel} className="mt-0.5 truncate font-mono text-xs text-muted-foreground">
             {shownModel}
           </p>
@@ -179,7 +182,7 @@ export function CollectionProfileCard({
         >
           <SelectTrigger
             aria-label={t('favorites.scheme.startModel')}
-            className="h-9 w-56 font-mono text-xs"
+            className="h-8 w-52 font-mono text-xs"
           >
             {switchingModel ? <Loader2 className="size-3.5 shrink-0 animate-spin" /> : null}
             <SelectValue />
@@ -193,15 +196,38 @@ export function CollectionProfileCard({
           </SelectContent>
         </Select>
         {!active ? (
-          <Button
-            size="sm"
-            variant="outline"
-            disabled={switchingModel}
-            onClick={() => onActivate(selected)}
-          >
-            <Play />
-            {t(switching ? 'workspace.useConfiguration' : words.apply)}
-          </Button>
+          <>
+            <Button
+              size="icon"
+              variant="ghost"
+              className="size-8 text-primary hover:bg-primary/10 hover:text-primary"
+              aria-label={t('harness.quickActivate', { name: displayName })}
+              title={t('harness.quickActivate', { name: displayName })}
+              disabled={switchingModel}
+              onClick={() => {
+                if (drifted) {
+                  onActivate(selected);
+                  return;
+                }
+                void switchCollectionModel(selected.toolModelItemId);
+              }}
+            >
+              {switchingModel ? (
+                <Loader2 className="size-3.5 animate-spin" />
+              ) : (
+                <Zap className="size-3.5" />
+              )}
+            </Button>
+            <Button
+              size="sm"
+              variant="outline"
+              disabled={switchingModel}
+              onClick={() => onActivate(selected)}
+            >
+              <Play />
+              {t(switching ? 'workspace.useConfiguration' : words.apply)}
+            </Button>
+          </>
         ) : null}
       </div>
     </div>

@@ -188,7 +188,7 @@ test('restore explains the full scope and only writes after explicit confirmatio
   renderWithI18n(<RecoveryTimeline />);
   fireEvent.click(screen.getByRole('button', { name: /手动恢复点/ }));
   expect(actions.restoreFavoriteBackup).toHaveLength(0);
-  expect(screen.getByText(/全部收藏、配置档案、凭据库/)).toBeInTheDocument();
+  expect(screen.getByText(/全部收藏、配置档案、供应商库/)).toBeInTheDocument();
   await waitFor(() => expect(screen.getByRole('button', { name: '全局恢复到此时' })).toBeEnabled());
   expect(screen.getByText('删除备份时不存在的文件')).toBeInTheDocument();
   expect(screen.getByText('/test/kimi.toml')).toBeInTheDocument();

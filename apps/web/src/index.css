@@ -1,6 +1,5 @@
 @import "tailwindcss";
 @import "tw-animate-css";
-@import "@xyflow/react/dist/style.css";
 @import "@fontsource-variable/ibm-plex-sans";
 @import "@fontsource/ibm-plex-mono/400.css";
 @import "@fontsource/ibm-plex-mono/500.css";
@@ -30,57 +29,57 @@
   --color-border: var(--border);
   --color-input: var(--input);
   --color-ring: var(--ring);
-  --radius-sm: calc(var(--radius) * 0.5);
+  --radius-sm: calc(var(--radius) * 0.6);
   --radius-md: var(--radius);
-  --radius-lg: calc(var(--radius) * 1.5);
-  --radius-xl: calc(var(--radius) * 2);
+  --radius-lg: calc(var(--radius) * 1.25);
+  --radius-xl: calc(var(--radius) * 1.5);
 }
 
 :root {
   color-scheme: light;
-  --radius: 0.75rem;
-  --background: #f6f7fb;
-  --foreground: #17182b;
+  --radius: 0.625rem;
+  --background: #f7f8fa;
+  --foreground: #11131f;
   --card: #ffffff;
-  --card-foreground: #17182b;
+  --card-foreground: #11131f;
   --popover: #ffffff;
-  --popover-foreground: #17182b;
-  --primary: #635bff;
+  --popover-foreground: #11131f;
+  --primary: #5750f1;
   --primary-foreground: #ffffff;
-  --secondary: #eeeff8;
-  --secondary-foreground: #343650;
-  --muted: #f0f1f7;
-  --muted-foreground: #6f7285;
-  --accent: #eeedff;
-  --accent-foreground: #4f46e5;
-  --destructive: #dc3545;
+  --secondary: #eef0f6;
+  --secondary-foreground: #2c2f42;
+  --muted: #f1f2f7;
+  --muted-foreground: #64687a;
+  --accent: #edeefe;
+  --accent-foreground: #4338ca;
+  --destructive: #dc2626;
   --destructive-foreground: #ffffff;
-  --border: #e7e8f0;
-  --input: #dedfea;
-  --ring: #635bff;
+  --border: #e3e5ee;
+  --input: #d8dbe6;
+  --ring: #5750f1;
 }
 
 .dark {
   color-scheme: dark;
-  --background: #11131f;
-  --foreground: #f4f4fa;
-  --card: #1a1d2c;
-  --card-foreground: #f4f4fa;
-  --popover: #1a1d2c;
-  --popover-foreground: #f4f4fa;
-  --primary: #8b83ff;
-  --primary-foreground: #ffffff;
-  --secondary: #292c40;
-  --secondary-foreground: #f1f1f7;
-  --muted: #232638;
-  --muted-foreground: #a5a8ba;
-  --accent: #2c2b50;
-  --accent-foreground: #c7c4ff;
-  --destructive: #ff6b78;
-  --destructive-foreground: #1a1d2c;
-  --border: rgb(231 232 240 / 10%);
-  --input: rgb(231 232 240 / 16%);
-  --ring: #8b83ff;
+  --background: #0d0f17;
+  --foreground: #f2f3f8;
+  --card: #141722;
+  --card-foreground: #f2f3f8;
+  --popover: #161926;
+  --popover-foreground: #f2f3f8;
+  --primary: #818cf8;
+  --primary-foreground: #0d0f17;
+  --secondary: #1e2233;
+  --secondary-foreground: #eceef6;
+  --muted: #191d2b;
+  --muted-foreground: #9499ad;
+  --accent: #222544;
+  --accent-foreground: #c7d2fe;
+  --destructive: #f87171;
+  --destructive-foreground: #141722;
+  --border: rgb(255 255 255 / 9%);
+  --input: rgb(255 255 255 / 14%);
+  --ring: #818cf8;
 }
 
 @layer base {
@@ -108,92 +107,80 @@
 
 .workspace-page {
   width: 100%;
-  max-width: 1480px;
+  max-width: 1400px;
   margin-inline: auto;
-  padding: clamp(20px, 3vw, 44px);
-  animation: workspace-enter 240ms ease-out;
+  padding: clamp(16px, 2.5vw, 32px);
+  animation: workspace-enter 180ms ease-out;
 }
 .workspace-eyebrow {
   font-size: 11px;
   font-weight: 600;
-  letter-spacing: 0.14em;
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
   color: var(--primary);
 }
 .workspace-surface {
   border: 1px solid var(--border);
-  border-radius: 20px;
+  border-radius: 12px;
   background: var(--card);
-  box-shadow: 0 14px 48px -36px color-mix(in srgb, var(--primary) 45%, transparent);
-}
-.configuration-path {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr) 24px minmax(0, 1.3fr) 24px minmax(0, 1fr);
-  gap: 8px;
-  align-items: stretch;
-}
-.configuration-path-frame {
-  padding: 12px;
-  border: 1px solid var(--border);
-  border-radius: 16px;
-  background: color-mix(in srgb, var(--card) 70%, var(--background));
-}
-.path-node {
-  display: flex;
-  align-items: center;
-  gap: 10px;
-  padding: 18px 12px;
-  border: 1px solid var(--border);
-  border-radius: 14px;
-  background: var(--background);
-}
-.path-node > svg {
-  flex-shrink: 0;
-}
-.path-node-focus {
-  background: color-mix(in srgb, var(--primary) 6%, var(--card));
-  box-shadow: 0 0 36px -22px var(--primary);
-}
-.path-arrow {
-  display: flex;
-  align-items: center;
-  color: var(--primary);
+  box-shadow: 0 1px 2px rgb(15 18 34 / 0.04);
 }
 .switch-flow-canvas {
   position: relative;
-  height: 310px;
-  overflow: hidden;
+  overflow-x: auto;
+  overflow-y: hidden;
   border: 1px solid var(--border);
-  border-radius: 16px;
-  background: color-mix(in srgb, var(--card) 70%, var(--background));
+  border-radius: 10px;
+  background: color-mix(in srgb, var(--card) 55%, var(--background));
 }
-.switch-flow-canvas .react-flow__pane {
-  cursor: default;
-}
-.switch-flow-canvas .react-flow__edge-path {
+.flow-edge-path {
+  stroke: color-mix(in srgb, var(--primary) 45%, var(--border));
+  stroke-width: 1.75;
   stroke-linecap: round;
 }
-.switch-flow-canvas .react-flow__edge.animated .react-flow__edge-path {
-  stroke-dasharray: 6 6;
+.flow-edge-highlighted {
+  stroke: var(--primary);
+  stroke-width: 2;
+}
+.flow-edge-animated {
+  stroke-dasharray: 5 5;
+  animation: flow-dash 1.2s linear infinite;
 }
 .switch-flow-node {
   position: relative;
   display: flex;
-  width: 190px;
-  min-height: 66px;
+  width: 100%;
+  height: 100%;
   align-items: center;
   gap: 10px;
-  padding: 10px 14px;
+  padding: 8px 12px;
   border: 1px solid var(--border);
-  border-radius: 14px;
+  border-radius: 10px;
   background: var(--card);
-  box-shadow: 0 8px 28px -22px color-mix(in srgb, var(--primary) 45%, transparent);
+  box-shadow: 0 1px 2px rgb(15 18 34 / 0.05);
   transition:
-    border-color 150ms ease,
-    background-color 150ms ease,
-    box-shadow 150ms ease;
+    border-color 140ms ease,
+    background-color 140ms ease;
 }
 .switch-flow-node > svg {
   flex: none;
+}
+.switch-flow-port {
+  position: absolute;
+  top: 50%;
+  width: 7px;
+  height: 7px;
+  transform: translateY(-50%);
+  border-radius: 999px;
+  border: 1.5px solid var(--card);
+  background: var(--primary);
+  pointer-events: none;
+}
+.switch-flow-port-left {
+  left: -4px;
+}
+.switch-flow-port-right {
+  right: -4px;
 }
 .switch-flow-hit {
   position: absolute;
@@ -202,7 +189,7 @@
   width: 100%;
   height: 100%;
   border: 0;
-  border-radius: 14px;
+  border-radius: 10px;
   background: transparent;
   cursor: pointer;
 }
@@ -211,42 +198,34 @@
 }
 .switch-flow-hit:focus-visible {
   outline: none;
-  box-shadow: inset 0 0 0 2px color-mix(in srgb, var(--ring) 55%, transparent);
+  box-shadow: inset 0 0 0 2px color-mix(in srgb, var(--ring) 60%, transparent);
 }
 .switch-flow-node:has(.switch-flow-hit:hover:not(:disabled)),
 .switch-flow-node:has(.switch-flow-hit:focus-visible:not(:disabled)) {
-  border-color: color-mix(in srgb, var(--primary) 42%, var(--border));
-  background: color-mix(in srgb, var(--primary) 7%, var(--card));
-  box-shadow: 0 10px 28px -20px color-mix(in srgb, var(--primary) 55%, transparent);
+  border-color: color-mix(in srgb, var(--primary) 45%, var(--border));
+  background: color-mix(in srgb, var(--primary) 6%, var(--card));
 }
 .switch-flow-node-next {
   border-color: color-mix(in srgb, var(--primary) 55%, var(--border));
-  background: color-mix(in srgb, var(--primary) 10%, var(--card));
-  box-shadow: 0 12px 30px -20px color-mix(in srgb, var(--primary) 60%, transparent);
+  background: color-mix(in srgb, var(--primary) 8%, var(--card));
 }
 .switch-flow-node[data-disabled="true"] {
-  opacity: 0.55;
-}
-.switch-flow-handle {
-  width: 8px;
-  height: 8px;
-  border: 2px solid var(--card);
-  background: var(--primary);
+  opacity: 0.5;
 }
 .switch-flow-label {
   position: absolute;
   z-index: 2;
-  left: 24px;
-  font-size: 12px;
+  left: 20px;
+  font-size: 11px;
   font-weight: 600;
   color: var(--muted-foreground);
   pointer-events: none;
 }
 .switch-flow-label-current {
-  top: 14px;
+  top: 12px;
 }
 .switch-flow-label-new {
-  top: 130px;
+  top: 122px;
   color: var(--primary);
 }
 .switch-flow-label-new > span {
@@ -254,47 +233,27 @@
   margin-left: 8px;
   padding: 1px 6px;
   border-radius: 999px;
-  background: color-mix(in srgb, var(--primary) 10%, var(--card));
+  background: color-mix(in srgb, var(--primary) 12%, var(--card));
   font-size: 10px;
   font-weight: 600;
 }
-.favorite-graph {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr) 20px minmax(0, 1fr) 20px minmax(0, 1fr);
-  gap: 16px;
-  align-items: stretch;
-  min-height: 390px;
-}
-.favorite-graph > .graph-arrow {
-  align-self: center;
-}
-.favorite-graph > div {
-  display: flex;
-  flex-direction: column;
-}
-.favorite-graph > div:not(:last-child) > :nth-child(2) {
-  margin-top: auto;
-}
-.favorite-graph > div:not(:last-child) > :last-child {
-  margin-bottom: auto;
-}
 .timeline-rail {
-  border-left: 1px solid color-mix(in srgb, var(--primary) 30%, var(--border));
+  border-left: 1px solid var(--border);
 }
 .timeline-point {
   display: flex;
   align-items: center;
-  gap: 16px;
+  gap: 12px;
   width: calc(100% + 1px);
   margin-left: -1px;
-  padding: 18px 16px;
+  padding: 12px 14px;
   text-align: left;
   border: 1px solid transparent;
-  border-radius: 0 16px 16px 0;
+  border-radius: 0 10px 10px 0;
   cursor: pointer;
   transition:
-    background-color 180ms,
-    border-color 180ms;
+    background-color 140ms,
+    border-color 140ms;
 }
 .timeline-point:hover {
   background: var(--card);
@@ -309,46 +268,21 @@
 }
 .timeline-point-selected {
   color: var(--primary);
-  border-color: color-mix(in srgb, var(--primary) 40%, transparent);
-  background: color-mix(in srgb, var(--primary) 8%, var(--card));
-  box-shadow: inset 3px 0 var(--primary);
-}
-.snapshot-stack {
-  position: relative;
-  perspective: 1000px;
-}
-.snapshot-behind {
-  position: absolute;
-  height: 120px;
-  padding: 8px 24px;
-  border: 1px solid color-mix(in srgb, var(--primary) 25%, var(--border));
-  border-radius: 18px;
-  background: var(--secondary);
-  color: var(--muted-foreground);
-  overflow: hidden;
-  font-size: 11px;
-}
-.snapshot-behind span {
-  display: block;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
+  border-color: color-mix(in srgb, var(--primary) 35%, transparent);
+  background: color-mix(in srgb, var(--primary) 7%, var(--card));
+  box-shadow: inset 2px 0 var(--primary);
 }
 .snapshot-front {
-  border-color: color-mix(in srgb, var(--primary) 40%, var(--border));
-  box-shadow:
-    0 0 0 1px color-mix(in srgb, var(--primary) 8%, transparent),
-    0 24px 64px -40px var(--primary);
-  animation: snapshot-enter 360ms cubic-bezier(0.22, 1, 0.36, 1);
+  border-color: color-mix(in srgb, var(--primary) 30%, var(--border));
 }
 @media (min-width: 1024px) {
   .timeline-rail {
-    max-height: calc(100dvh - 280px);
+    max-height: calc(100dvh - 220px);
     overflow-y: auto;
     overscroll-behavior: contain;
   }
   .snapshot-front {
-    height: max(420px, calc(100dvh - 380px));
+    height: max(420px, calc(100dvh - 300px));
   }
   .snapshot-front > :not(.snapshot-impact) {
     flex-shrink: 0;
@@ -357,46 +291,26 @@
 @keyframes workspace-enter {
   from {
     opacity: 0;
-    transform: translateY(5px);
+    transform: translateY(3px);
   }
   to {
     opacity: 1;
     transform: translateY(0);
   }
 }
-@keyframes snapshot-enter {
-  from {
-    opacity: 0;
-    transform: translateY(-12px) translateZ(-30px);
-  }
+@keyframes flow-dash {
   to {
-    opacity: 1;
-    transform: translateY(0) translateZ(0);
-  }
-}
-@media (max-width: 760px) {
-  .configuration-path,
-  .favorite-graph {
-    grid-template-columns: minmax(0, 1fr);
-  }
-  .path-arrow,
-  .graph-arrow {
-    justify-self: center;
-    transform: rotate(90deg);
-  }
-  .favorite-graph {
-    min-height: auto;
+    stroke-dashoffset: -20;
   }
 }
 @media (prefers-reduced-motion: reduce) {
-  .workspace-page,
-  .snapshot-front {
+  .workspace-page {
     animation: none;
   }
   .timeline-point {
     transition: none;
   }
-  .switch-flow-canvas .react-flow__edge.animated .react-flow__edge-path {
+  .flow-edge-animated {
     animation: none;
   }
 }

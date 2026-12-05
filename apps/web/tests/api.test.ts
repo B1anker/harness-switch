@@ -1,7 +1,7 @@
 import { expect, test } from '@rstest/core';
-import { HARNESS_IDS } from '@seaveyon/harness-switch-shared';
+import { HARNESS_IDS, harnessPresets } from '@seaveyon/harness-switch-shared';
 import {
-  backupsPath,
+  auditPath,
   doctorPath,
   driftAdoptPath,
   driftPath,
@@ -12,7 +12,6 @@ import {
   providerPath,
   providersPath,
 } from '@/lib/api';
-import { PRESETS } from '@/lib/presets';
 import { cn } from '@/lib/utils';
 
 test('cn merges tailwind classes', () => {
@@ -28,11 +27,9 @@ test('profilePath encodes profile names', () => {
   expect(profilePath('kimi', 'prod key')).toBe('/api/harnesses/kimi/profiles/prod%20key');
 });
 
-test('backupsPath encodes backup ids', () => {
-  expect(backupsPath()).toBe('/api/backups');
-  expect(backupsPath('2026-08-13T00-00-00-000Z-claude-main')).toBe(
-    '/api/backups/2026-08-13T00-00-00-000Z-claude-main',
-  );
+test('auditPath builds optional limit query', () => {
+  expect(auditPath()).toBe('/api/audit');
+  expect(auditPath(50)).toBe('/api/audit?limit=50');
 });
 
 test('provider vault, drift and doctor helpers build the api paths', () => {
@@ -49,8 +46,8 @@ test('provider vault, drift and doctor helpers build the api paths', () => {
   expect(operationsPath('claude')).toBe('/api/operations?harness=claude');
 });
 
-test('every harness has presets so the quick-fill row never renders empty', () => {
+test('every harness has presets derived from shared PROVIDER_PRESETS', () => {
   for (const id of HARNESS_IDS) {
-    expect(PRESETS[id]?.length).toBeGreaterThan(0);
+    expect(harnessPresets(id).length).toBeGreaterThan(0);
   }
 });

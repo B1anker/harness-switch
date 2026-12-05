@@ -70,10 +70,11 @@ test('an existing account still offers adding a provider without losing the temp
   stubStoreActions(['loadProviders']);
   renderWithI18n(<FavoriteEditor favorite={favorite} onClose={() => undefined} />);
   fireEvent.change(screen.getByLabelText('模板名称'), { target: { value: 'keep my draft' } });
-  fireEvent.click(screen.getByRole('button', { name: '添加供应商' }));
-  const vault = await screen.findByRole('dialog', { name: '凭据库' });
-  fireEvent.keyDown(vault, { key: 'Escape', code: 'Escape' });
-  await waitFor(() => expect(screen.queryByRole('dialog', { name: '凭据库' })).toBeNull());
+  fireEvent.click(screen.getByRole('button', { name: '+ 新建供应商…' }));
+  // The editor opens the provider form itself, not the whole vault, so the draft stays put.
+  const creator = await screen.findByRole('dialog', { name: '新建供应商' });
+  fireEvent.keyDown(creator, { key: 'Escape', code: 'Escape' });
+  await waitFor(() => expect(screen.queryByRole('dialog', { name: '新建供应商' })).toBeNull());
   expect(screen.getByLabelText('模板名称')).toHaveValue('keep my draft');
   expect(screen.getByRole('checkbox', { name: 'model' })).toBeChecked();
 });

@@ -1,41 +1,68 @@
 import type {
   HarnessId,
   LocalizedMessage,
+  ProfilePublic,
   ScanCandidate,
   ScanHarnessResult,
   ScanImportResponse,
   ScanImportSelection,
+  ScanPruneResponse,
   ScanSource,
 } from '@seaveyon/harness-switch-shared';
-import { ERROR_CODES, SCAN_NOTE_CODES, WARNING_CODES } from '@seaveyon/harness-switch-shared';
+import {
+  ERROR_CODES,
+  FALLBACK_LANGUAGE,
+  SCAN_NOTE_CODES,
+  WARNING_CODES,
+} from '@seaveyon/harness-switch-shared';
 import { HttpError } from '../common/errors';
+import { localizeMessage } from '../common/localize';
 import { createDecorator, inject } from '../di';
+import { IActivationService } from './activation';
 import type { CurrentFiles, HarnessAdapter } from './adapters';
 import { IAdapterRegistry } from './adapters';
 import type { DetectedProfile } from './adapters/detect';
-import { assertParsable } from './adapters/serialize';
+import { assertParsable, slugify } from './adapters/serialize';
 import { IFileService } from './files';
+import { ILiveWriteService, type PlannedWrite } from './live-write';
 import { ILogService } from './log';
 import { IProfileService } from './profiles';
 import { IHarnessRegistry } from './registry';
+import { IToolModelsService } from './tool-models';
 import { IVaultService } from './vault';
+
+const CODEX_RESERVED_IDS = new Set([
+  'openai',
+  'ollama',
+  'lmstudio',
+  'amazon-bedrock',
+  'oss',
+  'ollama-chat',
+]);
+
+const SYNTHETIC_PREFIXES = [
+  'hsw-mc-',
+  'hsw-mf-',
+  'hsw-model-',
+  'provider-hsw-mc-',
+  'provider-hsw-mf-',
+];
 
 export interface IScanService {
   readonly _serviceBrand: undefined;
-  /** Reads what the supported tools already have configured. Never writes anything. */
+  /** Reads unmanaged external configurations from the tools' native files. Never writes anything. */
   scan(): ScanHarnessResult[];
   /** Saves the chosen candidates as profiles or vault entries. Never touches the tools. */
   importSelections(selections: ScanImportSelection[]): ScanImportResponse;
+  /** Removes selected unmanaged/orphan additive entries from the tools' native files. */
+  pruneSelections(ids: string[]): ScanPruneResponse;
 }
 
 export const IScanService = createDecorator<IScanService>('scanService');
 
 /**
- * Turns configuration a user already set up by hand into managed profiles.
- *
- * The scan is strictly read-only and the import only writes to this manager's own store:
- * adopting an existing setup must never rewrite the tool's config as a side effect, or a
- * user trying the wizard out would lose the very setup they came to import.
+ * Discovers configurations a user set up outside harness-switch (or leftover additive
+ * entries on disk) so they can be adopted into the profile library or pruned cleanly.
  */
 @inject(
   IAdapterRegistry,
@@ -44,6 +71,9 @@ export const IScanService = createDecorator<IScanService>('scanService');
   IVaultService,
   IFileService,
   ILogService,
+  IActivationService,
+  IToolModelsService,
+  ILiveWriteService,
 )
 export class ScanService implements IScanService {
   declare readonly _serviceBrand: undefined;
@@ -55,6 +85,9 @@ export class ScanService implements IScanService {
     private readonly vault: IVaultService,
     private readonly files: IFileService,
     private readonly log: ILogService,
+    private readonly activation: IActivationService,
+    private readonly toolModels: IToolModelsService,
+    private readonly liveWrite: ILiveWriteService,
   ) {}
 
   scan(): ScanHarnessResult[] {
@@ -81,7 +114,6 @@ export class ScanService implements IScanService {
     for (const selection of selections) {
       const entry = found.get(selection.id);
       if (!entry) {
-        // The tool's config changed between the scan and the import.
         warnings.push({
           scope: selection.name,
           code: WARNING_CODES.scanProfileGone,
@@ -103,7 +135,12 @@ export class ScanService implements IScanService {
         imported += 1;
       } catch (error) {
         this.log.error(`scan import failed for ${entry.harness}/${selection.name}`, error);
-        const reason = error instanceof Error ? error.message : String(error);
+        const reason =
+          error instanceof HttpError
+            ? localizeMessage(FALLBACK_LANGUAGE, error.code, error.params)
+            : error instanceof Error
+              ? error.message
+              : String(error);
         warnings.push({
           scope: selection.name,
           code: WARNING_CODES.scanImportFailed,
@@ -116,6 +153,118 @@ export class ScanService implements IScanService {
     return { ok: true, imported, skipped, providersCreated, warnings };
   }
 
+  pruneSelections(ids: string[]): ScanPruneResponse {
+    const requested = new Set(ids);
+    const warnings: LocalizedMessage[] = [];
+    let removed = 0;
+    let skipped = 0;
+    const matched = new Set<string>();
+
+    for (const harnessInfo of this.harnesses.list()) {
+      const harness = harnessInfo.id;
+      const adapter = this.adapters.get(harness);
+      const detected = this.detect(adapter);
+      const targetsToRemove = detected.filter((candidate) =>
+        requested.has(candidateId(harness, candidate.key)),
+      );
+      if (targetsToRemove.length === 0) {
+        continue;
+      }
+      for (const candidate of targetsToRemove) {
+        matched.add(candidateId(harness, candidate.key));
+      }
+      if (!adapter.revoke) {
+        for (const candidate of targetsToRemove) {
+          warnings.push({
+            scope: candidate.key,
+            code: WARNING_CODES.scanPruneFailed,
+            data: { reason: 'unsupported' },
+          });
+          skipped += 1;
+        }
+        continue;
+      }
+
+      const current = this.readCurrent(adapter);
+      let rendered: CurrentFiles = { ...current };
+      const removableBatch: DetectedProfile[] = [];
+
+      for (const candidate of targetsToRemove) {
+        if (this.isManaged(harness, candidate)) {
+          skipped += 1;
+          continue;
+        }
+        rendered = {
+          ...rendered,
+          ...adapter.revoke(
+            {
+              name: candidate.key,
+              baseUrl: candidate.baseUrl,
+              apiKey: candidate.apiKey,
+              model: candidate.model,
+              extras: candidate.extras,
+            },
+            rendered,
+          ),
+        };
+        removableBatch.push(candidate);
+      }
+
+      if (removableBatch.length === 0) {
+        continue;
+      }
+
+      try {
+        const writes: PlannedWrite[] = adapter.targets().flatMap((target) => {
+          const next = rendered[target.key];
+          if (next === undefined || next === current[target.key]) {
+            return [];
+          }
+          return [{ ...target, content: next, secret: true }];
+        });
+        if (writes.length > 0) {
+          this.liveWrite.apply({
+            kind: 'revoke',
+            harness,
+            profile: removableBatch
+              .map((item) => item.key)
+              .join(', ')
+              .slice(0, 120),
+            writes,
+          });
+        }
+        removed += removableBatch.length;
+      } catch (error) {
+        const reason =
+          error instanceof HttpError
+            ? localizeMessage(FALLBACK_LANGUAGE, error.code, error.params)
+            : error instanceof Error
+              ? error.message
+              : String(error);
+        for (const candidate of removableBatch) {
+          warnings.push({
+            scope: candidate.key,
+            code: WARNING_CODES.scanPruneFailed,
+            data: { reason },
+          });
+          skipped += 1;
+        }
+      }
+    }
+
+    for (const id of requested) {
+      if (!matched.has(id)) {
+        warnings.push({
+          scope: id,
+          code: WARNING_CODES.scanProfileGone,
+        });
+        skipped += 1;
+      }
+    }
+
+    return { ok: true, removed, skipped, warnings };
+  }
+
   /** Returns the number of vault entries created, so the caller can report it. */
   private save(
     harness: HarnessId,
@@ -126,18 +275,15 @@ export class ScanService implements IScanService {
     let providerId: string | undefined;
     let created = 0;
 
-    // A provider that reads its key from the shell leaves nothing on disk to import, so
-    // the wizard asks the user for it instead of inventing one.
     const apiKey = candidate.apiKey || selection.apiKey?.trim() || '';
 
     if (selection.target === 'vault') {
       if (selection.providerId) {
-        // Referencing an existing entry keeps its credential; only the link is new.
         this.vault.get(selection.providerId);
         providerId = selection.providerId;
       } else {
         if (!apiKey) {
-          throw new HttpError(400, '这条配置里没有可提取的凭据，请先填写 API key', {
+          throw new HttpError(400, ERROR_CODES.scanApiKeyRequired, {
             code: ERROR_CODES.scanApiKeyRequired,
           });
         }
@@ -145,13 +291,13 @@ export class ScanService implements IScanService {
           name: selection.providerName ?? selection.name,
           apiKey,
           endpoints: candidate.baseUrl
-            ? [{ key: 'default', label: '默认', baseUrl: candidate.baseUrl }]
+            ? [{ key: 'default', label: 'default', baseUrl: candidate.baseUrl }]
             : [],
         }).id;
         created = 1;
       }
     } else if (!apiKey) {
-      throw new HttpError(400, '这条配置里没有可提取的凭据，请先填写 API key', {
+      throw new HttpError(400, ERROR_CODES.scanApiKeyRequired, {
         code: ERROR_CODES.scanApiKeyRequired,
       });
     }
@@ -162,10 +308,9 @@ export class ScanService implements IScanService {
         name: selection.name,
         sourceName: replacing ? selection.name : undefined,
         baseUrl: candidate.baseUrl,
-        // A vault-backed profile still caches the key, exactly as the normal edit path does.
         apiKey,
         model: candidate.model,
-        notes: `从 ${harness} 现有配置导入（${candidate.key}）`,
+        notes: '',
         extras: candidate.extras,
         ...(providerId ? { providerId, providerEndpoint: 'default' } : {}),
       },
@@ -224,24 +369,109 @@ export class ScanService implements IScanService {
       };
     }
 
-    const candidates = this.detect(adapter).map((candidate) =>
-      this.describe(harness, candidate, this.existingNames(harness)),
+    const detected = this.detect(adapter);
+    const unmanaged = detected.filter((candidate) => !this.isManaged(harness, candidate));
+    const existing = this.existingNames(harness);
+    const removable = Boolean(adapter.revoke);
+    const candidates = unmanaged.map((candidate) =>
+      this.describe(harness, candidate, existing, removable),
     );
+    const noteCode =
+      candidates.length > 0
+        ? undefined
+        : detected.length > 0
+          ? SCAN_NOTE_CODES.allManaged
+          : SCAN_NOTE_CODES.noCandidates;
     return {
       harness,
       label,
       sources,
       candidates,
-      noteCode: candidates.length === 0 ? SCAN_NOTE_CODES.noCandidates : undefined,
+      noteCode,
     };
+  }
+
+  /**
+   * True when a detected native entry is already owned by harness-switch (either a saved
+   * profile in `profiles.json` or an active multi-model collection in `tool-models.json`).
+   */
+  private isManaged(harness: HarnessId, candidate: DetectedProfile): boolean {
+    const candidateProviderId = candidate.extras.providerId || candidate.key;
+
+    // 1. Multi-model template collections (`hsw-mc-*` / `hsw-model-*` in Kimi / DSH)
+    for (const collectionEntry of this.toolModels.collectionModelProfiles(harness)) {
+      const ownedId = nativeProviderId(harness, collectionEntry);
+      if (
+        candidateProviderId === ownedId &&
+        (collectionEntry.model === candidate.model ||
+          collectionEntry.extras.modelId === (candidate.extras.modelId || candidate.key))
+      ) {
+        return true;
+      }
+    }
+
+    const savedProfiles = this.profiles.list(harness);
+
+    // 2. Provider-keyed tools (`codex`, `kimi`, `pi`, `dsh`)
+    if (harness === 'codex' || harness === 'kimi' || harness === 'pi' || harness === 'dsh') {
+      return savedProfiles.some((saved) => {
+        const ownedId = nativeProviderId(harness, saved);
+        if (candidateProviderId !== ownedId) {
+          return false;
+        }
+        if (harness === 'codex' || harness === 'pi') {
+          return normalizeUrl(saved.baseUrl) === normalizeUrl(candidate.baseUrl);
+        }
+        const extraModels = (saved.extras.models ?? '')
+          .split(/[\n,]/)
+          .map((item) => item.trim())
+          .filter(Boolean);
+        return (
+          !saved.model ||
+          saved.model === candidate.model ||
+          extraModels.includes(candidate.model) ||
+          (saved.extras.modelId ?? ownedId) === candidate.key
+        );
+      });
+    }
+
+    // 3. Single-slot replace tools (`claude`, `claude-desktop`)
+    const active = this.activation.getActive(harness);
+    if (
+      active &&
+      !active.official &&
+      normalizeUrl(active.baseUrl) === normalizeUrl(candidate.baseUrl) &&
+      (active.model || '') === (candidate.model || '')
+    ) {
+      return true;
+    }
+
+    return savedProfiles.some((saved) => {
+      if (normalizeUrl(saved.baseUrl) !== normalizeUrl(candidate.baseUrl)) {
+        return false;
+      }
+      if ((saved.model || '') !== (candidate.model || '')) {
+        return false;
+      }
+      if (harness === 'claude' && !saved.model) {
+        return (
+          (saved.extras.sonnetModel || '') === (candidate.extras.sonnetModel || '') &&
+          (saved.extras.opusModel || '') === (candidate.extras.opusModel || '') &&
+          (saved.extras.haikuModel || '') === (candidate.extras.haikuModel || '')
+        );
+      }
+      return true;
+    });
   }
 
   private describe(
     harness: HarnessId,
     candidate: DetectedProfile,
     existing: Set<string>,
+    removable: boolean,
   ): ScanCandidate {
     const suggestedName = uniqueName(candidate.key || harness, existing);
+    const orphan = isSyntheticEntry(candidate);
     return {
       id: candidateId(harness, candidate.key),
       harness,
@@ -255,6 +485,8 @@ export class ScanService implements IScanService {
       active: candidate.active,
       conflictsWith: existing.has(candidate.key) ? candidate.key : undefined,
       matchesProvider: this.matchProvider(candidate),
+      ...(orphan ? { orphan: true } : {}),
+      ...(removable ? { removable: true } : {}),
     };
   }
 
@@ -308,6 +540,34 @@ export class ScanService implements IScanService {
       return undefined;
     }
   }
+}
+
+function nativeProviderId(
+  harness: HarnessId,
+  profile: Pick<ProfilePublic, 'name' | 'extras'>,
+): string {
+  const base = slugify(profile.extras.providerId || profile.name, 'provider');
+  if (harness === 'codex') {
+    return CODEX_RESERVED_IDS.has(base) ? `${base}-hsw` : base;
+  }
+  if (harness === 'dsh') {
+    if (profile.extras.providerType === 'official') {
+      return 'deepseek-official';
+    }
+    return /^[a-z]/.test(base) ? base : `provider-${base}`;
+  }
+  return base;
+}
+
+function normalizeUrl(url: string): string {
+  return url.trim().replace(/\/+$/, '');
+}
+
+function isSyntheticEntry(candidate: DetectedProfile): boolean {
+  const values = [candidate.key, candidate.extras.providerId, candidate.extras.modelId].filter(
+    (value): value is string => Boolean(value),
+  );
+  return values.some((value) => SYNTHETIC_PREFIXES.some((prefix) => value.startsWith(prefix)));
 }
 
 function candidateId(harness: HarnessId, key: string): string {

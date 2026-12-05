@@ -2,16 +2,21 @@ import { createHash } from 'node:crypto';
 import { basename, join } from 'node:path';
 import {
   ERROR_CODES,
+  FALLBACK_LANGUAGE,
   type HarnessId,
   harnessIdSchema,
+  type MessageParams,
+  OPERATION_NOTE_CODES,
   type OperationFile,
   type OperationKind,
   type OperationMetadataKey,
+  type OperationNoteCode,
   type OperationReceipt,
   type OperationState,
 } from '@seaveyon/harness-switch-shared';
 import { z } from 'zod';
 import { HttpError } from '../common/errors';
+import { localizeMessage } from '../common/localize';
 import { createDecorator, inject } from '../di';
 import { IBackupService } from './backup';
 import { IEnvironmentService } from './environment';
@@ -98,6 +103,11 @@ const receiptSchema = z.object({
   metadata: z.array(z.enum(METADATA_KEYS)),
   undoable: z.boolean().catch(false),
   note: z.string().optional().catch(undefined),
+  noteCode: z.string().optional().catch(undefined),
+  noteData: z
+    .record(z.string(), z.union([z.string(), z.number(), z.boolean()]))
+    .optional()
+    .catch(undefined),
 });
 
 /** What an operation intends to change, declared before any of it happens. */
@@ -122,7 +132,7 @@ export type OperationHandle = {
   /** The in-process rollback already put everything back. */
   rolledBack(code?: string): void;
   /** Something could not be put back and needs a human. */
-  degraded(note: string): void;
+  degraded(noteCode: OperationNoteCode, noteData?: MessageParams): void;
 };
 
 export interface IJournalService {
@@ -202,12 +212,22 @@ export class JournalService implements IJournalService {
     this.write(dir, receipt);
     this.rotate(id);
 
-    const advance = (state: OperationState, note?: string): void => {
+    const advance = (
+      state: OperationState,
+      noteCode?: OperationNoteCode,
+      noteData?: MessageParams,
+    ): void => {
       const finished = state !== 'applying';
       this.write(dir, {
         ...receipt,
         state,
-        note,
+        ...(noteCode
+          ? {
+              noteCode,
+              ...(noteData ? { noteData } : {}),
+              note: localizeMessage(FALLBACK_LANGUAGE, noteCode, noteData),
+            }
+          : {}),
         undoable: state !== 'rolled-back',
         ...(finished ? { finishedAt: new Date().toISOString() } : {}),
       });
@@ -232,7 +252,8 @@ export class JournalService implements IJournalService {
         }
         advance('rolled-back');
       },
-      degraded: (note: string) => advance('degraded', note),
+      degraded: (noteCode: OperationNoteCode, noteData?: MessageParams) =>
+        advance('degraded', noteCode, noteData),
     };
   }
 
@@ -262,12 +283,12 @@ export class JournalService implements IJournalService {
   undo(id: string): OperationReceipt {
     const { dir, receipt } = this.require(id);
     if (receipt.state === 'rolled-back') {
-      throw new HttpError(409, '该操作已经撤销过了', {
+      throw new HttpError(409, ERROR_CODES.operationAlreadyUndone, {
         code: ERROR_CODES.operationAlreadyUndone,
       });
     }
     if (receipt.state === 'applying' || receipt.state === 'prepared') {
-      throw new HttpError(409, '该操作尚未完成，请先等待或重启服务让它自动恢复', {
+      throw new HttpError(409, ERROR_CODES.operationIncomplete, {
         code: ERROR_CODES.operationIncomplete,
       });
     }
@@ -290,7 +311,8 @@ export class JournalService implements IJournalService {
       state: 'rolled-back',
       undoable: false,
       finishedAt: new Date().toISOString(),
-      note: '已由用户撤销',
+      noteCode: OPERATION_NOTE_CODES.undoneByUser,
+      note: localizeMessage(FALLBACK_LANGUAGE, OPERATION_NOTE_CODES.undoneByUser),
     };
     this.write(dir, reverted);
     return reverted;
@@ -329,15 +351,21 @@ export class JournalService implements IJournalService {
           state: 'rolled-back',
           undoable: false,
           finishedAt: new Date().toISOString(),
-          note: '服务重启后自动回滚',
+          noteCode: OPERATION_NOTE_CODES.recoveredRollback,
+          note: localizeMessage(FALLBACK_LANGUAGE, OPERATION_NOTE_CODES.recoveredRollback),
         });
         this.log.warn(`rolled back unfinished operation ${receipt.id}`);
       } catch (error) {
+        const reason = error instanceof Error ? error.message : String(error);
         this.write(dir, {
           ...receipt,
           state: 'degraded',
           finishedAt: new Date().toISOString(),
-          note: `自动回滚失败：${error instanceof Error ? error.message : String(error)}`,
+          noteCode: OPERATION_NOTE_CODES.recoveredRollbackFailed,
+          noteData: { reason },
+          note: localizeMessage(FALLBACK_LANGUAGE, OPERATION_NOTE_CODES.recoveredRollbackFailed, {
+            reason,
+          }),
         });
         this.log.error(`could not roll back operation ${receipt.id}`, error);
       }
@@ -348,7 +376,7 @@ export class JournalService implements IJournalService {
   private revert(dir: string, receipt: OperationReceipt): void {
     if (receipt.backupId) {
       if (!this.backups.exists(receipt.backupId)) {
-        throw new HttpError(409, `操作 ${receipt.id} 的备份 ${receipt.backupId} 已被轮换删除`, {
+        throw new HttpError(409, ERROR_CODES.operationBackupMissing, {
           code: ERROR_CODES.operationBackupMissing,
           params: { id: receipt.id, backupId: receipt.backupId },
         });
@@ -357,7 +385,7 @@ export class JournalService implements IJournalService {
     }
     for (const key of receipt.metadata) {
       if (!METADATA_KEYS.includes(key)) {
-        throw new HttpError(400, `操作记录引用了未知的存储文件 ${key}`, {
+        throw new HttpError(400, ERROR_CODES.operationStorageUnknown, {
           code: ERROR_CODES.operationStorageUnknown,
           params: { key },
         });
@@ -370,7 +398,7 @@ export class JournalService implements IJournalService {
       }
       const snapshot = this.files.readRegularOptional(join(dir, `${METADATA_PREFIX}${key}`));
       if (snapshot === undefined) {
-        throw new HttpError(500, `操作 ${receipt.id} 缺少 ${key} 的快照`, {
+        throw new HttpError(500, ERROR_CODES.operationSnapshotMissing, {
           code: ERROR_CODES.operationSnapshotMissing,
           params: { id: receipt.id, key },
         });

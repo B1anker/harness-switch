@@ -2,21 +2,23 @@ import type {
   ScanHarnessResult,
   ScanImportResponse,
   ScanImportSelection,
+  ScanPruneResponse,
   ScanResponse,
 } from '@seaveyon/harness-switch-shared';
-import { api, scanImportPath, scanPath } from '@/lib/api';
+import { api, scanImportPath, scanPath, scanPrunePath } from '@/lib/api';
 import type { MessageLine } from '@/lib/messages';
 import { loadResource } from '../resource';
 import type { Slice } from '../types';
 
 export type ScanSlice = {
-  /** Configuration found on disk for the import wizard; null until the first scan. */
+  /** Unmanaged configuration found on disk for the adopt/prune wizard; null until first scan. */
   scan: ScanHarnessResult[] | null;
   scanLoading: boolean;
   scanError: MessageLine | null;
-  /** Reads what the supported tools already have configured; never writes anything. */
+  /** Reads unmanaged entries from the supported tools' native files; never writes anything. */
   loadScan: () => Promise<void>;
   importScan: (selections: ScanImportSelection[]) => Promise<ScanImportResponse>;
+  pruneScan: (ids: string[]) => Promise<ScanPruneResponse>;
 };
 
 export const createScanSlice: Slice<ScanSlice> = (set, get) => ({
@@ -36,9 +38,16 @@ export const createScanSlice: Slice<ScanSlice> = (set, get) => ({
       method: 'POST',
       body: JSON.stringify({ selections }),
     });
-    // The import only writes to this manager's own store, so nothing on the tool side
-    // changed and only the profile list needs refreshing.
     await Promise.all([get().loadHarnesses(), get().loadProviders(), get().loadScan()]);
+    return result;
+  },
+
+  pruneScan: async (ids) => {
+    const result = await api<ScanPruneResponse>(scanPrunePath(), {
+      method: 'POST',
+      body: JSON.stringify({ ids }),
+    });
+    await Promise.all([get().loadHarnesses(), get().loadScan()]);
     return result;
   },
 });

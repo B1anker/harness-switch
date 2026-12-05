@@ -65,12 +65,8 @@ export function officialPreviewPath(harnessId: HarnessId | string): string {
   return `${harnessesPath()}/${harnessId}/official/preview`;
 }
 
-export function backupsPath(id?: string): string {
-  return id ? `/api/backups/${encodeURIComponent(id)}` : '/api/backups';
-}
-
-export function backupRestorePath(id: string): string {
-  return `${backupsPath(id)}/restore`;
+export function auditPath(limit?: number): string {
+  return limit ? `/api/audit?limit=${limit}` : '/api/audit';
 }
 
 /** Provider Vault: shared credential entries any profile can reference. */
@@ -95,6 +91,11 @@ export function probePath(): string {
 /** Connectivity probe with the credential already stored on a saved profile. */
 export function profileProbePath(harnessId: HarnessId | string, name: string): string {
   return `${profilePath(harnessId, name)}/probe`;
+}
+
+/** Moves a saved profile's inline key into the vault; the key never reaches the browser. */
+export function profileExtractProviderPath(harnessId: HarnessId | string, name: string): string {
+  return `${profilePath(harnessId, name)}/extract-provider`;
 }
 
 /** Connectivity probe with the credential stored in a vault entry. */
@@ -126,6 +127,10 @@ export function scanPath(): string {
 
 export function scanImportPath(): string {
   return `${scanPath()}/import`;
+}
+
+export function scanPrunePath(): string {
+  return `${scanPath()}/prune`;
 }
 
 /** Receipts for completed operations, and the undo built on them. */

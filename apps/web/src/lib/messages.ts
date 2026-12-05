@@ -29,6 +29,8 @@ export type MessageLine = {
   scope?: string;
   /** The server's own prose, shown when this build has no entry for `key`. */
   fallback?: string;
+  /** Optional journal receipt id enabling one-click Undo right from the toast. */
+  undoOperationId?: string;
 };
 
 /** Turns a server-reported message into a line, rendered from its code. */

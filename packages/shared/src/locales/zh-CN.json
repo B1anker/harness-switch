@@ -27,7 +27,7 @@
     "currentLocalUser": "当前本地用户",
     "localUser": "本地用户",
     "transfer": "配置迁移",
-    "vault": "凭据库",
+    "vault": "供应商与密钥",
     "signOut": "退出",
     "switchHarness": "切换 Harness"
   },
@@ -259,6 +259,8 @@
     "inactive": "未激活",
     "active": "已激活",
     "activate": "激活",
+    "quickActivate": "立即切换 {{name}}",
+    "quickActivateOfficial": "立即切回官方",
     "setDefault": "设为默认",
     "default": "默认",
     "deepseekOfficial": "DeepSeek 官方",
@@ -310,32 +312,49 @@
     "copyTitle": "复制 {{harness}} / {{profile}}",
     "intro": "保存后会写入 {{targets}}。",
     "additiveNote": "该工具的配置文件按 provider 共存，切换只会移动当前指针，不会删除你手写的其他 provider。",
-    "useSharedProvider": "使用共享 Provider（凭据库）",
-    "useSharedProviderLabel": "使用共享 Provider",
-    "keyFromVault": "密钥由凭据库提供",
-    "providerNone": "不使用（本配置自带密钥）",
-    "vaultEmpty": "凭据库为空，可先在顶部「凭据库」中新增 Provider 条目。",
-    "namedEndpoint": "命名 Endpoint（可选）",
-    "namedEndpointLabel": "命名 Endpoint",
-    "endpointNone": "不指定（使用下方 Base URL）",
+    "connectionTitle": "供应商连接",
+    "connectionModeLabel": "连接方式",
+    "connectionMode": {
+      "vault": "复用 / 存入供应商库",
+      "inline": "仅此配置独立填写"
+    },
+    "providerLabel": "供应商",
+    "providerPlaceholder": "选择供应商",
+    "createNewProviderOption": "+ 新建供应商连接…",
+    "newProviderName": "供应商名称",
+    "newProviderIntro": "填写一次后存入供应商库，其他工具和模板可以直接复用。",
+    "pickExistingProvider": "改为选择已有供应商",
+    "alsoSavedEndpoints_one": "另有 {{count}} 个入口会一并保存，供其他工具复用：",
+    "alsoSavedEndpoints_other": "另有 {{count}} 个入口会一并保存，供其他工具复用：",
+    "inlineLegacyHint": "当前密钥仅保存在此单工具配置中，提取后可供其他工具和模板复用。",
+    "extractToVault": "提取为共享供应商",
+    "extracting": "正在提取…",
+    "extractedSuccess": "已提取为共享供应商「{{name}}」并完成关联。",
+    "copyKeyHint": "留空表示沿用「{{name}}」的密钥。",
+    "keyFromVault": "密钥由供应商库提供",
+    "vaultEmpty": "供应商库还是空的。在下方填写一次，供应商会随这份配置一起保存。",
+    "namedEndpoint": "Endpoint",
+    "namedEndpointLabel": "Endpoint",
+    "endpointNone": "自定义 Base URL（不使用 Endpoint）",
     "endpointOption": "{{label}}（{{key}}）",
-    "noEndpoints": "该 Provider 没有命名 endpoint，将使用下方 Base URL。",
+    "noEndpoints": "该供应商没有命名 Endpoint，请填写自定义 Base URL。",
     "quickFill": "快速填充：",
     "name": "配置名称",
     "namePlaceholder": "例如：openrouter-main",
     "renameHint": "修改后会同步更新当前激活状态和原生配置中的 Provider 标识。",
     "baseUrl": "API Base URL",
     "baseUrlPlaceholder": "https://api.example.com/v1",
-    "baseUrlFromVault": "Base URL 来自凭据库 endpoint「{{endpoint}}」。",
+    "baseUrlFromVault": "Base URL 来自供应商库的 Endpoint「{{endpoint}}」。",
     "apiKey": "API Key",
     "apiKeyKeep": "留空表示保持不变",
     "apiKeyRequiredPlaceholder": "必填",
-    "apiKeySharedHint": "已引用共享 Provider，密钥在「凭据库」中统一轮换。",
+    "apiKeySharedHint": "已引用共享供应商，密钥在「供应商与密钥」中统一轮换。",
     "dshOfficialApiKeyHint": "填写 DeepSeek 开放平台 API Key；它会安全写入 DSH 的 .credentials.yaml，并以 DEEPSEEK_API_KEY 被 DSH 的配置文件引用。",
     "fallbackModel": "回退模型（ANTHROPIC_MODEL）",
     "model": "模型",
     "fallbackModelPlaceholder": "可选；各档未匹配时使用，例如 glm-5",
     "modelPlaceholder": "例如：claude-sonnet-4-5",
+    "modelExample": "例如：{{example}}",
     "claudeModelHint": "留空则沿用 Claude Code 默认模型；可在下面分别映射各模型档位。",
     "notes": "备注（可选）",
     "advanced": "高级：原始配置",
@@ -367,33 +386,34 @@
       "baseUrlRequired": "请输入 API Base URL",
       "apiKeyRequired": "请输入 API Key",
       "modelRequired": "请输入模型名称",
-      "providerGone": "引用的 Provider 已不存在，请重新选择",
+      "providerGone": "引用的供应商已不存在，请重新选择",
       "endpointGone": "引用的 Endpoint 已不存在，请重新选择",
+      "providerRequired": "请选择供应商，或新建一个",
       "fieldRequired": "请填写{{label}}",
       "checkFields": "请检查标红的必填项或输入内容。"
     }
   },
   "vault": {
-    "title": "凭据库",
-    "intro": "Provider 条目集中保存 API Key（AES-256-GCM 加密，默认不显示明文），并附带可复用的 endpoint。配置档案可以引用这里的条目，而不是各自保存一份密钥。",
-    "createTitle": "新增 Provider",
+    "title": "供应商与密钥",
+    "intro": "供应商条目集中保存 API Key（AES-256-GCM 加密，默认不显示明文），并附带可复用的 Endpoint。工具配置和模板可以引用这里的条目，而不必各自保存一份密钥。",
+    "createTitle": "新增供应商",
     "editTitle": "编辑 {{name}}",
-    "formIntro": "配置凭据和可复用的命名 Endpoint；保存后返回凭据库列表。",
-    "loading": "正在读取凭据库…",
-    "entryCount_one": "{{count}} 个 Provider 条目",
-    "entryCount_other": "{{count}} 个 Provider 条目",
-    "add": "新增凭据",
-    "empty": "凭据库为空，先新增一个 Provider。",
+    "formIntro": "填写密钥和可复用的命名 Endpoint；保存后返回列表。",
+    "loading": "正在读取供应商与密钥…",
+    "entryCount_one": "{{count}} 个供应商",
+    "entryCount_other": "{{count}} 个供应商",
+    "add": "新增供应商",
+    "empty": "还没有供应商，先新增一个。",
     "keyConfigured": "密钥已配置",
     "keyMissing": "未配置密钥",
-    "noEndpoints": "没有命名 endpoint",
+    "noEndpoints": "没有命名 Endpoint",
     "reveal": "显示 {{name}} 的密钥",
     "hide": "隐藏 {{name}} 的密钥",
     "edit": "编辑 {{name}}",
     "delete": "删除 {{name}}",
     "close": "关闭",
-    "deleteTitle": "删除这个 Provider？",
-    "deleteBody": "将删除「{{name}}」。被配置档案引用的条目无法删除，请先移除引用。",
+    "deleteTitle": "删除这个供应商？",
+    "deleteBody": "将删除「{{name}}」。被模板或工具配置引用的条目无法删除，请先解除引用。",
     "deleted": "已删除。",
     "deleteFailed": "删除失败",
     "revealFailed": "无法读取密钥",
@@ -404,7 +424,7 @@
     "apiKeyRequiredPlaceholder": "必填",
     "notes": "备注（可选）",
     "endpoints": "命名 Endpoint（可选）",
-    "endpointsHint": "配置档案引用此 Provider 时可以选择某个 endpoint，其 Base URL 优先于配置自身的地址。",
+    "endpointsHint": "工具配置和模板引用此供应商时可以选择某个 Endpoint，其 Base URL 优先于配置自身的地址。",
     "noEndpointDrafts": "还没有 endpoint",
     "endpointKeyLabel": "Endpoint {{index}} 名称",
     "endpointKeyPlaceholder": "标识，如 default",
@@ -417,10 +437,10 @@
     "saving": "保存中…",
     "saveChanges": "保存修改",
     "updated": "已更新。",
-    "created": "已新增 Provider 条目。",
+    "created": "已新增供应商。",
     "saveFailed": "保存失败",
     "error": {
-      "nameRequired": "请输入 Provider 名称",
+      "nameRequired": "请输入供应商名称",
       "apiKeyRequired": "请输入 API Key",
       "endpointKeyRequired": "请输入 Endpoint 标识",
       "endpointKeyInvalid": "不能包含 / 或 \\，且最多 {{max}} 个字符",
@@ -429,7 +449,19 @@
       "checkFields": "请检查标红的必填项。"
     },
     "probeEndpointLabel": "选择要测试的 endpoint",
-    "probeFailed": "测试请求失败"
+    "probeFailed": "测试请求失败",
+    "quickFillPreset": "从常用供应商快速填充",
+    "quickCreateTitle": "新建供应商",
+    "quickCreateIntro": "填写 API Key 后保存到供应商库，当前渠道会立即用上它。",
+    "usageLabel": "引用情况",
+    "unused": "暂未被引用",
+    "usageTemplates_one": "{{count}} 个模板",
+    "usageTemplates_other": "{{count}} 个模板",
+    "usageProfiles_one": "{{count}} 个独立配置",
+    "usageProfiles_other": "{{count}} 个独立配置",
+    "usageTemplateNames": "模板：{{names}}",
+    "usageProfileNames": "配置：{{names}}",
+    "deleteBlocked": "先解除这些模板和配置的引用，才能删除。"
   },
   "activate": {
     "title": "激活配置？",
@@ -600,12 +632,20 @@
     "undoFailed": "撤销失败",
     "confirmUndo": "确认撤销",
     "kind": {
+      "favorite-capture": "收藏配置为模板",
+      "favorite-apply": "应用模板",
       "activate": "切换配置",
       "activate-official": "切回官方登录",
       "revoke": "移除 provider",
       "reapply": "重新写入",
       "import": "导入",
       "sync": "跨用户同步"
+    },
+    "note": {
+      "degradedRollback": "回滚过程中有文件未能恢复，请从备份手动恢复",
+      "undoneByUser": "已由用户撤销",
+      "recoveredRollback": "服务重启后自动回滚",
+      "recoveredRollbackFailed": "自动回滚失败：{{reason}}"
     },
     "state": {
       "prepared": "准备中",
@@ -673,8 +713,8 @@
       "officialProfileAlreadyExists": "DeepSeek 官方配置已存在，请直接编辑它"
     },
     "provider": {
-      "inUse_one": "该凭据正被 {{count}} 个配置引用，请先解除引用",
-      "inUse_other": "该凭据正被 {{count}} 个配置引用，请先解除引用",
+      "inUse_one": "该供应商正被 {{count}} 个配置引用，请先解除引用",
+      "inUse_other": "该供应商正被 {{count}} 个配置引用，请先解除引用",
       "credentialUnreadable": "无法读取凭据 {{id}} 的密钥",
       "notFound": "未找到 provider",
       "nameRequired": "请填写 provider 名称",
@@ -699,9 +739,9 @@
       "profilesInvalid": "导出文件中的配置数据无效",
       "profileNameInvalid": "导出文件包含无效的配置名称",
       "duplicateProfile": "导出文件包含重复的配置",
-      "providersInvalid": "导出文件中的凭据库数据无效",
-      "duplicateProvider": "导出文件包含重复的凭据库条目",
-      "providerMissing": "导出文件中的配置引用了不存在的凭据库条目",
+      "providersInvalid": "导出文件中的供应商库数据无效",
+      "duplicateProvider": "导出文件包含重复的供应商条目",
+      "providerMissing": "导出文件中的配置引用了不存在的供应商条目",
       "activeInvalid": "导出文件中的激活状态无效",
       "duplicateActive": "导出文件包含重复的激活状态",
       "activeProfileMissing": "导出文件中的激活状态引用了不存在的配置",
@@ -793,7 +833,7 @@
     "favoriteEffortUnset": "思考档位 {{from}} 在此工具的配置层没有对应值，将不设置",
     "favoriteStoreInvalid": "收藏文件损坏或版本不受支持",
     "favoriteLimitReached": "收藏数量已达上限",
-    "favoriteCredentialConsentRequired": "需要明确同意将内联密钥存入凭据库",
+    "favoriteCredentialConsentRequired": "需要明确同意将内联密钥存入供应商库",
     "favoriteBackupInvalid": "备份无效、已损坏或配置目录已改变，未恢复。",
     "favoriteBackupRecoveryFailed": "恢复回滚未完成，已暂停配置操作以保护数据。请检查文件权限后重试。",
     "favoriteBackupStale": "配置在预览后发生变化，请重新检查恢复影响。",
@@ -822,7 +862,8 @@
     "scan": {
       "profileGone": "配置已不在磁盘上，已跳过",
       "profileExists": "同名配置已存在，已跳过",
-      "importFailed": "导入失败：{{reason}}"
+      "importFailed": "导入失败：{{reason}}",
+      "pruneFailed": "清理失败：{{reason}}"
     },
     "favorite": {
       "probeFailed": "{{count}} 个渠道连通性探测失败；模板已保存。"
@@ -933,7 +974,7 @@
     },
     "sourceLabel": "选择来源",
     "sources": {
-      "scan": "本机现有配置",
+      "scan": "本机外部配置",
       "user": "其他本地用户",
       "file": "加密文件",
       "gist": "GitHub Gist"
@@ -966,7 +1007,7 @@
     "neverSynced": "尚未同步",
     "cloudGist": "云端 Gist：",
     "pushTitle": "上传到云端",
-    "pushIntro": "将当前机器的全部 Profiles 和凭据库加密备份到 GitHub 私有 Gist。",
+    "pushIntro": "将当前机器的全部 Profiles 和供应商库加密备份到 GitHub 私有 Gist。",
     "passphrase": "同步主密码",
     "passphrasePlaceholder": "用于端到端加密与解密的密码",
     "pushing": "正在加密并上传…",
@@ -991,40 +1032,62 @@
     "tokenScopeHint": "Token 需具备 gist 权限，才能读写加密配置文件。"
   },
   "import": {
-    "title": "导入已有配置",
-    "intro": "读取各支持的工具当前在磁盘上的配置，挑出可以接管的 provider。扫描和导入都不会改动它们的配置文件；导入后需要你手动激活才会真正写盘。",
-    "scanning": "正在读取现有配置…",
-    "failed": "导入失败",
-    "summary": "导入 {{imported}} 条，跳过 {{skipped}} 条，新建凭据 {{providersCreated}} 条",
-    "providerCount_one": "{{count}} 个 provider",
-    "providerCount_other": "{{count}} 个 provider",
-    "sourceMissing": "缺失",
+    "title": "本机未纳管配置",
+    "intro": "仅展示各客户端原生配置文件中尚未纳入 harness-switch 管理的条目：手写配置可「纳入配置库管理」，旧测试或废弃残留可「从原生配置移除」（自动备份，可随时撤销）。",
+    "scanning": "正在扫描客户端原生文件…",
+    "failed": "操作失败",
+    "summary": "已纳管 {{imported}} 条，跳过 {{skipped}} 条，新建凭据 {{providersCreated}} 条",
+    "pruneSummary": "已从原生配置移除 {{removed}} 条残留配置，跳过 {{skipped}} 条",
+    "harnessTabsLabel": "按客户端切换扫描结果",
+    "introHintLabel": "查看未纳管配置说明",
+    "filterAll": "全部 ({{count}})",
+    "filterExternal": "待纳管 ({{count}})",
+    "filterOrphan": "残留项 ({{count}})",
+    "selectAllVisible": "全选当前列表 ({{count}})",
+    "clearVisible": "取消当前选择",
+    "selectOrphans": "仅选残留项 ({{count}})",
+    "providerCount_one": "{{count}} 项待处理",
+    "providerCount_other": "{{count}} 项待处理",
+    "sourceMissing": "未创建",
     "sourceRead": "已读取",
     "sourceUnparsable": "无法解析",
     "select": "选择 {{name}}",
-    "inUse": "使用中",
+    "inUse": "当前生效",
+    "orphanBadge": "残留条目",
+    "orphanHint": "这是早期测试或已删模板留在原生文件中的残留路由，建议直接移除。",
     "nameTaken": "同名配置已存在",
-    "matchesProvider": "凭据已在库中：{{name}}",
+    "matchesProvider": "已在供应商库中：{{name}}",
     "noBaseUrl": "（没有 base url）",
     "keyOutsideConfig": "凭据不在配置文件里",
-    "profileName": "配置名称",
+    "profileName": "纳管后的配置名称",
     "credentialTarget": "凭据保存方式",
     "targetProfile": "存进这条配置自己",
-    "targetNewVault": "抽成新的凭据库条目",
-    "targetExisting": "关联已有凭据：{{name}}",
+    "targetNewVault": "提取为新的供应商条目",
+    "targetExisting": "关联已有供应商：{{name}}",
     "apiKeyFromEnv": "这个 provider 从环境变量读取凭据，配置文件里没有",
     "overwriteExisting": "覆盖同名的现有配置",
-    "selected": "已选择 {{count}} 条",
-    "selectPrompt": "勾选要接管的 provider",
+    "selected": "已选择 {{count}} 项",
+    "selectedAcross_one": "已选择 {{count}} 项（涉及 {{tools}} 个工具）",
+    "selectedAcross_other": "已选择 {{count}} 项（涉及 {{tools}} 个工具）",
+    "selectPrompt": "勾选条目后可纳入配置库管理，或从原生配置移除",
     "rescan": "重新扫描",
-    "importSelected": "导入所选"
+    "importSelected": "纳入配置库管理",
+    "importSelectedCount_one": "纳入配置库管理 ({{count}})",
+    "importSelectedCount_other": "纳入配置库管理 ({{count}})",
+    "pruneSelected": "从原生配置移除",
+    "pruneSelectedCount_one": "从原生配置移除 ({{count}})",
+    "pruneSelectedCount_other": "从原生配置移除 ({{count}})",
+    "pruneConfirmTitle": "从原生配置文件中移除所选条目？",
+    "pruneConfirmBody": "将从对应工具的原生配置文件中移除所选的 {{count}} 个未纳管条目。写入前会自动创建快照，随时可在操作记录中撤销。",
+    "pruneConfirmAction": "确认移除"
   },
   "scan": {
     "note": {
-      "unsupported": "该工具暂不支持扫描导入",
+      "unsupported": "该工具暂不支持扫描",
       "noConfigFiles": "磁盘上没有找到该工具的配置文件",
-      "unparsable": "配置文件存在但无法解析，导入前请先修复它",
-      "noCandidates": "配置文件里没有找到可导入的 provider"
+      "unparsable": "配置文件存在但无法解析，操作前请先修复它",
+      "noCandidates": "原生配置文件里没有可接管的外部 provider",
+      "allManaged": "原生文件中的配置均已纳入 harness-switch 管理"
     }
   },
   "common": {
@@ -1034,17 +1097,6 @@
     "closeDialog": "关闭对话框",
     "apiKey": "API 密钥",
     "listSeparator": "、"
-  },
-  "preset": {
-    "anthropicApi": "Anthropic API",
-    "zaiAnthropic": "Z.AI（Anthropic 兼容）",
-    "moonshotAnthropic": "Moonshot（Anthropic 兼容）",
-    "deepseekAnthropic": "DeepSeek（Anthropic 兼容）",
-    "openrouter": "OpenRouter",
-    "zai": "Z.AI",
-    "moonshot": "Moonshot",
-    "deepseek": "DeepSeek",
-    "cliproxyResponses": "CLIProxy（Responses）"
   },
   "probe": {
     "action": "测试连接",
@@ -1087,7 +1139,7 @@
     "connections": "模型连接",
     "connection": "选择渠道",
     "label": "渠道标签",
-    "endpoint": "凭据库端点",
+    "endpoint": "供应商库端点",
     "protocol": "协议",
     "protocolMultiHint": "同一地址可同时勾选多种协议，Claude / Codex 会各自选用需要的那种，无需再建一份连接。",
     "model": "精确请求模型 ID",
@@ -1140,7 +1192,7 @@
     "failed": "失败，请重新预览",
     "skipped": "未执行，请重新预览",
     "capture": "从已有配置创建模板",
-    "extractCredential": "同意将内联密钥存入凭据库并复用",
+    "extractCredential": "同意将内联密钥存入供应商库并复用",
     "linkSource": "关联来源配置",
     "search": "搜索名称、模型或渠道",
     "loading": "正在加载收藏…",
@@ -1159,7 +1211,7 @@
       "anthropicMessages": "Anthropic Messages"
     },
     "connectionsEmpty": "还没有渠道。添加一个供应商渠道，或先保存为待连接模板。",
-    "addProvider": "添加供应商",
+    "addProvider": "+ 新建供应商…",
     "advancedSummary": "默认：{{value}} · 可修改",
     "suggestedValue": "建议 {{value}}",
     "createChoice": {
@@ -1174,9 +1226,8 @@
     "presets": {
       "title": "选择供应商",
       "back": "返回",
-      "providerHint": "填写服务商账号的 API Key。它会保存在凭据库中，后续模板可直接复用。",
+      "providerHint": "填写服务商账号的 API Key。它会保存在供应商库中，后续模板可直接复用。",
       "createProvider": "连接供应商",
-      "baseUrl": "服务地址",
       "deepseek": "DeepSeek",
       "zhipu": "智谱 GLM",
       "kimi": "Kimi（月之暗面）",
@@ -1212,7 +1263,7 @@
     "backupCreated": "已创建恢复点",
     "backupRestored": "已恢复；恢复前的状态也已备份，可随时撤回",
     "backupEmpty": "还没有恢复点，首次变更前会自动创建。",
-    "restoreScope": "将当前用户的全部收藏、配置档案、凭据库、激活记录和五种工具的原生配置恢复到此时刻，覆盖此后修改。恢复前会再次备份当前状态；管理后台的登录会话和密码不变。",
+    "restoreScope": "将当前用户的全部收藏、配置档案、供应商库、激活记录和五种工具的原生配置恢复到此时刻，覆盖此后修改。恢复前会再次备份当前状态；管理后台的登录会话和密码不变。",
     "restore": "查看恢复影响",
     "restoreConfirm": "确认恢复",
     "cancel": "取消",
@@ -1282,7 +1333,7 @@
     "restoreArea": {
       "favorites": "全部模型收藏",
       "profiles": "全部工具的配置档案",
-      "vault": "供应商与凭据库",
+      "vault": "供应商与密钥",
       "active": "当前激活记录",
       "env": "环境变量文件"
     },
@@ -1385,7 +1436,7 @@
       "missingProfile": "配置暂不可用，请刷新后重试。"
     },
     "connectionDetails": "服务地址与接口协议",
-    "connectionDetailsHint": "这里显示此连接使用的服务地址，并可调整接口协议。服务地址在凭据库中管理；协议通常无需修改，自定义服务请以供应商文档为准。",
+    "connectionDetailsHint": "这里显示此连接使用的服务地址，并可调整接口协议。服务地址在供应商库中管理；协议通常无需修改，自定义服务请以供应商文档为准。",
     "connectionCapabilities": "按连接单独设置",
     "connectionCapabilitiesHint": "下面显示各连接最终使用的能力。只有供应商或模型存在差异时才需要修改；单独设置的值优先于模板默认值。",
     "catalogFallbackAvailable": "暂时无法获取列表，可使用预设或手动输入。",
@@ -1607,7 +1658,46 @@
     "restore": "全局恢复到此时",
     "protection": "恢复前会自动保存当前状态。",
     "currentDescription": "这里展示当前生效的工具配置。可以先手动备份，也可以从时间线选择一个历史恢复点。",
-    "selectHint": "选择左侧恢复点，即可查看覆盖、删除和新增的文件。"
+    "selectHint": "选择左侧恢复点，即可查看覆盖、删除和新增的文件。",
+    "tabs": {
+      "label": "切换历史视图",
+      "checkpoints": "全局检查点",
+      "operations": "单步撤销记录",
+      "audit": "安全审计"
+    },
+    "operationsSubtitle": "WAL 事务日志：每次写入原生文件前先记录快照与配置库变更，撤销会将磁盘文件与「当前激活」状态原子回退。",
+    "operationsAllTools": "全部工具",
+    "auditSubtitle": "记录身份认证、密码变更、密钥明文查看与跨账号切换等不涉及原生文件改写的安全事件。",
+    "auditEmpty": "还没有安全审计记录",
+    "auditUser": "操作账户：{{user}}",
+    "auditEvents": {
+      "auth": {
+        "login": {
+          "succeeded": "Web 登录成功",
+          "failed": "Web 登录密码错误",
+          "locked": "登录失败过多触发临时锁定"
+        },
+        "logout": "退出登录",
+        "password": {
+          "changed": "修改 Web 访问密码",
+          "rejected": "修改密码被拒绝（原密码错误）"
+        }
+      },
+      "user": {
+        "selected": "切换管理的目标本地用户"
+      },
+      "provider": {
+        "credential": {
+          "revealed": "查看供应商库 API Key 明文"
+        }
+      },
+      "profile": {
+        "activated": "切换激活配置档案",
+        "official": {
+          "activated": "切换回官方账号登录"
+        }
+      }
+    }
   },
   "validation": {
     "nameRequired": "名称不能为空",
@@ -1722,5 +1812,19 @@
       "drifted": "工具中的模型配置已发生变化，请预览差异后再应用。",
       "invalid": "暂时无法比较工具配置，请检查文件后重新预览。"
     }
+  },
+  "commandPalette": {
+    "trigger": "快速切换",
+    "title": "命令面板",
+    "placeholder": "搜索工具、配置档案、模板或操作…",
+    "empty": "没有匹配的工具、配置或命令",
+    "groupSwitch": "立即切换配置",
+    "groupHarnesses": "前往工具",
+    "groupTemplates": "跨工具模板",
+    "groupActions": "导航与操作",
+    "newProfileFor": "为 {{harness}} 新建配置",
+    "createTemplate": "新建跨工具模板",
+    "openTemplate": "打开模板 · {{name}}",
+    "hint": "↑↓ 选择 · Enter 执行 · Esc 关闭"
   }
 }

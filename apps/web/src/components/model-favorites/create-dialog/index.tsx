@@ -5,7 +5,8 @@ import {
   type ProviderPublic,
 } from '@seaveyon/harness-switch-shared';
 import { ArrowDownToLine, PencilLine, Zap } from 'lucide-react';
-import { useState } from 'react';
+import { useRef, useState } from 'react';
+import { ProviderForm, type ProviderFormResult } from '@/components/provider-creator';
 import { Button } from '@/components/ui/button';
 import {
   Dialog,
@@ -15,12 +16,9 @@ import {
   DialogTitle,
 } from '@/components/ui/dialog';
 import { useTranslation } from '@/lib/i18n';
-import { errorLine, lineText } from '@/lib/messages';
+import { matchPresetConnections } from '@/lib/preset-connections';
 import { useAppStore } from '@/stores/app-store';
 import { DiscardDraftDialog } from '../discard-draft-dialog';
-import { matchPresetConnections } from '../preset-connections';
-
-import { PresetProviderForm } from './provider-form';
 
 type Step =
   | { kind: 'choice' }
@@ -46,17 +44,13 @@ export function FavoriteCreateDialog({
 }) {
   const { t } = useTranslation();
   const providers = useAppStore((state) => state.providers) ?? [];
-  const createProvider = useAppStore((state) => state.createProvider);
   const [step, setStep] = useState<Step>({ kind: 'choice' });
-  const [name, setName] = useState('');
-  const [apiKey, setApiKey] = useState('');
-  const [endpointKey, setEndpointKey] = useState('');
-  const [busy, setBusy] = useState(false);
-  const [error, setError] = useState('');
   const [discardOpen, setDiscardOpen] = useState(false);
   const [discardAction, setDiscardAction] = useState<'back' | 'close'>('close');
+  /** Whether the provider form holds anything, which is what leaving that step throws away. */
+  const providerDirty = useRef(false);
   const leave = (action: 'back' | 'close') => {
-    setApiKey('');
+    providerDirty.current = false;
     if (action === 'back') {
       setStep({ kind: 'preset' });
     } else {
@@ -64,13 +58,7 @@ export function FavoriteCreateDialog({
     }
   };
   const requestLeave = (action: 'back' | 'close') => {
-    if (busy) {
-      return;
-    }
-    if (
-      step.kind === 'provider' &&
-      (apiKey || name !== t(step.preset.nameKey) || endpointKey !== step.preset.endpoints[0]!.key)
-    ) {
+    if (step.kind === 'provider' && providerDirty.current) {
       setDiscardAction(action);
       setDiscardOpen(true);
     } else {
@@ -78,10 +66,7 @@ export function FavoriteCreateDialog({
     }
   };
   const startProvider = (preset: ProviderPreset) => {
-    setName(t(preset.nameKey));
-    setApiKey('');
-    setEndpointKey(preset.endpoints[0]!.key);
-    setError('');
+    providerDirty.current = false;
     setStep({ kind: 'provider', preset });
   };
   const choosePreset = (preset: ProviderPreset) => {
@@ -95,26 +80,14 @@ export function FavoriteCreateDialog({
       startProvider(preset);
     }
   };
-  const createInline = async (preset: ProviderPreset) => {
-    const endpoint = preset.endpoints.find((candidate) => candidate.key === endpointKey);
-    if (!endpoint) {
-      return;
-    }
-    setBusy(true);
-    setError('');
-    try {
-      const provider = await createProvider({
-        name: name.trim(),
-        apiKey: apiKey.trim(),
-        endpoints: [{ key: endpoint.key, baseUrl: endpoint.baseUrl }],
-      });
-      setApiKey('');
-      onPreset(preset, provider, endpoint.key, endpoint.protocol);
-    } catch (cause) {
-      setError(lineText(t, errorLine(cause)));
-    } finally {
-      setBusy(false);
-    }
+  /** Hands the saved entry to the editor, bound to the endpoint the form settled on. */
+  const adopted = (result: ProviderFormResult, startedFrom: ProviderPreset) => {
+    // The form allows swapping the preset while filling it in, so the last pick wins.
+    const preset = PROVIDER_PRESETS.find((item) => item.id === result.presetId) ?? startedFrom;
+    const protocol =
+      preset.endpoints.find((endpoint) => endpoint.key === result.endpointKey)?.protocol ??
+      preset.endpoints[0]!.protocol;
+    onPreset(preset, result.provider, result.endpointKey, protocol);
   };
   const choices = [
     {
@@ -230,18 +203,18 @@ export function FavoriteCreateDialog({
             </div>
           ) : null}
           {step.kind === 'provider' ? (
-            <PresetProviderForm
-              preset={step.preset}
-              name={name}
-              setName={setName}
-              apiKey={apiKey}
-              setApiKey={setApiKey}
-              endpointKey={endpointKey}
-              setEndpointKey={setEndpointKey}
-              busy={busy}
-              error={error}
-              onBack={() => requestLeave('back')}
-              onCreate={() => void createInline(step.preset)}
+            <ProviderForm
+              mode="quick"
+              entry={null}
+              presets={PROVIDER_PRESETS}
+              initialPreset={step.preset}
+              cancelLabel={t('favorites.presets.back')}
+              submitLabel={t('favorites.presets.createProvider')}
+              onDirtyChange={(dirty) => {
+                providerDirty.current = dirty;
+              }}
+              onCancel={() => requestLeave('back')}
+              onSaved={(result) => adopted(result, step.preset)}
             />
           ) : null}
         </DialogContent>

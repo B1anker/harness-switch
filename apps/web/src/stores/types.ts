@@ -1,5 +1,4 @@
 import type { StateCreator } from 'zustand';
-import type { BackupSlice } from './slices/backups';
 import type { GithubSlice } from './slices/github';
 import type { HarnessSlice } from './slices/harnesses';
 import type { InsightSlice } from './slices/insights';
@@ -21,7 +20,6 @@ export type AppState = FavoriteSlice &
   ToolModelsSlice &
   SessionSlice &
   HarnessSlice &
-  BackupSlice &
   ProviderSlice &
   ProbeSlice &
   InsightSlice &

@@ -22,6 +22,7 @@ export type FieldControlProps = {
 export function FormField({
   id,
   label,
+  action,
   error,
   hint,
   className,
@@ -30,17 +31,28 @@ export function FormField({
 }: {
   id: string;
   label: React.ReactNode;
+  action?: React.ReactNode;
   error?: string;
   hint?: React.ReactNode;
   className?: string;
   labelClassName?: string;
   children: (control: FieldControlProps) => React.ReactNode;
 }) {
+  const hiddenLabel = !action && labelClassName?.includes('sr-only');
   return (
-    <div className={cn('space-y-2', className)}>
-      <Label htmlFor={id} className={labelClassName}>
-        {label}
-      </Label>
+    <div className={cn('space-y-1.5', className)}>
+      {hiddenLabel ? (
+        <Label htmlFor={id} className={labelClassName}>
+          {label}
+        </Label>
+      ) : (
+        <div className="flex h-5 items-center justify-between gap-2">
+          <Label htmlFor={id} className={labelClassName}>
+            {label}
+          </Label>
+          {action}
+        </div>
+      )}
       {children(controlProps(id, error))}
       <FieldError id={id}>{error}</FieldError>
       {hint ? <p className="text-xs text-muted-foreground">{hint}</p> : null}

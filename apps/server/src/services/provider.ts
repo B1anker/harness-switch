@@ -1,5 +1,8 @@
 import type {
   CompletionProtocol,
+  ExtractProfileProviderRequest,
+  ExtractProfileProviderResponse,
+  HarnessId,
   LocalizedMessage,
   ProbeResult,
   ProviderMutationResponse,
@@ -32,9 +35,21 @@ export interface IProviderService {
   update(id: string, input: UpdateProviderRequest): ProviderMutationResponse;
   remove(id: string): void;
   probe(id: string, options: ProviderProbeOptions): Promise<ProbeResult>;
+  /**
+   * Moves a saved profile's inline credential into a new vault entry and rebinds the
+   * profile to it. The key is decrypted and re-encrypted here; it never leaves the server.
+   */
+  extractFromProfile(
+    harness: HarnessId,
+    name: string,
+    input: ExtractProfileProviderRequest,
+  ): ExtractProfileProviderResponse;
 }
 
 export const IProviderService = createDecorator<IProviderService>('providerService');
+
+/** The endpoint key an extracted profile gets when the caller names none. */
+const EXTRACTED_ENDPOINT_KEY = 'main';
 
 /**
  * The write-side workflows of `/api/providers`.
@@ -168,6 +183,65 @@ export class ProviderService implements IProviderService {
     this.vault.remove(id);
   }
 
+  extractFromProfile(
+    harness: HarnessId,
+    name: string,
+    input: ExtractProfileProviderRequest,
+  ): ExtractProfileProviderResponse {
+    this.harnesses.require(harness);
+    const profile = this.profiles.get(harness, name);
+    if (!profile) {
+      throw new HttpError(404, 'profile not found', { code: ERROR_CODES.profileNotFound });
+    }
+    // Already moved, whether by an earlier request or by one whose answer never arrived.
+    // Reporting the current state keeps a repeated call from failing, or from filing the
+    // same credential under a second entry.
+    const bound = referencedEntry(this.vault, profile.providerId);
+    if (bound) {
+      return { provider: bound, profile };
+    }
+    const { apiKey, baseUrl } = this.profiles.decrypt(harness, name);
+    if (!apiKey) {
+      throw new HttpError(400, 'apiKey is required', { code: ERROR_CODES.profileApiKeyRequired });
+    }
+    const endpointKey = input.endpointKey?.trim() || EXTRACTED_ENDPOINT_KEY;
+    const provider = this.vault.create({
+      name: input.providerName?.trim() || profile.name,
+      apiKey,
+      // A profile with no base URL yields a key-only entry, which the vault editor allows.
+      ...(baseUrl ? { endpoints: [{ key: endpointKey, baseUrl }] } : {}),
+    });
+    let updated;
+    try {
+      // The live files are rendered from the decrypted values, and those are the same
+      // before and after, so an active profile needs no re-apply here.
+      updated = this.profiles.upsert(
+        harness,
+        {
+          name,
+          providerId: provider.id,
+          ...(baseUrl ? { providerEndpoint: endpointKey } : {}),
+        },
+        false,
+      );
+    } catch (error) {
+      // The rebind was refused, so nothing references the new entry yet. Removing it puts
+      // the vault back where it was and lets a retry start clean.
+      try {
+        this.vault.remove(provider.id);
+      } catch (cleanupError) {
+        this.log.error(
+          `extract provider: could not remove the unused entry ${provider.id}`,
+          cleanupError,
+        );
+      }
+      throw error;
+    }
+    // Names and ids only: the key that moved is the one thing this line must never carry.
+    this.log.info(`moved the inline credential of ${harness}/${name} into provider ${provider.id}`);
+    return { provider, profile: updated };
+  }
+
   async probe(id: string, options: ProviderProbeOptions): Promise<ProbeResult> {
     const apiKey = this.vault.decrypt(id);
     const baseUrl = endpointBaseUrl(this.vault.get(id), options.endpoint);
@@ -196,4 +270,23 @@ function endpointBaseUrl(entry: ProviderPublic, endpointKey: string | undefined)
     }
   }
   return entry.endpoints[0]?.baseUrl ?? null;
+}
+
+/**
+ * The vault entry a profile's `providerId` names, or undefined when none does. A profile
+ * whose entry was lost keeps its cached inline key, and that is what gets extracted, so a
+ * dangling reference must read as "not moved yet" rather than as a missing provider.
+ */
+function referencedEntry(vault: IVaultService, id: string | undefined): ProviderPublic | undefined {
+  if (!id) {
+    return undefined;
+  }
+  try {
+    return vault.get(id);
+  } catch (error) {
+    if (error instanceof HttpError && error.status === 404) {
+      return undefined;
+    }
+    throw error;
+  }
 }

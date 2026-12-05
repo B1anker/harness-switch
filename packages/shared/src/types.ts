@@ -247,6 +247,7 @@ export type TargetFilesResponse = {
 export type ActivateResponse = {
   ok: true;
   envFile: string;
+  operationId?: string;
   /** Non-fatal problems from steps that ran after the switch already committed. */
   warnings: LocalizedMessage[];
 };
@@ -398,6 +399,13 @@ export type ProviderMutationResponse = {
   provider: ProviderPublic;
   /** Non-fatal problems while re-applying profiles that reference this entry. */
   warnings: LocalizedMessage[];
+};
+
+/** A saved profile's inline credential after it was moved into a vault entry. */
+export type ExtractProfileProviderResponse = {
+  provider: ProviderPublic;
+  /** The profile as it stands now, bound to `provider`. Never carries the key. */
+  profile: ProfilePublic;
 };
 
 /* ------------------------------------------------------------------ */
@@ -558,6 +566,10 @@ export type ScanCandidate = {
   conflictsWith?: string;
   /** Set when a vault entry already holds this exact credential. */
   matchesProvider?: string;
+  /** True when this entry has an internal hsw-* id no longer owned by any saved profile/template. */
+  orphan?: boolean;
+  /** True when this additive entry can be cleanly removed from the tool's native file. */
+  removable?: boolean;
 };
 
 export type ScanHarnessResult = {
@@ -581,6 +593,13 @@ export type ScanImportResponse = {
   skipped: number;
   providersCreated: number;
   /** Non-fatal problems; the successful selections are still saved. */
+  warnings: LocalizedMessage[];
+};
+
+export type ScanPruneResponse = {
+  ok: true;
+  removed: number;
+  skipped: number;
   warnings: LocalizedMessage[];
 };
 
@@ -651,8 +670,11 @@ export type OperationReceipt = {
   metadata: OperationMetadataKey[];
   /** False once the snapshot has been rotated away or the operation was already undone. */
   undoable: boolean;
-  /** Why a recovery could not finish cleanly. */
+  /** Why a recovery could not finish cleanly, or how it was settled. */
   note?: string;
+  noteCode?: string;
+  noteData?: MessageParams;
+  noteMsg?: string;
 };
 
 export type OperationsResponse = {

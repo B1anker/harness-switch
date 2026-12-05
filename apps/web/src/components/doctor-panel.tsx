@@ -94,7 +94,7 @@ export function HealthBanner({ harness }: DoctorPanelProps) {
   return (
     <section
       className={cn(
-        'rounded-2xl border p-5 shadow-[0_12px_34px_-28px_rgb(36_39_70/0.38)]',
+        'rounded-xl border p-4',
         severe
           ? 'border-destructive/40 bg-destructive/5'
           : 'border-amber-500/40 bg-amber-500/5 dark:bg-amber-500/10',

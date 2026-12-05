@@ -2,23 +2,16 @@ import { catalogKey, ERROR_CODES, type ToolModelsPreview } from '@seaveyon/harne
 import { FileCode2 } from 'lucide-react';
 import { ConfigDiffs } from '@/components/config-diff';
 import { Alert } from '@/components/ui/alert';
-import { Button } from '@/components/ui/button';
 import { useTranslation } from '@/lib/i18n';
 
-export function ModelsPreview({
-  preview,
-  onApply,
-}: {
-  preview: ToolModelsPreview;
-  onApply?(): void;
-}) {
+export function ModelsPreview({ preview }: { preview: ToolModelsPreview }) {
   const { t } = useTranslation();
   const missingLevels = preview.items.filter((item) =>
     item.warnings.some((warning) => warning.code === ERROR_CODES.favoriteReasoningLevelsMissing),
   );
   const selected = preview.items.find((item) => item.id === preview.defaultItemId);
   return (
-    <div className="space-y-4 rounded-xl border border-primary/30 bg-primary/5 p-4">
+    <div className="space-y-4 rounded-lg border border-primary/25 bg-primary/[0.04] p-4">
       <h4 className="font-semibold">{t('toolModels.previewTitle')}</h4>
       <p className="text-sm">
         {t('toolModels.previewCount', {
@@ -70,14 +63,12 @@ export function ModelsPreview({
           intent="apply"
           files={preview.files.map((file) => ({
             path: file.key,
-            // The server hands back '' for a file that is not on disk yet.
             existed: file.before !== '',
             currentContent: file.before || null,
             content: file.after,
           }))}
         />
       </div>
-      {onApply ? <Button onClick={onApply}>{t('toolModels.apply')}</Button> : null}
     </div>
   );
 }

@@ -1,14 +1,14 @@
 import { expect, test } from '@rstest/core';
-import type { FieldSpec, PreviewTarget } from '@seaveyon/harness-switch-shared';
+import type { FieldSpec, PreviewTarget, ProviderPublic } from '@seaveyon/harness-switch-shared';
 import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { ProfileDialog } from '@/components/profile-dialog';
 import { i18n } from '@/lib/i18n';
 import { harnessFixture, profileFixture, setStoreState, stubStoreActions } from './support';
 
-type Recorded = { created: unknown[][]; updated: unknown[][] };
+type Recorded = { created: unknown[][]; updated: unknown[][]; providers: unknown[][] };
 
 function setup(preview: PreviewTarget[] = []): Recorded {
-  const recorded: Recorded = { created: [], updated: [] };
+  const recorded: Recorded = { created: [], updated: [], providers: [] };
   setStoreState({
     providers: [],
     createProfile: async (...args: unknown[]) => {
@@ -19,8 +19,22 @@ function setup(preview: PreviewTarget[] = []): Recorded {
     },
     previewProfile: async () => preview,
     loadProviders: async () => {},
+    // Nothing in this file submits a provider; the default-flow tests live next door.
+    createProvider: async (...args: unknown[]): Promise<ProviderPublic> => {
+      recorded.providers.push(args);
+      throw new Error('this file keeps its keys inline');
+    },
+    probeDraft: async () => ({ ok: true, models: [] }),
   });
   return recorded;
+}
+
+/**
+ * These tests are about the fields around the connection, so they keep the key on the
+ * profile. The default — filing it as a provider — is covered in profile-dialog-provider.
+ */
+function goInline() {
+  fireEvent.click(screen.getByRole('button', { name: '仅此配置独立填写' }));
 }
 
 function fill(label: string, value: string) {
@@ -37,7 +51,6 @@ test('renders the harness specific fields the server described', () => {
   fireEvent.pointerDown(select, { button: 0, pointerType: 'mouse' });
   expect(screen.getByRole('option', { name: /^ANTHROPIC_AUTH_TOKEN/ })).toBeInTheDocument();
   expect(screen.getByRole('option', { name: /^ANTHROPIC_API_KEY/ })).toBeInTheDocument();
-  expect(screen.getByText(/settings\.json/)).toBeInTheDocument();
 });
 
 test('explains that a DeepSeek official profile accepts an official API key', () => {
@@ -133,6 +146,7 @@ test('selecting an option updates the controlled extra field', async () => {
   fireEvent.pointerDown(select, { button: 0, pointerType: 'mouse' });
   fireEvent.click(screen.getByRole('option', { name: /^ANTHROPIC_API_KEY/ }));
 
+  goInline();
   fill('配置名称', 'component-select');
   fill('API Base URL', 'https://api.example.com/v1');
   fill('API Key', 'sk-test');
@@ -212,6 +226,7 @@ test('validates the adapter model and required dynamic fields consistently', () 
 test('creating submits the core fields together with the field defaults', async () => {
   const recorded = setup();
   render(<ProfileDialog harness={harnessFixture()} profile={null} onOpenChange={() => {}} />);
+  goInline();
 
   fill('配置名称', 'openrouter-main');
   fill('API Base URL', 'https://api.example.com/v1');
@@ -313,9 +328,11 @@ test('a preset fills the base url and the model in one click', () => {
   setup();
   render(<ProfileDialog harness={harnessFixture()} profile={null} onOpenChange={() => {}} />);
 
-  fireEvent.click(screen.getByRole('button', { name: 'Z.AI（Anthropic 兼容）' }));
+  fireEvent.click(screen.getByRole('button', { name: '智谱 GLM' }));
 
-  expect(screen.getByLabelText('API Base URL')).toHaveValue('https://api.z.ai/api/anthropic');
+  expect(screen.getByLabelText('API Base URL')).toHaveValue(
+    'https://open.bigmodel.cn/api/anthropic',
+  );
   expect(screen.getByLabelText('回退模型（ANTHROPIC_MODEL）')).toHaveValue('glm-4.6');
 });
 
@@ -330,11 +347,26 @@ test('keeps the title and close action outside the scroll area and puts Provider
   const close = screen.getByRole('button', { name: '关闭对话框' });
 
   expect(content).toHaveClass('overflow-hidden');
-  expect(content).toHaveClass('sm:max-w-[1120px]');
+  expect(content).toHaveClass('sm:max-w-4xl');
   expect(scroll).toHaveClass('overflow-y-auto');
   expect(scroll?.contains(heading)).toBe(false);
   expect(scroll?.contains(close)).toBe(false);
   expect(scroll?.firstElementChild).toBe(provider);
+});
+
+test('sizes standard non-Claude profile dialogs to a compact two-column width', () => {
+  setup();
+  render(
+    <ProfileDialog
+      harness={harnessFixture({ id: 'codex', label: 'Codex CLI', fields: [] })}
+      profile={null}
+      onOpenChange={() => {}}
+    />,
+  );
+
+  const heading = screen.getByRole('heading', { name: '新增 Codex CLI 配置' });
+  const content = heading.closest('[data-slot="dialog-content"]');
+  expect(content).toHaveClass('sm:max-w-[720px]');
 });
 
 test('groups Claude model mappings into a wide role, display name, model and 1M grid', () => {
@@ -417,6 +449,7 @@ test('does not repeat the 1M fields as generic fields outside the mapping grid',
 test('checking a 1M box submits the string the adapter reads', async () => {
   const recorded = setup();
   render(<ProfileDialog harness={harnessFixture()} profile={null} onOpenChange={() => {}} />);
+  goInline();
 
   fill('配置名称', 'one-m-main');
   fill('API Base URL', 'https://api.example.com/v1');
@@ -636,6 +669,9 @@ test('shows the reason a save failed instead of closing silently', async () => {
       throw new Error('profile already exists');
     },
     loadProviders: async () => {},
+    createProvider: async () => {
+      throw new Error('the inline path must not create a provider');
+    },
   });
   const closes: boolean[] = [];
   render(
@@ -645,6 +681,7 @@ test('shows the reason a save failed instead of closing silently', async () => {
       onOpenChange={(open) => closes.push(open)}
     />,
   );
+  goInline();
 
   fill('配置名称', 'openrouter-main');
   fill('API Base URL', 'https://api.example.com/v1');
@@ -655,7 +692,7 @@ test('shows the reason a save failed instead of closing silently', async () => {
   expect(closes).toEqual([]);
 });
 
-test('explains that an additive harness keeps the providers written by hand', () => {
+test('keeps the header divider while leaving provider-reference-fields unbordered and non-shrinking', () => {
   setup();
   render(
     <ProfileDialog
@@ -665,7 +702,15 @@ test('explains that an additive harness keeps the providers written by hand', ()
     />,
   );
 
-  expect(screen.getByText(/不会删除你手写的其他 provider/)).toBeInTheDocument();
+  const heading = screen.getByRole('heading', { name: '新增 Kimi Code 配置' });
+  const header = heading.closest('[data-slot="dialog-header"]');
+  const content = heading.closest('[data-slot="dialog-content"]');
+  const provider = content?.querySelector('[data-slot="provider-reference-fields"]');
+  expect(screen.queryByText(/保存后会写入/)).toBeNull();
+  expect(header).toHaveClass('border-b');
+  expect(provider).toHaveClass('shrink-0');
+  expect(provider).not.toHaveClass('overflow-hidden');
+  expect(provider).not.toHaveClass('border');
 });
 
 test('stubStoreActions keeps the dialog from reaching the network', () => {

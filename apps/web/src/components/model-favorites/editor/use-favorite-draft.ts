@@ -2,20 +2,21 @@ import {
   type FavoriteConnection,
   type FavoriteInput,
   type ModelFacts,
+  type ProviderPublic,
   syncConnectionProtocols,
 } from '@seaveyon/harness-switch-shared';
-import { useEffect, useRef, useState } from 'react';
+import { useRef, useState } from 'react';
+import { presetFactsForConnection, presetProtocolForUrl } from '@/lib/preset-connections';
 import { useAppStore } from '@/stores/app-store';
 import { type InferredFacts, NEW_TEMPLATE_FACTS, updateConnectionFacts } from '../draft-facts';
-import { presetFactsForConnection, presetProtocolForUrl } from '../preset-connections';
 import { pruneFavoriteDraft, selectGroupModels } from './model-groups';
 
-function emptyConnection(providerId = '', endpointKey = ''): FavoriteConnection {
+function emptyConnection(): FavoriteConnection {
   return {
     id: crypto.randomUUID(),
     label: '',
-    providerId,
-    endpointKey,
+    providerId: '',
+    endpointKey: '',
     ...syncConnectionProtocols(['openai-responses']),
     requestModelId: '',
     factOverrides: {},
@@ -55,62 +56,44 @@ export function useFavoriteDraft(
   const baseline = useRef(JSON.stringify(draft));
   const inferred = useRef<InferredFacts>({});
   /**
-   * Which channel asked for a new vault entry: a connection id, null for "append a new
-   * channel", undefined for "vault closed". The baseline lets the effect below spot the
-   * entry the user just created and select it.
+   * Which channel asked for a new provider: a connection id, null for "append a new
+   * channel", undefined for "the creator is closed".
    */
-  const [vaultTarget, setVaultTarget] = useState<string | null | undefined>(undefined);
-  const vaultBaseline = useRef<string[]>([]);
-  const openVault = (target: string | null) => {
-    vaultBaseline.current = providers.map((provider) => provider.id);
-    setVaultTarget(target);
-  };
-  useEffect(() => {
-    if (vaultTarget === undefined) {
-      return;
-    }
-    const created = providerList?.find((provider) => !vaultBaseline.current.includes(provider.id));
-    if (!created) {
-      return;
-    }
-    const endpoint = created.endpoints[0];
-    const endpointKey = endpoint?.key ?? '';
+  const [creatorTarget, setCreatorTarget] = useState<string | null | undefined>(undefined);
+  const openProviderCreator = (target: string | null) => setCreatorTarget(target);
+  /**
+   * Binds the entry the creator just saved to the channel that asked for it, so nobody has
+   * to reopen a dropdown and look for what they just made. Every channel of a model group
+   * moves together, as it does when the provider is picked by hand.
+   */
+  const bindCreatedProvider = (provider: ProviderPublic, endpointKey: string) => {
+    const endpoint = provider.endpoints.find((entry) => entry.key === endpointKey);
     const protocol = endpoint ? presetProtocolForUrl(endpoint.baseUrl) : undefined;
+    const patch = {
+      providerId: provider.id,
+      endpointKey,
+      ...(protocol ? syncConnectionProtocols([protocol]) : {}),
+    };
     setDraft((current) => {
-      if (vaultTarget === null) {
+      if (creatorTarget === null) {
         return {
           ...current,
-          connections: [
-            ...current.connections,
-            {
-              ...emptyConnection(created.id, endpointKey),
-              ...(protocol ? syncConnectionProtocols([protocol]) : {}),
-            },
-          ],
+          connections: [...current.connections, { ...emptyConnection(), ...patch }],
         };
       }
-      const target = current.connections.find((entry) => entry.id === vaultTarget);
+      const target = current.connections.find((entry) => entry.id === creatorTarget);
       let next = current;
       for (const entry of current.connections.filter(
         (candidate) => (candidate.groupId ?? candidate.id) === (target?.groupId ?? target?.id),
       )) {
-        const result = updateConnectionFacts(
-          next,
-          entry.id,
-          {
-            providerId: created.id,
-            endpointKey,
-            ...(protocol ? syncConnectionProtocols([protocol]) : {}),
-          },
-          inferred.current,
-        );
+        const result = updateConnectionFacts(next, entry.id, patch, inferred.current);
         inferred.current = result.inferred;
         next = result.draft;
       }
       return next;
     });
-    setVaultTarget(undefined);
-  }, [providerList, vaultTarget]);
+    setCreatorTarget(undefined);
+  };
   const addConnection = () =>
     setDraft((current) => ({
       ...current,
@@ -177,9 +160,10 @@ export function useFavoriteDraft(
     draft,
     setDraft,
     providers,
-    vaultTarget,
-    setVaultTarget,
-    openVault,
+    creatorTarget,
+    setCreatorTarget,
+    openProviderCreator,
+    bindCreatedProvider,
     addConnection,
     update,
     selectModels,

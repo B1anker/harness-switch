@@ -7,13 +7,13 @@ import { ArrowLeft, Check, Loader2 } from 'lucide-react';
 import { useEffect, useState } from 'react';
 import { resolveCollapsedDefault } from '@/components/model-favorites/editor/model-groups';
 import { FavoriteSelect } from '@/components/model-favorites/fields';
-import { ModelsPreview } from '@/components/tool-models/preview';
 import { Alert } from '@/components/ui/alert';
 import { Button } from '@/components/ui/button';
 import { Disclosure } from '@/components/ui/disclosure';
 import { useTranslation } from '@/lib/i18n';
 import { errorLine, lineText } from '@/lib/messages';
 import { useAppStore } from '@/stores/app-store';
+import { ModelsPreview } from './collection-preview';
 import type { ApplyDialogProps } from './use-apply-workflow';
 
 /**

@@ -12,10 +12,7 @@ import {
   updateDefaultFacts,
 } from '@/components/model-favorites/draft-facts';
 import { FavoriteEditor } from '@/components/model-favorites/editor';
-import {
-  matchPresetConnections,
-  presetProtocolForUrl,
-} from '@/components/model-favorites/preset-connections';
+import { matchPresetConnections, presetProtocolForUrl } from '@/lib/preset-connections';
 import {
   favoriteFixture,
   OFFLINE,
@@ -102,11 +99,17 @@ test('new account creation uses the explicitly selected endpoint and matching pr
   fireEvent.change(screen.getByLabelText('API Key'), { target: { value: 'example-not-a-secret' } });
   fireEvent.click(screen.getByRole('button', { name: '连接供应商' }));
   await waitFor(() => expect(selected).toHaveLength(1));
+  // One key is filed under both protocols the preset speaks, so other tools can reuse it.
   expect(created).toEqual([
     {
       name: 'MiniMax',
       apiKey: 'example-not-a-secret',
-      endpoints: [{ key: endpoint.key, baseUrl: endpoint.baseUrl }],
+      notes: undefined,
+      endpoints: preset.endpoints.map((item) => ({
+        key: item.key,
+        label: '',
+        baseUrl: item.baseUrl,
+      })),
     },
   ]);
   expect(selected[0]).toEqual([preset, provider, endpoint.key, 'anthropic-messages']);

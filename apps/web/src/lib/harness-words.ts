@@ -40,6 +40,19 @@ const PROVIDER_WORDS: HarnessWords = {
 /** Harnesses whose live config is a provider table plus a default pointer. */
 const PROVIDER_DEFAULT_HARNESSES: ReadonlySet<HarnessId> = new Set(['dsh', 'kimi']);
 
+const MODEL_EXAMPLES: Record<HarnessId, string> = {
+  claude: 'claude-sonnet-4-5',
+  'claude-desktop': 'claude-sonnet-4-5',
+  codex: 'gpt-5.4',
+  kimi: 'kimi-k2.5',
+  pi: 'claude-sonnet-4-5',
+  dsh: 'deepseek-chat',
+};
+
 export function harnessWords(id: HarnessId): HarnessWords {
   return PROVIDER_DEFAULT_HARNESSES.has(id) ? PROVIDER_WORDS : PROFILE_WORDS;
+}
+
+export function modelExampleFor(id: HarnessId): string {
+  return MODEL_EXAMPLES[id];
 }

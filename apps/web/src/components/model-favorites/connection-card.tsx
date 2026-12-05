@@ -9,12 +9,12 @@ import { CreatableCombobox } from '@/components/ui/creatable-combobox';
 import { controlProps, FieldError, FormField } from '@/components/ui/form-field';
 import { Input } from '@/components/ui/input';
 import { useTranslation } from '@/lib/i18n';
+import { presetProtocolForUrl } from '@/lib/preset-connections';
 import { cn } from '@/lib/utils';
 import { useAppStore } from '@/stores/app-store';
 import { ConnectionCatalogStatus } from './connection-catalog-status';
 import { ConnectionSettings } from './connection-settings';
 import { FavoriteSelect } from './fields';
-import { presetProtocolForUrl } from './preset-connections';
 import { useConnectionCatalog } from './use-connection-catalog';
 
 export function ConnectionCard({
@@ -40,7 +40,7 @@ export function ConnectionCard({
   fieldErrors?: Record<string, string>;
   /** Curated model candidates from a preset, merged with the live catalog. */
   modelHints?: string[];
-  /** Opens the vault while preserving the current template draft. */
+  /** Starts creating a provider for this channel without leaving the editor. */
   onAddProvider?(): void;
   onChange(patch: Partial<FavoriteConnection>): void;
   onRemove(): void;

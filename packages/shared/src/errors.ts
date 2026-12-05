@@ -233,6 +233,7 @@ export const WARNING_CODES = {
   scanProfileGone: 'warning.scan.profileGone',
   scanProfileExists: 'warning.scan.profileExists',
   scanImportFailed: 'warning.scan.importFailed',
+  scanPruneFailed: 'warning.scan.pruneFailed',
 } as const;
 
 export type WarningCode = (typeof WARNING_CODES)[keyof typeof WARNING_CODES];
@@ -293,6 +294,7 @@ export const SCAN_NOTE_CODES = {
   noConfigFiles: 'scan.note.noConfigFiles',
   unparsable: 'scan.note.unparsable',
   noCandidates: 'scan.note.noCandidates',
+  allManaged: 'scan.note.allManaged',
 } as const;
 
 export type ScanNoteCode = (typeof SCAN_NOTE_CODES)[keyof typeof SCAN_NOTE_CODES];
@@ -379,11 +381,21 @@ export function catalogKey(code: string): string {
   return DIRECT_NAMESPACES.some((namespace) => code.startsWith(namespace)) ? code : `error.${code}`;
 }
 
+export const OPERATION_NOTE_CODES = {
+  degradedRollback: 'operations.note.degradedRollback',
+  undoneByUser: 'operations.note.undoneByUser',
+  recoveredRollback: 'operations.note.recoveredRollback',
+  recoveredRollbackFailed: 'operations.note.recoveredRollbackFailed',
+} as const;
+
+export type OperationNoteCode = (typeof OPERATION_NOTE_CODES)[keyof typeof OPERATION_NOTE_CODES];
+
 export const FAVORITE_CODES = { result: 'favorite.result' } as const;
 const DIRECT_NAMESPACES = [
   'warning.',
   'doctor.check.',
   'scan.note.',
+  'operations.note.',
   'favorite.',
   'validation.',
 ] as const;
@@ -407,6 +419,7 @@ const MESSAGE_CODES: ReadonlySet<string> = new Set(
     WARNING_CODES,
     DOCTOR_CODES,
     SCAN_NOTE_CODES,
+    OPERATION_NOTE_CODES,
     PROBE_CODES,
     USER_BLOCK_CODES,
   ].flatMap((group) => Object.values(group)),

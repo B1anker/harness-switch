@@ -1,5 +1,5 @@
 import type { HarnessId, OperationReceipt, OperationState } from '@seaveyon/harness-switch-shared';
-import { HARNESS_LABELS } from '@seaveyon/harness-switch-shared';
+import { catalogKey, HARNESS_LABELS } from '@seaveyon/harness-switch-shared';
 import { Loader2, Undo2 } from 'lucide-react';
 import { useEffect, useState } from 'react';
 import { Badge } from '@/components/ui/badge';
@@ -107,8 +107,16 @@ export function OperationsDialog({ harnessId, open, onOpenChange }: OperationsDi
                         {t('operations.user', { user: receipt.user })} ·{' '}
                         {t('operations.fileCount', { count: receipt.files.length })}
                       </p>
-                      {receipt.note ? (
-                        <p className="truncate text-xs text-muted-foreground">{receipt.note}</p>
+                      {receipt.noteCode || receipt.noteMsg || receipt.note ? (
+                        <p className="truncate text-xs text-muted-foreground">
+                          {receipt.noteCode
+                            ? lineText(t, {
+                                key: catalogKey(receipt.noteCode),
+                                params: receipt.noteData,
+                                fallback: receipt.noteMsg ?? receipt.note,
+                              })
+                            : (receipt.noteMsg ?? receipt.note)}
+                        </p>
                       ) : null}
                     </div>
                     <Button

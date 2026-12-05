@@ -1,6 +1,8 @@
 import type {
   ActivateResponse,
   CreateProfileRequest,
+  ExtractProfileProviderRequest,
+  ExtractProfileProviderResponse,
   HarnessesResponse,
   HarnessId,
   HarnessSummary,
@@ -18,6 +20,7 @@ import {
   officialActivatePath,
   officialPreviewPath,
   profileActivatePath,
+  profileExtractProviderPath,
   profilePath,
   profilePreviewPath,
   profilesCollectionPath,
@@ -32,6 +35,15 @@ export type HarnessSlice = {
   createProfile: (harnessId: HarnessId, input: CreateProfileRequest) => Promise<void>;
   updateProfile: (harnessId: HarnessId, name: string, input: UpdateProfileRequest) => Promise<void>;
   deleteProfile: (harnessId: HarnessId, name: string) => Promise<void>;
+  /**
+   * Moves a saved profile's inline credential into a new provider entry and rebinds the
+   * profile to it. The server does the whole move, so no key passes through the browser.
+   */
+  extractProfileProvider: (
+    harnessId: HarnessId,
+    name: string,
+    input: ExtractProfileProviderRequest,
+  ) => Promise<ExtractProfileProviderResponse>;
   activateProfile: (harnessId: HarnessId, name: string, itemId?: string) => Promise<void>;
   activateOfficial: (harnessId: HarnessId) => Promise<void>;
   previewProfile: (harnessId: HarnessId, name: string, itemId?: string) => Promise<PreviewTarget[]>;
@@ -43,7 +55,12 @@ export const createHarnessSlice: Slice<HarnessSlice> = (set, get) => {
   /** A switch reports through the toast and always leaves the harness list refreshed. */
   async function activate(path: string): Promise<void> {
     const result = await api<ActivateResponse>(path, { method: 'POST' });
-    set({ notice: [{ key: 'notice.switchDone' }, ...result.warnings.map(messageLine)] });
+    set({
+      notice: [
+        { key: 'notice.switchDone', undoOperationId: result.operationId },
+        ...result.warnings.map(messageLine),
+      ],
+    });
     await get().loadHarnesses();
   }
 
@@ -87,6 +104,16 @@ export const createHarnessSlice: Slice<HarnessSlice> = (set, get) => {
     deleteProfile: async (harnessId, name) => {
       await api(profilePath(harnessId, name), { method: 'DELETE' });
       await get().loadHarnesses();
+    },
+
+    extractProfileProvider: async (harnessId, name, input) => {
+      const result = await api<ExtractProfileProviderResponse>(
+        profileExtractProviderPath(harnessId, name),
+        { method: 'POST', body: JSON.stringify(input) },
+      );
+      // The profile now references an entry that was not in the list a moment ago.
+      await Promise.all([get().loadProviders(), get().loadHarnesses()]);
+      return result;
     },
 
     activateProfile: async (harnessId, name, itemId) => {

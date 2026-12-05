@@ -2,6 +2,7 @@ import type { FavoriteConnection, HarnessSummary } from '@seaveyon/harness-switc
 import { ConfigurationFlow, flowEdge, flowNode } from '@/components/configuration-flow';
 import { configuredModel } from '@/lib/configured-model';
 import { useTranslation } from '@/lib/i18n';
+import { cn } from '@/lib/utils';
 import { SwitchFlow } from './switch-flow';
 
 type Path = { provider: string; model: string; sourceLabel?: string };
@@ -9,40 +10,64 @@ type Path = { provider: string; model: string; sourceLabel?: string };
 export function CurrentConfigurationPath({ harness }: { harness: HarnessSummary }) {
   const { t } = useTranslation();
   const path = currentPath(harness, t);
+  const isActive = harness.active !== null;
   return (
-    <>
-      <section aria-label={t('workspace.currentChain')} className="space-y-4">
-        <div className="flex flex-wrap items-center gap-2">
-          <p className="text-xs font-medium uppercase tracking-widest text-muted-foreground">
+    <section
+      aria-label={t('workspace.currentChain')}
+      className="workspace-surface space-y-2.5 px-4 py-3 sm:px-5"
+    >
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <div className="flex items-center gap-2">
+          <p className="text-[11px] font-semibold uppercase tracking-wider text-muted-foreground">
             {t('workspace.currentChain')}
           </p>
-          <span className="rounded-full bg-emerald-500/10 px-2 py-0.5 text-xs font-medium text-emerald-700 dark:text-emerald-300">
-            {t('workspace.activeNow')}
+          <span
+            className={cn(
+              'inline-flex items-center gap-1.5 rounded-full px-2 py-0.5 text-[11px] font-medium',
+              isActive
+                ? 'bg-emerald-500/10 text-emerald-700 dark:text-emerald-300'
+                : 'bg-muted text-muted-foreground',
+            )}
+          >
+            <span
+              className={cn(
+                'size-1.5 rounded-full',
+                isActive ? 'bg-emerald-500' : 'bg-muted-foreground/40',
+              )}
+            />
+            {t(isActive ? 'workspace.activeNow' : 'harness.inactive')}
           </span>
         </div>
-        <ConfigurationFlow
-          nodes={[
-            flowNode('source', 24, 40, {
-              kind: 'source',
-              label: path.sourceLabel!,
-              value: path.provider,
-            }),
-            flowNode('model', 315, 40, {
-              kind: 'model',
-              label: t('favorites.modelPicker'),
-              value: path.model,
-            }),
-            flowNode('tool', 606, 40, {
-              kind: 'tool',
-              label: t('workspace.tool'),
-              value: harness.label,
-              harnessId: harness.id,
-            }),
-          ]}
-          edges={[flowEdge('source', 'model'), flowEdge('model', 'tool')]}
-        />
-      </section>
-    </>
+      </div>
+      <ConfigurationFlow
+        height={88}
+        nodes={[
+          flowNode('source', 24, 14, {
+            kind: 'source',
+            label: path.sourceLabel!,
+            value: path.provider,
+            selected: isActive,
+          }),
+          flowNode('model', 315, 14, {
+            kind: 'model',
+            label: t('favorites.modelPicker'),
+            value: path.model,
+            selected: isActive,
+          }),
+          flowNode('tool', 606, 14, {
+            kind: 'tool',
+            label: t('workspace.tool'),
+            value: harness.label,
+            harnessId: harness.id,
+            selected: isActive,
+          }),
+        ]}
+        edges={[
+          flowEdge('source', 'model', undefined, isActive, 'straight'),
+          flowEdge('model', 'tool', undefined, isActive, 'straight'),
+        ]}
+      />
+    </section>
   );
 }
 
@@ -63,7 +88,7 @@ export function SwitchMap({
   return (
     <section
       aria-label={t('workspace.candidateChain', { name: harness.label })}
-      className="space-y-4"
+      className="space-y-3"
     >
       <div className="flex flex-wrap items-center justify-between gap-3">
         <p className="text-xs font-medium uppercase tracking-widest text-muted-foreground">

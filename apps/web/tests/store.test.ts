@@ -92,9 +92,6 @@ test('switching Unix users refreshes every user-scoped collection', async () => 
     if (path === '/api/harnesses') {
       return { status: 200, body: harnessResponse() };
     }
-    if (path === '/api/backups') {
-      return { status: 200, body: { items: [] } };
-    }
     return { status: 200, body: driftResponse() };
   };
 
@@ -105,7 +102,6 @@ test('switching Unix users refreshes every user-scoped collection', async () => 
     'POST /api/users/alice/select',
     'GET /api/users',
     'GET /api/harnesses',
-    'GET /api/backups',
     'GET /api/drift',
   ]);
 });
@@ -229,38 +225,49 @@ test('previewing returns the rendered targets without storing them', async () =>
   expect(requests[0]?.path).toBe('/api/harnesses/claude/profiles/main/preview');
 });
 
-test('loading backup detail fetches the snapshot against live files', async () => {
-  responder = () => ({
-    status: 200,
-    body: {
-      id: '2026-08-13T00-00-00-000Z-claude-main',
-      files: [{ path: '/s.json', existed: true, content: '{}', currentContent: '{"a":1}' }],
-    },
-  });
-
-  const detail = await useAppStore
-    .getState()
-    .loadBackupDetail('2026-08-13T00-00-00-000Z-claude-main');
-  expect(requests[0]?.path).toBe('/api/backups/2026-08-13T00-00-00-000Z-claude-main');
-  expect(detail.files[0]?.currentContent).toBe('{"a":1}');
-});
-
-test('restoring a backup reports it and reloads the harnesses', async () => {
+test('loading all operations and audit trail stores both lists', async () => {
   responder = (path) =>
-    path === '/api/harnesses'
-      ? { status: 200, body: harnessResponse() }
-      : { status: 200, body: { ok: true } };
+    path === '/api/audit'
+      ? {
+          status: 200,
+          body: {
+            items: [{ at: '2026-08-13T00:00:00Z', event: 'auth.login.succeeded', user: 'root' }],
+          },
+        }
+      : {
+          status: 200,
+          body: {
+            items: [
+              {
+                id: 'op-1',
+                state: 'committed',
+                kind: 'activate',
+                harness: 'claude',
+                profile: 'main',
+                user: 'root',
+                startedAt: '2026-08-13T00:00:00Z',
+                backupId: 'b-1',
+                files: [],
+                metadata: ['active'],
+                undoable: true,
+              },
+            ],
+          },
+        };
 
-  await useAppStore.getState().restoreBackup('2026-08-13T00-00-00-000Z-claude-main');
+  await useAppStore.getState().loadOperations();
+  await useAppStore.getState().loadAudit();
 
-  expect(requests[0]?.path).toBe('/api/backups/2026-08-13T00-00-00-000Z-claude-main/restore');
-  expect(useAppStore.getState().notice).toEqual([{ key: 'backup.written' }]);
+  expect(requests.map((request) => request.path)).toEqual(['/api/operations', '/api/audit']);
+  expect(useAppStore.getState().operations).toHaveLength(1);
+  expect(useAppStore.getState().audit).toHaveLength(1);
 });
 
 test('logging out clears everything the session loaded', async () => {
   useAppStore.setState({
     harnesses: [{ id: 'claude' }],
-    backups: [{ id: 'b' }],
+    operations: [{ id: 'op-1' }],
+    audit: [{ at: '2026-08-13T00:00:00Z', event: 'auth.logout', user: 'root' }],
     envFile: '/env.sh',
     providers: [providersResponse().items[0]!],
     doctor: doctorResponse().items,
@@ -272,7 +279,8 @@ test('logging out clears everything the session loaded', async () => {
   const state = useAppStore.getState();
   expect(state.authenticated).toBe(false);
   expect(state.harnesses).toEqual([]);
-  expect(state.backups).toEqual([]);
+  expect(state.operations).toBeNull();
+  expect(state.audit).toBeNull();
   expect(state.envFile).toBe('');
   expect(state.providers).toBeNull();
   expect(state.doctor).toBeNull();

@@ -11,6 +11,8 @@ export {
   isValidationCode,
   type LocalizedMessage,
   type MessageParams,
+  OPERATION_NOTE_CODES,
+  type OperationNoteCode,
   PROBE_CODES,
   PROBE_MODEL_LIMIT,
   type ProbeCode,
@@ -37,13 +39,19 @@ export {
   type Language,
 } from './locales';
 export * from './model-favorites';
-export type { ProviderPreset } from './provider-presets';
-export { PROVIDER_PRESETS, providerPresetById, providerPresetSchema } from './provider-presets';
+export type { HarnessPreset, ProviderPreset } from './provider-presets';
+export {
+  harnessPresets,
+  PROVIDER_PRESETS,
+  providerPresetById,
+  providerPresetSchema,
+} from './provider-presets';
 export type {
   ChangePasswordRequest,
   CompletionProtocol,
   CreateProfileRequest,
   CreateProviderRequest,
+  ExtractProfileProviderRequest,
   GitHubDeviceCodeRequest,
   GitHubDevicePollRequest,
   GitHubPullPreviewRequestSchemaType,
@@ -56,6 +64,7 @@ export type {
   ProviderEndpointRequest,
   ScanImportRequest,
   ScanImportSelection,
+  ScanPruneRequest,
   SchemaIssue,
   TransferExportRequest,
   TransferImportRequest,
@@ -68,6 +77,7 @@ export {
   completionProtocolSchema,
   createProfileRequestSchema,
   createProviderRequestSchema,
+  extractProfileProviderRequestSchema,
   extrasSchema,
   gitHubDeviceCodeRequestSchema,
   gitHubDevicePollRequestSchema,
@@ -85,6 +95,7 @@ export {
   providerEndpointRequestSchema,
   scanImportRequestSchema,
   scanImportSelectionSchema,
+  scanPruneRequestSchema,
   schemaFields,
   schemaIssues,
   transferEnvelopeSchema,
@@ -121,6 +132,7 @@ export type {
   DriftStatus,
   DriftSummary,
   ErrorResponse,
+  ExtractProfileProviderResponse,
   FieldOption,
   FieldSpec,
   GitHubDeviceCodeResponse,
@@ -156,6 +168,7 @@ export type {
   ScanCandidate,
   ScanHarnessResult,
   ScanImportResponse,
+  ScanPruneResponse,
   ScanResponse,
   ScanSource,
   SessionResponse,

@@ -29,7 +29,7 @@ test('identical routes render all edges immediately on every mount without measu
         harness={harnessFixture({ id: 'pi', label: 'Pi' })}
       />,
     );
-    const edges = view.container.querySelectorAll('.react-flow__edge-path');
+    const edges = view.container.querySelectorAll('.flow-edge-path');
     expect(edges).toHaveLength(4);
     for (const edge of edges) {
       expect(edge.getAttribute('d')).toMatch(/^M/);
@@ -39,11 +39,14 @@ test('identical routes render all edges immediately on every mount without measu
   }
 });
 
-test('home shows only the active route and opens the unified configuration workspace', () => {
+test('workspace displays both the live route strip and the configuration switcher directly', () => {
   const profile = profileFixture({ harness: 'pi', name: 'current-profile' });
   setStoreState({
     favorites: [],
     providers: [],
+    drift: [],
+    doctor: [],
+    operations: [],
     harnesses: [
       harnessFixture({
         id: 'pi',
@@ -53,23 +56,28 @@ test('home shows only the active route and opens the unified configuration works
       }),
     ],
   });
-  let configured = '';
-  renderWithI18n(
+  stubStoreActions(['loadFavorites', 'loadProviders', 'loadDoctor', 'loadDrift', 'loadOperations']);
+  let added = '';
+  const view = renderWithI18n(
     <Workspace
       selectedHarnessId="pi"
       onSelectHarness={() => {}}
-      onConfigure={(id) => {
-        configured = id;
+      onNewProfile={(id) => {
+        added = id;
       }}
-      onHistory={() => {}}
+      onEditProfile={() => {}}
+      onCopyProfile={() => {}}
+      onOpenTemplate={() => {}}
+      onManageTemplates={() => {}}
+      onCreateTemplate={() => {}}
     />,
   );
   expect(screen.getByText('当前链路')).toBeInTheDocument();
-  expect(screen.getByText('current-profile')).toBeInTheDocument();
-  expect(screen.getByText(profile.model)).toBeInTheDocument();
-  expect(screen.queryByLabelText('选择收藏模型')).toBeNull();
-  fireEvent.click(screen.getByRole('button', { name: '配置与切换' }));
-  expect(configured).toBe('pi');
+  expect(view.container.querySelectorAll('.flow-edge-path')).toHaveLength(2);
+  expect(screen.getAllByText('current-profile').length).toBeGreaterThan(0);
+  expect(screen.getAllByText(profile.model).length).toBeGreaterThan(0);
+  fireEvent.click(screen.getByRole('button', { name: '新建配置' }));
+  expect(added).toBe('pi');
 });
 
 test('unified configuration workspace previews a selected favorite as an uncommitted branch', async () => {
@@ -241,7 +249,6 @@ test('once a template exists the page offers it and a way to manage templates', 
   });
   renderSwitcher({ onManageTemplates: () => opened.push('manage') });
   expect(screen.getByRole('button', { name: '从模板创建配置' })).toBeInTheDocument();
-  // The hint was about having no template; with one in hand it has nothing to add.
   expect(screen.queryByText(/共用同一供应商/)).toBeNull();
   fireEvent.click(screen.getByRole('button', { name: '管理模板' }));
   expect(opened).toEqual(['manage']);

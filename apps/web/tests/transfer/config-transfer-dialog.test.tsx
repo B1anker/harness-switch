@@ -35,21 +35,21 @@ beforeEach(() => {
   stubFetch(() => ({ connected: false }));
 });
 
-const SOURCE_NAMES = ['本机现有配置', '其他本地用户', '加密文件', 'GitHub Gist'];
+const SOURCE_NAMES = ['加密文件', 'GitHub Gist', '其他本地用户', '本机外部配置'];
 
 /** The rail item the panel is currently showing. */
 function selectedTab() {
   return screen.getAllByRole('tab').find((tab) => tab.getAttribute('aria-selected') === 'true');
 }
 
-test('the rail names every source and starts on the local scan', () => {
+test('the rail names every source and starts on encrypted portable file transfer', () => {
   render(<ConfigTransferDialog open onOpenChange={() => {}} />);
 
   expect(screen.getByRole('heading', { name: '配置迁移' })).toBeInTheDocument();
   const tabs = screen.getAllByRole('tab');
   expect(tabs.map((tab) => tab.textContent)).toEqual(SOURCE_NAMES);
   expect(tabs[0]).toHaveAttribute('aria-selected', 'true');
-  expect(screen.getByRole('button', { name: '重新扫描' })).toBeInTheDocument();
+  expect(screen.getByRole('button', { name: /选择 .hsw-backup/ })).toBeInTheDocument();
 });
 
 test('each rail item opens its own pane', async () => {
@@ -58,15 +58,15 @@ test('each rail item opens its own pane', async () => {
   fireEvent.click(screen.getByRole('tab', { name: '其他本地用户' }));
   expect(screen.getByRole('button', { name: '检查可同步内容' })).toBeInTheDocument();
 
-  fireEvent.click(screen.getByRole('tab', { name: '加密文件' }));
-  expect(screen.getByRole('button', { name: /选择 .hsw-backup/ })).toBeInTheDocument();
-  expect(screen.getByRole('button', { name: '检查导入内容' })).toBeInTheDocument();
-
   fireEvent.click(screen.getByRole('tab', { name: 'GitHub Gist' }));
   await waitFor(() => expect(screen.getByText(/获取设备授权码/)).toBeInTheDocument());
 
-  fireEvent.click(screen.getByRole('tab', { name: '本机现有配置' }));
+  fireEvent.click(screen.getByRole('tab', { name: '本机外部配置' }));
   expect(screen.getByRole('button', { name: '重新扫描' })).toBeInTheDocument();
+  expect(screen.getByRole('button', { name: '纳入配置库管理' })).toBeInTheDocument();
+
+  fireEvent.click(screen.getByRole('tab', { name: '加密文件' }));
+  expect(screen.getByRole('button', { name: '检查导入内容' })).toBeInTheDocument();
 });
 
 test('the rail is a vertical tablist that arrow keys, Home and End move through', () => {
@@ -76,26 +76,26 @@ test('the rail is a vertical tablist that arrow keys, Home and End move through'
   expect(rail).toHaveAttribute('aria-orientation', 'vertical');
 
   fireEvent.keyDown(selectedTab()!, { key: 'ArrowDown' });
-  expect(selectedTab()).toHaveAccessibleName('其他本地用户');
+  expect(selectedTab()).toHaveAccessibleName('GitHub Gist');
 
   fireEvent.keyDown(selectedTab()!, { key: 'End' });
-  expect(selectedTab()).toHaveAccessibleName('GitHub Gist');
+  expect(selectedTab()).toHaveAccessibleName('本机外部配置');
 
   // Wraps, rather than stopping at the end where the panel would stay put.
   fireEvent.keyDown(selectedTab()!, { key: 'ArrowDown' });
-  expect(selectedTab()).toHaveAccessibleName('本机现有配置');
+  expect(selectedTab()).toHaveAccessibleName('加密文件');
 
   fireEvent.keyDown(selectedTab()!, { key: 'ArrowUp' });
-  expect(selectedTab()).toHaveAccessibleName('GitHub Gist');
+  expect(selectedTab()).toHaveAccessibleName('本机外部配置');
 
   fireEvent.keyDown(selectedTab()!, { key: 'Home' });
-  expect(selectedTab()).toHaveAccessibleName('本机现有配置');
+  expect(selectedTab()).toHaveAccessibleName('加密文件');
 });
 
 test('only the selected tab is in the tab order', () => {
   render(<ConfigTransferDialog open onOpenChange={() => {}} />);
 
-  fireEvent.click(screen.getByRole('tab', { name: '加密文件' }));
+  fireEvent.click(screen.getByRole('tab', { name: '其他本地用户' }));
   const tabs = screen.getAllByRole('tab');
   expect(tabs.map((tab) => tab.getAttribute('tabindex'))).toEqual(['-1', '-1', '0', '-1']);
 });
