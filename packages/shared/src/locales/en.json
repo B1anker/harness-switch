@@ -735,6 +735,7 @@
       "officialLoginMissing": "No official login entry was found for {{harness}}; complete its official login in a terminal once first",
       "officialApiKeyMissing": "No official DeepSeek API key configuration was found for {{harness}}",
       "noActiveProfile": "This tool has no active profile, so there is nothing to render",
+      "runUnsupported": "{{harness}} does not support isolated terminal launches",
       "officialProfileCannotAdopt": "The official login is active, so there is no profile to adopt into",
       "adoptUnsupported": "This tool cannot adopt a live configuration",
       "manualOverridesPreventAdopt": "Manual overrides would be lost by adoption; restore generated files first",
@@ -1771,7 +1772,9 @@
       "apiKeyConflict": "--api-key and --api-key-env cannot be used together",
       "envVarUnset": "Environment variable {{name}} is unset or empty",
       "confirmNeedsTty": "A non-interactive terminal needs --yes to confirm this operation",
-      "unknownCommand": "Unknown command: {{command}}"
+      "unknownCommand": "Unknown command: {{command}}",
+      "launchFailed": "Could not launch the native tool: {{reason}}",
+      "launchEntryConflict": "A non-symlink entry already exists in the launch home; refusing to replace it: {{path}}"
     },
     "output": {
       "officialLogin": "Official login",

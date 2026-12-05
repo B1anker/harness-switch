@@ -59,6 +59,8 @@ export interface IEnvironmentService {
     claude: string;
     claudeDesktop: string;
     codex: string;
+    /** SQLite-backed Codex state, independently overridable in current Codex releases. */
+    codexSqlite: string;
     kimiCode: string;
     piAgent: string;
     dsh: string;
@@ -149,6 +151,7 @@ export class EnvironmentService implements IEnvironmentService {
         resolveClaudeDesktop3pHome(this.homeDir, owned),
       ),
       codex: this.overriddenHome('CODEX_HOME', join(this.homeDir, '.codex')),
+      codexSqlite: this.overriddenHome('CODEX_SQLITE_HOME', join(this.homeDir, '.codex')),
       kimiCode: this.overriddenHome('KIMI_CODE_HOME', join(this.homeDir, '.kimi-code')),
       piAgent: this.overriddenHome('PI_CODING_AGENT_DIR', join(this.homeDir, '.pi', 'agent')),
       dsh: this.overriddenHome('DSH_HOME', join(this.homeDir, '.dsh')),

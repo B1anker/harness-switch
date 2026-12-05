@@ -15,6 +15,7 @@ test('a default sandbox ignores inherited native config locations and restores t
   const inherited = {
     CLAUDE_DESKTOP_3P_HOME: sandbox.root('claude-desktop'),
     CODEX_HOME: sandbox.root('codex'),
+    CODEX_SQLITE_HOME: sandbox.root('codex-sqlite'),
     KIMI_CODE_HOME: sandbox.root('kimi'),
     PI_CODING_AGENT_DIR: sandbox.root('pi'),
     DSH_HOME: sandbox.root('dsh'),
@@ -37,6 +38,7 @@ test('a default sandbox ignores inherited native config locations and restores t
       claude: isolated.home('.claude'),
       claudeDesktop: expectedClaudeDesktop,
       codex: isolated.home('.codex'),
+      codexSqlite: isolated.home('.codex'),
       kimiCode: isolated.home('.kimi-code'),
       piAgent: isolated.home('.pi', 'agent'),
       dsh: isolated.home('.dsh'),

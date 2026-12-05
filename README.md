@@ -230,6 +230,8 @@ harness-switch providers                     # Provider Vault entries
 harness-switch doctor                        # read-only diagnostics
 harness-switch doctor --strict --harness claude  # exit 1 if a check has error status
 harness-switch plan claude main              # exact native files activation would write
+harness-switch run claude opus -- --resume <session-id>  # isolated one-terminal launch
+harness-switch run codex glm --shared-sessions  # isolated config, shared native history
 harness-switch activate claude main --yes    # activate a profile
 harness-switch official claude --yes         # return to the tool's built-in login
 harness-switch delete claude old --yes        # inactive profiles only
@@ -247,6 +249,8 @@ harness-switch undo <operation-id>           # revert one complete operation
 ```
 
 `plan <harness> <profile>` includes exact rendered content and therefore may include an API key. Mutating commands prompt on a TTY and require `--yes` in non-interactive terminals (CI). Prefer `--api-key-env VAR` to `--api-key VALUE` so credentials do not enter shell history or the process list. Run `harness-switch help` for the complete command reference. `HSW_URL` selects a non-default local endpoint; `HSW_DATA_DIR` tells the CLI where to find `web_password`.
+
+`run <harness> <profile> -- [args]` supports Claude Code, Codex, Kimi Code, and Pi. It affects only the child process, never the active pointer or global native config. Claude receives a private `--settings` overlay; the other tools receive a private home. Native sessions and resume indexes are linked back by default, so removing the one-shot config home does not remove session history or usage. `--shared-sessions` additionally links Codex archives and history and keeps the private launch home persistent. Codex SQLite state always points at the native state directory through `CODEX_SQLITE_HOME`. Everything after `--` is passed to the native tool verbatim.
 
 JSON failures retain the HTTP status and stable server error code when available. Each CLI invocation logs out its temporary API session before exiting, so repeated automation does not grow the persisted Web session table.
 
@@ -279,7 +283,7 @@ This protects against accidental plaintext disclosure in profile storage, but do
 | `HSW_PUBLIC_DIR` | auto | Optional override for the built frontend directory. |
 | `HSW_DESKTOP_GATEWAY_PORT` | `18788` | Loopback port of the Claude Desktop gateway written to `Claude-3p/hsw-gateway/`. Read when a profile is activated, so change it only if another program needs the port. |
 
-The tools' own overrides are honoured when locating their config: `CLAUDE_DESKTOP_3P_HOME`, `CODEX_HOME`, `KIMI_CODE_HOME`, and `PI_CODING_AGENT_DIR`.
+The tools' own overrides are honoured when locating their config: `CLAUDE_DESKTOP_3P_HOME`, `CODEX_HOME`, `CODEX_SQLITE_HOME`, `KIMI_CODE_HOME`, and `PI_CODING_AGENT_DIR`.
 
 ## HTTP API
 
@@ -302,6 +306,7 @@ The UI is a React SPA. Authentication uses an HttpOnly `hsw_session` cookie.
 | `DELETE` | `/api/harnesses/:id/profiles/:name` | Delete; `409` for the active profile |
 | `GET` | `/api/harnesses/:id/profiles/:name/preview` | The exact content that would be written |
 | `POST` | `/api/harnesses/:id/profiles/:name/activate` | Write the native config, then commit the switch |
+| `POST` | `/api/harnesses/:id/profiles/:name/run` | Build an isolated terminal launch plan; optional `{ "sharedSessions": true }`, without writing global config |
 | `POST` | `/api/harnesses/:id/profiles/:name/probe` | Test the stored credential against the stored base URL |
 | `POST` | `/api/harnesses/:id/profiles/:name/extract-provider` | Move the profile's inline key into a new provider entry and rebind the profile to it; optional `{ "providerName", "endpointKey" }`. The plaintext stays on the server |
 | `POST` | `/api/harnesses/:id/official/activate` | Return a supported harness to its built-in account login |

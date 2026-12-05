@@ -735,6 +735,7 @@
       "officialLoginMissing": "未检测到 {{harness}} 的官方登录条目，请先在终端完成一次官方登录",
       "officialApiKeyMissing": "未检测到 {{harness}} 的 DeepSeek 官方 API Key 配置",
       "noActiveProfile": "该工具未激活任何配置，无可渲染的内容",
+      "runUnsupported": "{{harness}} 不支持终端隔离启动",
       "officialProfileCannotAdopt": "当前处于官方登录状态，没有可回填的配置档案",
       "adoptUnsupported": "该工具不支持采纳现场配置",
       "manualOverridesPreventAdopt": "采纳会丢弃手动覆盖的内容；请先恢复为自动生成",
@@ -1771,7 +1772,9 @@
       "apiKeyConflict": "--api-key 与 --api-key-env 不能同时使用",
       "envVarUnset": "环境变量 {{name}} 未设置或为空",
       "confirmNeedsTty": "非交互式终端需要 --yes 确认此操作",
-      "unknownCommand": "未知命令：{{command}}"
+      "unknownCommand": "未知命令：{{command}}",
+      "launchFailed": "无法启动原生工具：{{reason}}",
+      "launchEntryConflict": "隔离目录中已存在非链接条目，拒绝覆盖：{{path}}"
     },
     "output": {
       "officialLogin": "官方登录",
