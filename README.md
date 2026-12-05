@@ -170,7 +170,9 @@ The **Provider Vault** stores an API key once under a named entry with one or mo
 - The vault owns the credential; the profile keeps a materialized cache so existing readers (transfer export, `active.json`, `env.sh`) keep working unchanged.
 - Rotating the vault key or an endpoint re-applies every **active** profile that references the entry, so the live files follow immediately. Failures are reported as warnings.
 - An entry that is referenced by any profile cannot be deleted (HTTP `409`).
-- Detach a profile by clearing the provider selection in the profile form; the cached key stays as the profile's own inline key.
+- Detach a profile by switching **Connection type** to **Inline for this profile only** in the profile form and saving; the cached key stays as the profile's own inline key.
+- A new profile starts on **Use or save in provider vault**: pick a stored provider, or fill one in and it is filed as the profile is saved; **Inline for this profile only** keeps the key on the profile alone. An older profile that holds its own key offers **Extract to provider vault** — the server decrypts, files and rebinds it without the plaintext ever reaching the browser.
+- Every channel in the template editor offers **+ New provider…** as well; the channel uses the new entry as soon as it is saved.
 
 ## Verify and repair configuration
 
@@ -301,6 +303,7 @@ The UI is a React SPA. Authentication uses an HttpOnly `hsw_session` cookie.
 | `GET` | `/api/harnesses/:id/profiles/:name/preview` | The exact content that would be written |
 | `POST` | `/api/harnesses/:id/profiles/:name/activate` | Write the native config, then commit the switch |
 | `POST` | `/api/harnesses/:id/profiles/:name/probe` | Test the stored credential against the stored base URL |
+| `POST` | `/api/harnesses/:id/profiles/:name/extract-provider` | Move the profile's inline key into a new provider entry and rebind the profile to it; optional `{ "providerName", "endpointKey" }`. The plaintext stays on the server |
 | `POST` | `/api/harnesses/:id/official/activate` | Return a supported harness to its built-in account login |
 | `GET` | `/api/backups` | Snapshots, newest first |
 | `POST` | `/api/backups/:id/restore` | Restore a snapshot verbatim |
