@@ -230,6 +230,8 @@ harness-switch providers                     # 供应商库条目
 harness-switch doctor                        # 只读诊断
 harness-switch doctor --strict --harness claude  # 有 error 检查时退出码为 1
 harness-switch plan claude main              # 激活将写入的原生文件精确内容
+harness-switch run claude opus -- --resume <session-id>  # 单终端隔离启动
+harness-switch run codex glm --shared-sessions  # 隔离配置，共享原生会话历史
 harness-switch activate claude main --yes    # 激活一个配置
 harness-switch official claude --yes         # 恢复工具自身的官方登录
 harness-switch delete claude old --yes        # 只能删除未激活配置
@@ -247,7 +249,15 @@ harness-switch undo <operation-id>           # 撤销一次完整操作
 
 `plan <harness> <profile>` 会输出完整渲染内容，其中可能包含 API Key。修改类命令在 TTY 中会询问确认，在非交互式终端（CI）中必须加 `--yes`。建议使用 `--api-key-env VAR`，不要把密钥直接放入 shell 历史或进程参数。完整命令说明见 `harness-switch help`。`HSW_URL` 可选择非默认本地服务地址；`HSW_DATA_DIR` 告诉 CLI 去哪里读取 `web_password`。
 
+`run <harness> <profile> -- [args]` 支持 Claude Code、Codex、Kimi Code 和 Pi，只影响本次子进程，不改 active 指针或全局原生配置。Claude 使用独立 `--settings`；其他工具使用私有 Home。默认启动也会把原生 sessions 和恢复所需的状态索引链接回原目录，因此临时配置目录退出后删除，会话和用量仍保留并可恢复。`--shared-sessions` 额外为 Codex 链接归档和 history，并持久保留私有启动目录；Codex 的 SQLite 状态统一由 `CODEX_SQLITE_HOME` 指向原生状态目录。分隔符 `--` 后的参数原样交给原生工具。
+
 JSON 错误会尽可能保留 HTTP 状态码和稳定的服务端错误码。每次 CLI 调用退出前都会注销自己的临时 API Session，因此长期自动化不会让持久化的 Web Session 表不断增长。
+
+## 本地用量与会话
+
+“用量与会话”页直接增量扫描 Claude Code、Codex、Kimi Code 和 Pi 的原生 JSONL 日志，提供近 30 天 Token/成本趋势、全文检索、分页 transcript 和原生 resume 命令复制。服务默认每 30 秒扫描一次，页面访问也会触发新鲜度检查；索引保存在 `~/.harness-switch/session-insights.json`（`0600`），其中包含会话文本，应像原生日志一样保护。
+
+Token 按未缓存输入、输出、缓存读和缓存写分别汇总。Pi 的原生成本优先使用；其他已知模型按内置公开 API 单价估算，未知模型只计 Token 并明确列为未定价，因此页面成本可能是不完整的估算，不是订阅或中转账单。
 
 ## 安全性
 
@@ -273,12 +283,13 @@ Web 会话保存在 `~/.harness-switch/sessions.json`（同样是 `0600`），�
 | `HSW_USERS` | 自动发现 | 逗号分隔的本地用户名允许名单，例如 `root,alice`。启动服务的用户始终可管理。 |
 | `HSW_UPDATE_CHECK` | `1` | 设为 `0` 可跳过 npm registry 更新检测；本地开发命令会自动设置。 |
 | `HSW_SESSION_TTL_HOURS` | `48` | Web 登录的空闲窗口（小时）：连续这么久没有已登录请求才会过期，期间任何已登录请求都会续期。会话可以跨服务重启保留。 |
+| `HSW_SESSION_SCAN_INTERVAL_MS` | `30000` | 本地原生会话日志的后台增量扫描间隔，最低 `5000`。 |
 | `HSW_BACKUP_RETAIN` | `10` | 保留的快照数量。 |
 | `HSW_JOURNAL_RETAIN` | `50` | 保留的操作收据数量。 |
 | `HSW_PUBLIC_DIR` | 自动 | 可选，覆盖前端构建产物目录。 |
 | `HSW_DESKTOP_GATEWAY_PORT` | `18788` | 写入 `Claude-3p/hsw-gateway/` 的 Claude Desktop 本机网关所使用的回环端口。激活配置时读取，仅当端口被其他程序占用时才需要修改。 |
 
-定位各工具配置时，会遵循它们自己的覆盖变量：`CLAUDE_DESKTOP_3P_HOME`、`CODEX_HOME`、`KIMI_CODE_HOME` 和 `PI_CODING_AGENT_DIR`。
+定位各工具配置时，会遵循它们自己的覆盖变量：`CLAUDE_DESKTOP_3P_HOME`、`CODEX_HOME`、`CODEX_SQLITE_HOME`、`KIMI_CODE_HOME` 和 `PI_CODING_AGENT_DIR`。
 
 ## HTTP API
 
@@ -301,6 +312,11 @@ Web 会话保存在 `~/.harness-switch/sessions.json`（同样是 `0600`），�
 | `DELETE` | `/api/harnesses/:id/profiles/:name` | 删除；对已激活的配置返回 `409` |
 | `GET` | `/api/harnesses/:id/profiles/:name/preview` | 将要写入的确切内容 |
 | `POST` | `/api/harnesses/:id/profiles/:name/activate` | 写入原生配置，然后提交此次切换 |
+| `POST` | `/api/harnesses/:id/profiles/:name/run` | 生成单终端隔离启动计划；可选 `{ "sharedSessions": true }`，不写全局配置 |
+| `GET` | `/api/insights/usage` | 近 30 天 Token/成本聚合，可用 `days` 调整 |
+| `GET` | `/api/insights/sessions` | 本地会话分页列表，支持 `query`、`harness`、`offset`、`limit` |
+| `GET` | `/api/insights/sessions/:id` | 单个会话摘要与分页 transcript |
+| `POST` | `/api/insights/refresh` | 立即执行一次增量日志扫描 |
 | `POST` | `/api/harnesses/:id/profiles/:name/probe` | 用已存凭据测试已存的 Base URL |
 | `POST` | `/api/harnesses/:id/profiles/:name/extract-provider` | 把该配置的内联密钥转存为新的供应商条目，并让配置改为引用它；可选 `{ "providerName", "endpointKey" }`。明文只在服务端经手 |
 | `POST` | `/api/harnesses/:id/official/activate` | 让支持的 Harness 恢复工具自身的官方登录 |

@@ -1,4 +1,4 @@
-import type { HarnessId, MessageParams } from '@seaveyon/harness-switch-shared';
+import type { HarnessId, MessageParams, SessionListQuery } from '@seaveyon/harness-switch-shared';
 import { i18n } from '@/lib/i18n';
 
 /**
@@ -64,6 +64,30 @@ export function profilePath(harnessId: HarnessId | string, name: string): string
 export function officialPreviewPath(harnessId: HarnessId | string): string {
   return `${harnessesPath()}/${harnessId}/official/preview`;
 }
+
+export const insightsPath = {
+  usage: (days = 30) => `/api/insights/usage?days=${days}`,
+  sessions: (query: SessionListQuery = {}) => {
+    const params = new URLSearchParams();
+    if (query.query) {
+      params.set('query', query.query);
+    }
+    if (query.harness) {
+      params.set('harness', query.harness);
+    }
+    if (query.offset !== undefined) {
+      params.set('offset', String(query.offset));
+    }
+    if (query.limit !== undefined) {
+      params.set('limit', String(query.limit));
+    }
+    const suffix = params.toString();
+    return `/api/insights/sessions${suffix ? `?${suffix}` : ''}`;
+  },
+  session: (id: string, offset = 0, limit = 200) =>
+    `/api/insights/sessions/${encodeURIComponent(id)}?offset=${offset}&limit=${limit}`,
+  refresh: '/api/insights/refresh',
+} as const;
 
 export function auditPath(limit?: number): string {
   return limit ? `/api/audit?limit=${limit}` : '/api/audit';

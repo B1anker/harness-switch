@@ -79,6 +79,8 @@ export const ERROR_CODES = {
   officialLoginMissing: 'activation.officialLoginMissing',
   officialApiKeyMissing: 'activation.officialApiKeyMissing',
   noActiveProfile: 'activation.noActiveProfile',
+  runUnsupported: 'activation.runUnsupported',
+  sessionNotFound: 'insights.sessionNotFound',
   officialProfileCannotAdopt: 'activation.officialProfileCannotAdopt',
   adoptUnsupported: 'activation.adoptUnsupported',
   manualOverridesPreventAdopt: 'activation.manualOverridesPreventAdopt',

@@ -22,6 +22,7 @@ export const AUDIT_EVENTS = {
   userSelected: 'user.selected',
   credentialRevealed: 'provider.credential.revealed',
   profileActivated: 'profile.activated',
+  runPrepared: 'profile.run.prepared',
   officialActivated: 'profile.official.activated',
 } as const;
 

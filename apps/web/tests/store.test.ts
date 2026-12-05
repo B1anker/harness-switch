@@ -441,3 +441,27 @@ test('adopting the live files reloads the harness list and drift', async () => {
   ]);
   expect(requests.some((request) => request.path === '/api/harnesses')).toBe(true);
 });
+
+test('loading usage and session search uses the insight API paths', async () => {
+  responder = (path) =>
+    path.startsWith('/api/insights/usage')
+      ? {
+          status: 200,
+          body: {
+            days: 30,
+            scannedAt: '2026-12-05T00:00:00Z',
+            totals: { totalTokens: 0, unpricedModels: [] },
+            daily: [],
+          },
+        }
+      : { status: 200, body: { items: [], total: 0, offset: 0, limit: 10 } };
+
+  await useAppStore.getState().loadUsage(30);
+  await useAppStore.getState().loadSessions({ query: 'cache bug', harness: 'codex', limit: 10 });
+
+  expect(requests.map((request) => request.path)).toEqual([
+    '/api/insights/usage?days=30',
+    '/api/insights/sessions?query=cache+bug&harness=codex&limit=10',
+  ]);
+  expect(useAppStore.getState().sessionTotal).toBe(0);
+});

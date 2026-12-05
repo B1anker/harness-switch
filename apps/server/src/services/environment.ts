@@ -26,6 +26,8 @@ type EnvironmentFiles = {
   github: string;
   /** Cached completion-probe outcomes, keyed by harness and profile. Disposable. */
   probeCache: string;
+  /** Incremental native-session index; protect transcripts like the native logs themselves. */
+  sessionInsights: string;
   /** Append-only trail of security-relevant events. */
   audit: string;
 };
@@ -59,6 +61,8 @@ export interface IEnvironmentService {
     claude: string;
     claudeDesktop: string;
     codex: string;
+    /** SQLite-backed Codex state, independently overridable in current Codex releases. */
+    codexSqlite: string;
     kimiCode: string;
     piAgent: string;
     dsh: string;
@@ -128,6 +132,7 @@ export class EnvironmentService implements IEnvironmentService {
       toolModels: join(dataDir, 'tool-models.json'),
       github: join(dataDir, 'github.json'),
       probeCache: join(dataDir, 'probe-cache.json'),
+      sessionInsights: join(dataDir, 'session-insights.json'),
       audit: join(dataDir, 'audit.jsonl'),
     };
   }
@@ -149,6 +154,7 @@ export class EnvironmentService implements IEnvironmentService {
         resolveClaudeDesktop3pHome(this.homeDir, owned),
       ),
       codex: this.overriddenHome('CODEX_HOME', join(this.homeDir, '.codex')),
+      codexSqlite: this.overriddenHome('CODEX_SQLITE_HOME', join(this.homeDir, '.codex')),
       kimiCode: this.overriddenHome('KIMI_CODE_HOME', join(this.homeDir, '.kimi-code')),
       piAgent: this.overriddenHome('PI_CODING_AGENT_DIR', join(this.homeDir, '.pi', 'agent')),
       dsh: this.overriddenHome('DSH_HOME', join(this.homeDir, '.dsh')),

@@ -245,7 +245,7 @@ test('the top rail exposes workspace, templates, and recovery timeline as primar
     within(rail)
       .getAllByRole('tab')
       .map((tab) => tab.textContent),
-  ).toEqual(['工作台', '模板', '恢复时间线']);
+  ).toEqual(['工作台', '模板', '用量与会话', '恢复时间线']);
 
   fireEvent.click(within(rail).getByRole('tab', { name: '模板' }));
   expect(screen.getByRole('heading', { name: '模板库' })).toBeInTheDocument();

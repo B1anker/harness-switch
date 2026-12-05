@@ -9,6 +9,7 @@ import {
   FAVORITE_CODES,
   favoriteDetachRequestSchema,
   probeStoredRequestSchema,
+  runPlanRequestSchema,
   toolModelItemSchema,
   updateProfileRequestSchema,
 } from '@seaveyon/harness-switch-shared';
@@ -23,6 +24,7 @@ import { IProbeProfileService } from '../../services/probe-profile';
 import { IProfileService } from '../../services/profiles';
 import { IProviderService } from '../../services/provider';
 import { IHarnessRegistry } from '../../services/registry';
+import { IRunService } from '../../services/run';
 import { param } from '../params';
 import { readJsonBody, readOptionalJsonBody } from '../validate';
 
@@ -105,6 +107,20 @@ export function createHarnessRoutes(services: InstantiationService): Hono {
           body,
         ) satisfies ExtractProfileProviderResponse,
     );
+  });
+
+  app.post('/:harnessId/profiles/:name/run', async (c) => {
+    const harnessId = registry.require(param(c, 'harnessId'));
+    const name = param(c, 'name');
+    const body = await readOptionalJsonBody(c, runPlanRequestSchema);
+    const plan = services.get(IRunService).plan(harnessId, name, body.sharedSessions);
+    audit.record(AUDIT_EVENTS.runPrepared, {
+      harness: harnessId,
+      profile: name,
+      sharedSessions: body.sharedSessions === true,
+    });
+    c.header('Cache-Control', 'no-store');
+    return c.json(plan);
   });
 
   app.post('/:harnessId/profiles/:name/activate', (c) => {
