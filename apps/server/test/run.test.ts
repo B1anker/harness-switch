@@ -147,18 +147,22 @@ describe('isolated run plans', () => {
     expect(readlinkSync(join(beta.directory, 'state_5.sqlite'))).toBe(nativeDatabase);
 
     const first = new Database(join(alpha.directory, 'state_5.sqlite'));
-    first.exec('PRAGMA journal_mode = WAL');
+    first.exec(`PRAGMA journal_mode = ${process.platform === 'win32' ? 'DELETE' : 'WAL'}`);
     first.exec('CREATE TABLE hsw_launch_test (value TEXT)');
-    first.prepare('INSERT INTO hsw_launch_test VALUES (?)').run('alpha');
+    const insertFirst = first.prepare('INSERT INTO hsw_launch_test VALUES (?)');
+    insertFirst.run('alpha');
+    insertFirst.finalize();
     first.close();
 
     const second = new Database(join(beta.directory, 'state_5.sqlite'));
-    expect(
-      (second.prepare('SELECT value FROM hsw_launch_test').all() as Array<{ value: string }>).map(
-        (row) => row.value,
-      ),
-    ).toEqual(['alpha']);
-    second.prepare('INSERT INTO hsw_launch_test VALUES (?)').run('beta');
+    const readSecond = second.prepare('SELECT value FROM hsw_launch_test');
+    expect((readSecond.all() as Array<{ value: string }>).map((row) => row.value)).toEqual([
+      'alpha',
+    ]);
+    readSecond.finalize();
+    const insertSecond = second.prepare('INSERT INTO hsw_launch_test VALUES (?)');
+    insertSecond.run('beta');
+    insertSecond.finalize();
     second.close();
 
     const repeated = materialized(
@@ -167,12 +171,14 @@ describe('isolated run plans', () => {
       }),
     );
     const reopened = new Database(join(repeated.directory, 'state_5.sqlite'));
-    const rows = reopened
-      .prepare('SELECT value FROM hsw_launch_test ORDER BY value')
-      .all() as Array<{
-      value: string;
-    }>;
+    const readRepeated = reopened.prepare('SELECT value FROM hsw_launch_test ORDER BY value');
+    const rows = readRepeated.all() as Array<{ value: string }>;
     expect(rows.map((row) => row.value)).toEqual(['alpha', 'beta']);
+    readRepeated.finalize();
+    if (process.platform !== 'win32') {
+      reopened.exec('PRAGMA wal_checkpoint(TRUNCATE)');
+      reopened.exec('PRAGMA journal_mode = DELETE');
+    }
     reopened.close();
   });
 
