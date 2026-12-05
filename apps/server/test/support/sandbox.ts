@@ -73,6 +73,7 @@ export function createSandbox(prefix: string, options: SandboxOptions = {}): San
   for (const name of [
     'CLAUDE_DESKTOP_3P_HOME',
     'CODEX_HOME',
+    'CODEX_SQLITE_HOME',
     'KIMI_CODE_HOME',
     'PI_CODING_AGENT_DIR',
     'DSH_HOME',

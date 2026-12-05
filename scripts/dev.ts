@@ -1,12 +1,16 @@
 import { join } from 'node:path';
 
 const publicDir = join(import.meta.dir, '..', 'apps', 'server', '.dev-public');
+const webArgs = process.argv.slice(2);
 
-const web = Bun.spawn(['bun', 'run', '--filter', '@seaveyon/harness-switch-web', 'dev'], {
-  stdout: 'inherit',
-  stderr: 'inherit',
-  stdin: 'inherit',
-});
+const web = Bun.spawn(
+  ['bun', 'run', '--filter', '@seaveyon/harness-switch-web', 'dev', '--', ...webArgs],
+  {
+    stdout: 'inherit',
+    stderr: 'inherit',
+    stdin: 'inherit',
+  },
+);
 const server = Bun.spawn(['bun', 'run', '--filter', '@seaveyon/harness-switch', 'dev'], {
   stdout: 'inherit',
   stderr: 'inherit',
