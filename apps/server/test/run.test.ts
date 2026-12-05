@@ -3,6 +3,7 @@ import { EventEmitter } from 'node:events';
 import { existsSync, mkdirSync, readFileSync, readlinkSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import type { RunPlan } from '@seaveyon/harness-switch-shared';
+import { CliError } from '../src/cli/args';
 import { executeRunPlan, materializeRunPlan } from '../src/cli/run';
 import { IProfileService } from '../src/services/profiles';
 import { createSandbox, createTestApp, type Sandbox, type TestApp } from './support';
@@ -86,7 +87,7 @@ describe('isolated run plans', () => {
     mkdirSync(privateSessions, { recursive: true });
     writeFileSync(join(privateSessions, 'keep.jsonl'), '{}\n');
 
-    expect(() => materializeRunPlan(plan)).toThrow('拒绝覆盖');
+    expect(() => materializeRunPlan(plan)).toThrow(CliError);
     expect(readFileSync(join(privateSessions, 'keep.jsonl'), 'utf8')).toBe('{}\n');
   });
 

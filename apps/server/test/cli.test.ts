@@ -4,6 +4,7 @@ import { delimiter, join } from 'node:path';
 import { createApp } from '../src/app';
 import { parseArgs } from '../src/cli/args';
 import { runCli } from '../src/cli/commands';
+import { resetCliLanguage } from '../src/cli/i18n';
 import type { InstantiationService } from '../src/di';
 import { IAuthService } from '../src/services/auth';
 import { IProfileService } from '../src/services/profiles';
@@ -25,6 +26,8 @@ beforeEach(() => {
       PORT: undefined,
     }),
   });
+  // The translator is process-cached too, so setting HSW_LANG alone cannot isolate a test.
+  resetCliLanguage();
   services = createTestServices();
   // The CLI logs in with the same password file the daemon would have written.
   services.get(IAuthService).ensurePassword();
@@ -40,6 +43,7 @@ beforeEach(() => {
 
 afterEach(() => {
   server.stop();
+  resetCliLanguage();
   sandbox.dispose();
 });
 
