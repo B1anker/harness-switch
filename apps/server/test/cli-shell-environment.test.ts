@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, test } from 'bun:test';
 import { createHash } from 'node:crypto';
+import { mkdirSync, writeFileSync } from 'node:fs';
 import type { DoctorCheck, DoctorResponse } from '@seaveyon/harness-switch-shared';
 import { DOCTOR_CODES } from '@seaveyon/harness-switch-shared';
 import { createApp } from '../src/app';
@@ -10,7 +11,7 @@ import type { InstantiationService } from '../src/di';
 import { IActivationService } from '../src/services/activation';
 import { IAuthService } from '../src/services/auth';
 import { IProfileService } from '../src/services/profiles';
-import { createSandbox, createTestServices, loopbackOnly, type Sandbox } from './support';
+import { createSandbox, createTestServices, loopbackOnly, POSIX, type Sandbox } from './support';
 
 let sandbox: Sandbox;
 let services: InstantiationService;
@@ -29,6 +30,10 @@ beforeEach(() => {
       // The assertions below read zh-CN prose; a runner whose LANG is en_US must not flip them.
       HSW_LANG: 'zh-CN',
       PORT: undefined,
+      // A fake bin directory is the only PATH entry. `--strict` fails on the install check
+      // of a missing executable, so a `which` hit has to mean the test put it there rather
+      // than the developer's machine happening to have the CLI installed.
+      PATH: home('bin'),
       // Whatever the machine running the suite exports must not become a finding.
       ANTHROPIC_BASE_URL: undefined,
       ANTHROPIC_AUTH_TOKEN: undefined,
@@ -38,6 +43,13 @@ beforeEach(() => {
       MY_KEY: undefined,
     }),
   });
+  // What each platform calls executable: the mode bit on POSIX, a PATHEXT suffix on Windows.
+  mkdirSync(sandbox.home('bin'), { recursive: true });
+  if (POSIX) {
+    writeFileSync(sandbox.home('bin', 'claude'), '#!/bin/sh\nexit 0\n', { mode: 0o755 });
+  } else {
+    writeFileSync(sandbox.home('bin', 'claude.cmd'), '@exit /b 0\r\n');
+  }
   services = createTestServices();
   // The CLI logs in with the same password file the daemon would have written.
   services.get(IAuthService).ensurePassword();
