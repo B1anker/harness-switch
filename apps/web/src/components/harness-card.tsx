@@ -1,6 +1,6 @@
-import type { HarnessSummary, ProfilePublic } from '@seaveyon/harness-switch-shared';
-import { CircleUserRound, Eye, FileCode2, Loader2, Pencil, Plus, Zap } from 'lucide-react';
-import { type ReactNode, useState } from 'react';
+import type { HarnessSummary, ProbeResult, ProfilePublic } from '@seaveyon/harness-switch-shared';
+import { Activity, CircleUserRound, Eye, FileCode2, Loader2, Pencil, Plus } from 'lucide-react';
+import { type ReactNode, useEffect, useState } from 'react';
 import { ActivateDialog } from '@/components/activate-dialog';
 import { CollectionProfileCard } from '@/components/collection-profile-card';
 import { ModelFavoriteApplyDialog } from '@/components/model-favorite-apply-dialog';
@@ -56,14 +56,21 @@ export function HarnessCard({
   const favorites = useAppStore((state) => state.favorites);
   const drift = useAppStore((state) => state.drift);
   const deleteProfile = useAppStore((state) => state.deleteProfile);
-  const activateOfficial = useAppStore((state) => state.activateOfficial);
+  const probeProfile = useAppStore((state) => state.probeProfile);
   const setNotice = useAppStore((state) => state.setNotice);
   const [pendingName, setPendingName] = useState<string | null>(null);
   const [activating, setActivating] = useState<ProfilePublic | null>(null);
   const [activatingOfficial, setActivatingOfficial] = useState(false);
-  const [officialQuickBusy, setOfficialQuickBusy] = useState(false);
   const [previewTargetKey, setPreviewTargetKey] = useState<string | null>(null);
   const [templateDialog, setTemplateDialog] = useState<TemplateDialogState | null>(null);
+  const [probeResults, setProbeResults] = useState<Record<string, ProbeResult>>({});
+  const [probingNames, setProbingNames] = useState<Record<string, boolean>>({});
+  const [pingingAll, setPingingAll] = useState(false);
+
+  useEffect(() => {
+    setProbeResults({});
+    setProbingNames({});
+  }, [harness.id]);
 
   const driftReport = drift?.find((entry) => entry.harness === harness.id);
   const drifted = Boolean(driftReport?.active && driftReport.status !== 'in-sync');
@@ -89,21 +96,35 @@ export function HarnessCard({
       harness.active?.name ??
       null);
 
-  async function quickSwitchOfficial() {
-    if (officialQuickBusy) {
+  async function pingOne(profileName: string) {
+    if (probingNames[profileName]) {
       return;
     }
-    if (drifted) {
-      setActivatingOfficial(true);
-      return;
-    }
-    setOfficialQuickBusy(true);
+    setProbingNames((current) => ({ ...current, [profileName]: true }));
     try {
-      await activateOfficial(harness.id);
+      const result = await probeProfile(harness.id, profileName);
+      setProbeResults((current) => ({ ...current, [profileName]: result }));
     } catch (cause) {
       setNotice([errorLine(cause)]);
     } finally {
-      setOfficialQuickBusy(false);
+      setProbingNames((current) => {
+        const next = { ...current };
+        delete next[profileName];
+        return next;
+      });
+    }
+  }
+
+  async function pingAllVisible() {
+    if (pingingAll || visibleGroups.length === 0) {
+      return;
+    }
+    setPingingAll(true);
+    try {
+      const names = visibleGroups.map((group) => group.selected.name);
+      await Promise.allSettled(names.map((name) => pingOne(name)));
+    } finally {
+      setPingingAll(false);
     }
   }
 
@@ -178,7 +199,26 @@ export function HarnessCard({
               {t('harness.profileCount', { count: visibleGroups.length })}
             </p>
           </div>
-          {extraActions}
+          <div className="flex items-center gap-2">
+            {visibleGroups.length > 0 ? (
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                className="h-8 gap-1.5 text-xs"
+                disabled={pingingAll}
+                onClick={() => void pingAllVisible()}
+              >
+                {pingingAll ? (
+                  <Loader2 className="size-3.5 animate-spin" />
+                ) : (
+                  <Activity className="size-3.5" />
+                )}
+                {pingingAll ? t('probe.pingingAll') : t('probe.pingAll')}
+              </Button>
+            ) : null}
+            {extraActions}
+          </div>
         </div>
 
         <div className="space-y-2">
@@ -205,31 +245,9 @@ export function HarnessCard({
               </div>
               <div className="flex shrink-0 items-center gap-1.5">
                 {!official.active ? (
-                  <>
-                    <Button
-                      size="icon"
-                      variant="ghost"
-                      className="size-8 text-primary hover:bg-primary/10 hover:text-primary"
-                      aria-label={t('harness.quickActivateOfficial')}
-                      title={t('harness.quickActivateOfficial')}
-                      disabled={officialQuickBusy}
-                      onClick={() => void quickSwitchOfficial()}
-                    >
-                      {officialQuickBusy ? (
-                        <Loader2 className="size-3.5 animate-spin" />
-                      ) : (
-                        <Zap className="size-3.5" />
-                      )}
-                    </Button>
-                    <Button
-                      size="sm"
-                      variant="outline"
-                      disabled={officialQuickBusy}
-                      onClick={() => setActivatingOfficial(true)}
-                    >
-                      {t('harness.officialSwitch')}
-                    </Button>
-                  </>
+                  <Button size="sm" variant="outline" onClick={() => setActivatingOfficial(true)}>
+                    {t('harness.officialSwitch')}
+                  </Button>
                 ) : null}
                 {linkedOfficialProfile ? (
                   <Button
@@ -256,6 +274,7 @@ export function HarnessCard({
           ) : visibleGroups.length > 0 ? (
             visibleGroups.map((group) => {
               if (group.favoriteId) {
+                const targetName = group.selected.name;
                 return (
                   <CollectionProfileCard
                     key={group.id}
@@ -263,6 +282,9 @@ export function HarnessCard({
                     harness={harness}
                     switching={switching}
                     drifted={drifted}
+                    probeResult={probeResults[targetName]}
+                    probing={Boolean(probingNames[targetName])}
+                    onPing={(profileName) => void pingOne(profileName)}
                     onActivate={setActivating}
                     onOpenTemplate={onOpenTemplate}
                     onInspectUpdate={(favorite) =>
@@ -282,6 +304,9 @@ export function HarnessCard({
                   active={active}
                   switching={switching}
                   drifted={drifted}
+                  probeResult={probeResults[profile.name]}
+                  probing={Boolean(probingNames[profile.name])}
+                  onPing={() => void pingOne(profile.name)}
                   onOpenTemplate={onOpenTemplate}
                   onInspectUpdate={(favorite, target) =>
                     setTemplateDialog({

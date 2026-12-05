@@ -7,6 +7,7 @@ import {
 import { Button } from '@/components/ui/button';
 import { FormField } from '@/components/ui/form-field';
 import { Input } from '@/components/ui/input';
+import { effectiveEndpointUrl } from '@/lib/effective-endpoint';
 import { useTranslation } from '@/lib/i18n';
 import { lineText } from '@/lib/messages';
 import { presetsForHarness } from '@/lib/preset-connections';
@@ -30,6 +31,7 @@ export function InlineProviderPanel({
   const draft = form.creator.draft;
   const primary = form.creator.primary;
   const others = draft.endpoints.filter((endpoint) => endpoint.key !== primary?.key);
+  const previewUrl = effectiveEndpointUrl(harness.id, primary?.baseUrl ?? '', form.extras);
   return (
     <div data-slot="inline-provider-panel" className="space-y-3.5">
       <div className="flex flex-wrap items-center justify-between gap-2">
@@ -78,9 +80,18 @@ export function InlineProviderPanel({
           label={t('profile.baseUrl')}
           error={form.fieldErrors.baseUrl ? lineText(t, form.fieldErrors.baseUrl) : undefined}
           hint={
-            others.length > 0
-              ? t('profile.alsoSavedEndpoints', { count: others.length })
-              : undefined
+            others.length > 0 || previewUrl ? (
+              <span className="flex flex-col gap-0.5">
+                {previewUrl ? (
+                  <span className="break-all font-mono text-[11px]">
+                    {t('profile.effectiveEndpoint', { url: previewUrl })}
+                  </span>
+                ) : null}
+                {others.length > 0 ? (
+                  <span>{t('profile.alsoSavedEndpoints', { count: others.length })}</span>
+                ) : null}
+              </span>
+            ) : undefined
           }
         >
           {(control) => (

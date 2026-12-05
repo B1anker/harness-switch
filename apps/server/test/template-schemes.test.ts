@@ -101,6 +101,45 @@ test('Claude tiers use exact request IDs and reject a mapping across separate co
   );
 });
 
+test('Claude default template mode projects selected models into native modelPicker options', async () => {
+  const app = await createTestApp();
+  const adapter = app.services.get(IAdapterRegistry).get('claude');
+  const draft = scheme('anthropic-messages');
+  draft.toolBindings = {
+    claude: {
+      connectionId: draft.connections[0]!.groupId,
+      mode: 'default',
+      modelIds: [draft.connections[0]!.id, draft.connections[1]!.id],
+    },
+  };
+  const projection = adapter.projectFavorite(draft, draft.connections[0]!);
+  expect(projection.blockers).toEqual([]);
+  const rendered = JSON.parse(
+    adapter.render(
+      {
+        favoriteManaged: true,
+        name: 'daily',
+        model: 'vendor/model-0',
+        baseUrl: 'https://example.com',
+        apiKey: 'fixture-only',
+        extras: Object.fromEntries(
+          Object.entries(projection.projection.extras).filter(
+            (entry): entry is [string, string] => entry[1] !== null,
+          ),
+        ),
+      },
+      {},
+    ).settings,
+  );
+  expect(rendered.modelPicker).toEqual({
+    replaceBuiltInOptions: true,
+    options: [
+      { model: 'vendor/model-0', behavesAs: 'claude-sonnet-4-6' },
+      { model: 'vendor/model-1', behavesAs: 'claude-sonnet-4-6' },
+    ],
+  });
+});
+
 test('DSH reports unspecified reasoning levels precisely without a generic unsupported capability warning', async () => {
   const app = await createTestApp();
   const adapter = app.services.get(IAdapterRegistry).get('dsh');

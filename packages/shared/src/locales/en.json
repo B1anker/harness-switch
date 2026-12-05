@@ -29,7 +29,13 @@
     "transfer": "Move configuration",
     "vault": "Providers & Keys",
     "signOut": "Sign out",
-    "switchHarness": "Switch harness"
+    "switchHarness": "Switch harness",
+    "pinTool": "Pin {{name}}",
+    "unpinTool": "Unpin {{name}}",
+    "hideTool": "Hide {{name}}",
+    "showTool": "Restore {{name}}",
+    "hiddenTools_one": "Hidden tools ({{count}})",
+    "hiddenTools_other": "Hidden tools ({{count}})"
   },
   "account": {
     "password": {
@@ -74,6 +80,16 @@
             "authToken": "ANTHROPIC_AUTH_TOKEN (third-party relay)",
             "official": "ANTHROPIC_API_KEY (official)"
           }
+        },
+        "modelMode": {
+          "label": "Model configuration",
+          "option": {
+            "list": "Multi-model list (/model picker)",
+            "tiers": "Opus / Sonnet / Haiku tiers"
+          }
+        },
+        "models": {
+          "help": "Written alongside the default model above into Claude Code's /model picker (with automatic third-party compatibility); enter one model-id or model-id=Display Name per line."
         },
         "haikuModel": {
           "label": "Haiku model mapping"
@@ -283,6 +299,10 @@
     "profileCount_one": "{{count}} custom profile",
     "profileCount_other": "{{count}} custom profiles",
     "copy": "Copy {{name}}",
+    "copyAction": "Duplicate",
+    "previewSwitchDiff": "Preview file changes…",
+    "moreActions": "More actions",
+    "deleteAction": "Delete",
     "noProfiles": "No profiles yet",
     "manualOverride": "Manual override",
     "edit": "Edit {{name}}",
@@ -357,6 +377,10 @@
     "modelExample": "e.g. {{example}}",
     "claudeModelHint": "Leave empty to keep Claude Code's default model; map the individual tiers below.",
     "notes": "Notes (optional)",
+    "moreOptions": "More options (protocol, limits & notes)",
+    "customizedCount_one": "{{count}} customized",
+    "customizedCount_other": "{{count}} customized",
+    "effectiveEndpoint": "Effective endpoint: {{url}}",
     "advanced": "Advanced: raw configuration",
     "overridden": "Overridden by hand",
     "saveFirst": "Save this profile first, then reopen it to take over the raw file contents.",
@@ -423,6 +447,10 @@
     "apiKeyKeep": "Leave empty to keep the current key",
     "apiKeyRequiredPlaceholder": "Required",
     "notes": "Notes (optional)",
+    "moreOptions": "More options (protocol, limits & notes)",
+    "customizedCount_one": "{{count}} customized",
+    "customizedCount_other": "{{count}} customized",
+    "effectiveEndpoint": "Effective endpoint: {{url}}",
     "endpoints": "Named endpoints (optional)",
     "endpointsHint": "A profile or template referencing this provider can pick one of these endpoints, whose base URL then wins over the profile's own address.",
     "noEndpointDrafts": "No endpoint yet",
@@ -1112,7 +1140,13 @@
     "completionCached": "Model {{model}} answers · cached {{at}}",
     "completionFailedCached": "cached {{at}}",
     "catalogHint": "Fetched {{count}} models; model fields can now use the dropdown.",
-    "missingBaseUrl": "Add an endpoint URL before testing."
+    "missingBaseUrl": "Add an endpoint URL before testing.",
+    "quickPing": "Ping",
+    "pingAll": "Ping all",
+    "pingingAll": "Pinging…",
+    "latencyBadge": "{{ms}}ms",
+    "failedBadge": "Failed",
+    "httpStatusBadge": "HTTP {{status}}"
   },
   "favorites": {
     "sourceMissing": "Template source is missing",
@@ -1479,7 +1513,7 @@
       "toolHint": "Save how each tool uses this template.",
       "useConnection": "Connection",
       "noCompatible": "Add a compatible connection and model first.",
-      "default": "Use the default model for all tiers",
+      "default": "Multi-model list (written to /model picker)",
       "tiers": "Assign models by tier",
       "chooseModel": "Choose a model",
       "sameConnection": "Choose within one connection. Models can be reused.",

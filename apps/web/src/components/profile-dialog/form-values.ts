@@ -11,6 +11,14 @@ export const DSH_OFFICIAL = {
   model: 'deepseek-flash',
 } as const;
 
+const CLAUDE_TIER_KEYS = [
+  'haikuModel',
+  'sonnetModel',
+  'opusModel',
+  'fableModel',
+  'subagentModel',
+] as const;
+
 /** Every tool field starts at its declared default, or at the profile's own value. */
 export function initialExtras(
   fields: FieldSpec[],
@@ -19,6 +27,14 @@ export function initialExtras(
   const values: Record<string, string> = {};
   for (const field of fields) {
     values[field.key] = profile?.extras[field.key] ?? field.defaultValue ?? '';
+  }
+  if (
+    profile &&
+    fields.some((field) => field.key === 'modelMode') &&
+    !profile.extras.modelMode &&
+    CLAUDE_TIER_KEYS.some((key) => Boolean(profile.extras[key]?.trim()))
+  ) {
+    values.modelMode = 'tiers';
   }
   return values;
 }

@@ -1,6 +1,7 @@
 import type { FieldSpec, HarnessSummary } from '@seaveyon/harness-switch-shared';
 import { LIMITS } from '@seaveyon/harness-switch-shared';
 import type { MessageLine } from '@/lib/messages';
+import { CLAUDE_MODEL_FIELD_KEYS } from './claude-mapping';
 import type { ProfileFieldErrors } from './types';
 
 export type ProfileValidationInput = {
@@ -18,6 +19,8 @@ export type ProfileValidationInput = {
   providerMissing: boolean;
   endpointMissing: boolean;
   model: string;
+  /** True when Claude Code uses the multi-model `/model` list rather than fixed tiers. */
+  claudeListMode?: boolean;
   extras: Record<string, string>;
   /** Resolves a tool field's label in the reader's language, for the "fill in X" message. */
   fieldLabel: (field: FieldSpec) => string;
@@ -47,7 +50,7 @@ export function validateProfileForm(input: ProfileValidationInput): ProfileField
   if (input.inlineKeyRequired && !input.apiKey.trim()) {
     errors.apiKey = { key: 'profile.error.apiKeyRequired' };
   }
-  if (input.harness.modelRequired && !input.model.trim()) {
+  if ((input.harness.modelRequired || input.claudeListMode) && !input.model.trim()) {
     errors.model = { key: 'profile.error.modelRequired' };
   }
   if (input.providerRequired) {
@@ -66,6 +69,9 @@ export function validateProfileForm(input: ProfileValidationInput): ProfileField
     errors.providerApiKey = input.providerErrors.apiKey;
   }
   for (const field of input.harness.fields) {
+    if (input.claudeListMode && CLAUDE_MODEL_FIELD_KEYS.has(field.key)) {
+      continue;
+    }
     if (field.required && !input.extras[field.key]?.trim()) {
       errors[`extra:${field.key}`] = {
         key: 'profile.error.fieldRequired',

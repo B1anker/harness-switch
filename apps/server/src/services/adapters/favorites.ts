@@ -155,14 +155,20 @@ export function projectFavorite(
       }
     }
   }
-  if (id === 'claude-desktop' || (id === 'codex' && (binding || favorite.defaultConnectionId))) {
+  const writesCatalog =
+    id === 'claude-desktop' ||
+    (id === 'codex' && Boolean(binding || favorite.defaultConnectionId)) ||
+    (id === 'claude' &&
+      binding?.mode !== 'tiers' &&
+      Boolean(binding || favorite.defaultConnectionId));
+  if (writesCatalog) {
     const models =
       binding || favorite.defaultConnectionId
         ? favorite.connections.filter(
             (entry) =>
               (entry.groupId ?? entry.id) === (connection.groupId ?? connection.id) &&
               (!binding?.modelIds || binding.modelIds.includes(entry.id)) &&
-              (id !== 'claude-desktop' || pickProtocolForHarness(entry, id)),
+              ((id !== 'claude-desktop' && id !== 'claude') || pickProtocolForHarness(entry, id)),
           )
         : [connection];
     if (!models.some((entry) => entry.id === connection.id)) {

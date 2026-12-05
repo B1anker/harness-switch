@@ -2,13 +2,20 @@ import {
   type FavoriteConnection,
   favoriteToolModelConnections,
   type HarnessSummary,
+  type ProbeResult,
   type ProfilePublic,
 } from '@seaveyon/harness-switch-shared';
-import { Copy, Loader2, Pencil, Play, Trash2, Zap } from 'lucide-react';
+import { Copy, Eye, Loader2, MoreHorizontal, Pencil, Play, Trash2 } from 'lucide-react';
 import { useEffect, useState } from 'react';
 import { FavoriteLinkStatus } from '@/components/model-favorites/link-status';
+import { ProfilePingButton } from '@/components/profile-ping-badge';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
+import {
+  DropdownMenu,
+  DropdownMenuItem,
+  DropdownMenuSeparator,
+} from '@/components/ui/dropdown-menu';
 import {
   Select,
   SelectContent,
@@ -20,6 +27,7 @@ import { configuredModel } from '@/lib/configured-model';
 import { harnessWords } from '@/lib/harness-words';
 import { useTranslation } from '@/lib/i18n';
 import { errorLine } from '@/lib/messages';
+import { rotateStandalonePrimaryModel, standaloneModelOptions } from '@/lib/profile-models';
 import { cn } from '@/lib/utils';
 import { useAppStore } from '@/stores/app-store';
 import type { FavoriteListItem } from '@/stores/slices/model-favorites';
@@ -56,6 +64,9 @@ export function ProfileRow({
   active,
   switching,
   drifted = false,
+  probeResult,
+  probing = false,
+  onPing,
   onOpenTemplate,
   onInspectUpdate,
   onSwitchTemplateModel,
@@ -69,6 +80,9 @@ export function ProfileRow({
   active: boolean;
   switching?: boolean;
   drifted?: boolean;
+  probeResult?: ProbeResult;
+  probing?: boolean;
+  onPing?(): void;
   onOpenTemplate?(id: string): void;
   onInspectUpdate?(favorite: FavoriteListItem, profile: ProfilePublic): void;
   onSwitchTemplateModel?(
@@ -86,6 +100,7 @@ export function ProfileRow({
   const favorites = useAppStore((state) => state.favorites);
   const loadFavorites = useAppStore((state) => state.loadFavorites);
   const activateProfile = useAppStore((state) => state.activateProfile);
+  const updateProfile = useAppStore((state) => state.updateProfile);
   const quickSwitchFavoriteModel = useAppStore((state) => state.quickSwitchFavoriteModel);
   const setNotice = useAppStore((state) => state.setNotice);
   const favoriteId = profile.modelFavorite?.favoriteId;
@@ -104,6 +119,7 @@ export function ProfileRow({
     favorite && !tiersMode && profile.overriddenTargets.length === 0 && !reference?.diverged
       ? favoriteToolModelConnections(favorite, harness.id)
       : [];
+  const standaloneOptions = standaloneModelOptions(profile);
   const currentConnectionId = profile.modelFavorite?.connectionId ?? '';
   const [switchingModel, setSwitchingModel] = useState(false);
   const [quickBusy, setQuickBusy] = useState(false);
@@ -112,6 +128,7 @@ export function ProfileRow({
   useEffect(() => {
     setChosenInactiveId('');
   }, [currentConnectionId, active]);
+
   const effectiveId = active
     ? switchingModel && optimisticId
       ? optimisticId
@@ -120,6 +137,7 @@ export function ProfileRow({
   const showModelSelect =
     modelOptions.length > 1 ||
     (modelOptions.length === 1 && modelOptions[0]!.id !== currentConnectionId);
+  const showStandaloneSelect = !showModelSelect && standaloneOptions.length > 1;
   const selectedOption = modelOptions.find((entry) => entry.id === effectiveId) ?? modelOptions[0];
   const shownModel =
     showModelSelect && selectedOption ? selectedOption.requestModelId : configuredModel(profile, t);
@@ -143,16 +161,40 @@ export function ProfileRow({
     }
   }
 
-  async function quickSwitch() {
+  async function switchStandaloneModel(nextModel: string) {
+    if (switchingModel || nextModel === profile.model) {
+      return;
+    }
+    setSwitchingModel(true);
+    try {
+      const rotated = rotateStandalonePrimaryModel(profile, nextModel);
+      await updateProfile(harness.id, profile.name, rotated);
+    } catch (cause) {
+      setNotice([errorLine(cause)]);
+    } finally {
+      setSwitchingModel(false);
+    }
+  }
+
+  function openPreviewDialog() {
+    if (favorite && selectedOption && selectedOption.id !== currentConnectionId) {
+      onSwitchTemplateModel?.(favorite, profile, selectedOption.id);
+    } else {
+      setActivating(profile);
+    }
+  }
+
+  async function primarySwitch() {
     if (quickBusy || switchingModel) {
       return;
     }
     if (favorite && selectedOption && selectedOption.id !== currentConnectionId) {
-      await switchTemplateModel(selectedOption.id);
+      onSwitchTemplateModel?.(favorite, profile, selectedOption.id);
       return;
     }
-    if (requiresDiffConfirmation(harness, profile, drifted)) {
-      setActivating(profile);
+    // Template-linked cross-profile activation preserves the preview confirmation flow.
+    if (favoriteId || requiresDiffConfirmation(harness, profile, drifted)) {
+      openPreviewDialog();
       return;
     }
     setQuickBusy(true);
@@ -223,6 +265,15 @@ export function ProfileRow({
         </div>
       </div>
       <div className="flex shrink-0 flex-wrap items-center gap-1.5 self-end sm:self-auto">
+        {onPing ? (
+          <ProfilePingButton
+            profileName={profile.name}
+            result={probeResult}
+            pending={probing}
+            disabled={switchingModel || quickBusy}
+            onPing={onPing}
+          />
+        ) : null}
         {showModelSelect && selectedOption ? (
           <Select
             value={selectedOption.id}
@@ -253,40 +304,38 @@ export function ProfileRow({
               ))}
             </SelectContent>
           </Select>
+        ) : showStandaloneSelect ? (
+          <Select
+            value={profile.model}
+            disabled={switchingModel}
+            onValueChange={(nextModel) => void switchStandaloneModel(nextModel)}
+          >
+            <SelectTrigger
+              aria-label={t('favorites.scheme.startModel')}
+              className="h-8 w-52 font-mono text-xs"
+            >
+              {switchingModel ? <Loader2 className="size-3.5 shrink-0 animate-spin" /> : null}
+              <SelectValue />
+            </SelectTrigger>
+            <SelectContent>
+              {standaloneOptions.map((option) => (
+                <SelectItem key={option.id} value={option.id} className="font-mono text-xs">
+                  {option.label}
+                </SelectItem>
+              ))}
+            </SelectContent>
+          </Select>
         ) : null}
         {!active ? (
-          <>
-            <Button
-              size="icon"
-              variant="ghost"
-              className="size-8 text-primary hover:bg-primary/10 hover:text-primary"
-              aria-label={t('harness.quickActivate', { name: profile.name })}
-              title={t('harness.quickActivate', { name: profile.name })}
-              disabled={switchingModel || quickBusy}
-              onClick={() => void quickSwitch()}
-            >
-              {quickBusy ? (
-                <Loader2 className="size-3.5 animate-spin" />
-              ) : (
-                <Zap className="size-3.5" />
-              )}
-            </Button>
-            <Button
-              size="sm"
-              variant="outline"
-              disabled={switchingModel || quickBusy}
-              onClick={() => {
-                if (favorite && selectedOption && selectedOption.id !== currentConnectionId) {
-                  onSwitchTemplateModel?.(favorite, profile, selectedOption.id);
-                } else {
-                  setActivating(profile);
-                }
-              }}
-            >
-              <Play />
-              {t(switching ? 'workspace.useConfiguration' : words.apply)}
-            </Button>
-          </>
+          <Button
+            size="sm"
+            variant="outline"
+            disabled={switchingModel || quickBusy}
+            onClick={() => void primarySwitch()}
+          >
+            {quickBusy ? <Loader2 className="animate-spin" /> : <Play />}
+            {t(switching ? 'workspace.useConfiguration' : words.apply)}
+          </Button>
         ) : null}
         {!favoriteId ? (
           <Button
@@ -299,26 +348,60 @@ export function ProfileRow({
             <Pencil />
           </Button>
         ) : null}
-        <Button
-          size="icon"
-          variant="ghost"
-          className="size-8"
-          aria-label={t('harness.copy', { name: profile.name })}
-          onClick={() => onCopy?.(profile)}
+        <DropdownMenu
+          label={`${t('harness.moreActions')} ${profile.name}`}
+          trigger={
+            <Button
+              type="button"
+              size="icon"
+              variant="ghost"
+              className="size-8"
+              aria-label={`${t('harness.moreActions')} ${profile.name}`}
+            >
+              <MoreHorizontal />
+            </Button>
+          }
         >
-          <Copy />
-        </Button>
-        <Button
-          size="icon"
-          variant="ghost"
-          className="size-8"
-          aria-label={t('harness.delete', { name: profile.name })}
-          disabled={active}
-          title={active ? t('harness.deleteBlocked') : undefined}
-          onClick={() => setPendingName(profile.name)}
-        >
-          <Trash2 className={active ? undefined : 'text-destructive'} />
-        </Button>
+          {(close) => (
+            <>
+              {!active ? (
+                <DropdownMenuItem
+                  onClick={() => {
+                    close();
+                    openPreviewDialog();
+                  }}
+                >
+                  <Eye className="mr-2 size-4 text-muted-foreground" />
+                  {t('harness.previewSwitchDiff')}
+                </DropdownMenuItem>
+              ) : null}
+              <DropdownMenuItem
+                aria-label={t('harness.copy', { name: profile.name })}
+                onClick={() => {
+                  close();
+                  onCopy?.(profile);
+                }}
+              >
+                <Copy className="mr-2 size-4 text-muted-foreground" />
+                {t('harness.copyAction')}
+              </DropdownMenuItem>
+              <DropdownMenuSeparator />
+              <DropdownMenuItem
+                destructive
+                disabled={active}
+                title={active ? t('harness.deleteBlocked') : undefined}
+                aria-label={t('harness.delete', { name: profile.name })}
+                onClick={() => {
+                  close();
+                  setPendingName(profile.name);
+                }}
+              >
+                <Trash2 className="mr-2 size-4" />
+                {t('harness.deleteAction')}
+              </DropdownMenuItem>
+            </>
+          )}
+        </DropdownMenu>
       </div>
     </div>
   );

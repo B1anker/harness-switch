@@ -72,6 +72,26 @@ test('Claude tier assignments persist with the template and can reuse a model', 
   expect(saved.connections[0]!.groupId).toBe(saved.connections[1]!.groupId);
 });
 
+test('Claude default mode lets the template editor pick which models appear in /model', async () => {
+  const favorite = favoriteFixture('daily', 'vendor/main');
+  favorite.connections[0]!.protocol = 'anthropic-messages';
+  favorite.connections[0]!.protocols = ['anthropic-messages'];
+  setStoreState({ providers: [] });
+  const actions = stubStoreActions(['saveFavorite', 'loadFavoriteCatalog']);
+  renderWithI18n(<FavoriteEditor favorite={favorite} onClose={() => undefined} />);
+  await addModel('vendor/fast');
+
+  expect(screen.getByRole('radio', { name: '多模型列表（写入 /model 菜单）' })).toBeChecked();
+  const panel = screen.getByRole('tabpanel', { name: 'Claude Code' });
+  const checkboxes = panel.querySelectorAll('button[role="checkbox"]');
+  expect(checkboxes.length).toBeGreaterThanOrEqual(3);
+  fireEvent.click(checkboxes[2]!);
+  fireEvent.click(screen.getByRole('button', { name: '保存模板' }));
+  await waitFor(() => expect(actions.saveFavorite).toHaveLength(1));
+  const saved = actions.saveFavorite[0]![0] as FavoriteInput;
+  expect(saved.toolBindings?.claude?.modelIds).toEqual([saved.connections[0]!.id]);
+});
+
 test('incomplete Claude tiers stay in the draft and block save until filled', async () => {
   const favorite = favoriteFixture('daily', 'vendor/main');
   favorite.connections[0]!.protocol = 'anthropic-messages';

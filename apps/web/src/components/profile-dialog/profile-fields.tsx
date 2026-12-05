@@ -3,6 +3,7 @@ import { Loader2 } from 'lucide-react';
 import { ProbeResultLine } from '@/components/probe-result-line';
 import { Alert } from '@/components/ui/alert';
 import { Button } from '@/components/ui/button';
+import { Disclosure } from '@/components/ui/disclosure';
 import { FormField } from '@/components/ui/form-field';
 import { Input } from '@/components/ui/input';
 import {
@@ -24,10 +25,34 @@ function isWideField(field: FieldSpec): boolean {
   return field.kind === 'textarea' || Boolean(field.fullWidth);
 }
 
+/** Fields kept above the fold; defaulted technical knobs fold into "More options". */
+function isPrimaryField(harnessId: HarnessSummary['id'], field: FieldSpec): boolean {
+  if (field.required) {
+    return true;
+  }
+  if (harnessId === 'claude' && (field.key === 'authVar' || field.key === 'models')) {
+    return true;
+  }
+  if (harnessId === 'claude-desktop' && field.key === 'models') {
+    return true;
+  }
+  return false;
+}
+
+function packGridFields(fields: FieldSpec[]) {
+  const compact = fields.filter((field) => !isWideField(field));
+  const wide = fields.filter(isWideField);
+  return {
+    ordered: [...compact, ...wide],
+    oddLastCompactKey: compact.length % 2 === 1 ? compact[compact.length - 1]?.key : undefined,
+  };
+}
+
 /** The profile's own fields: name, model, the tool's extras and notes. */
 export function ProfileFields({ harness, form }: { harness: HarnessSummary; form: ProfileForm }) {
   const { t } = useTranslation();
   const errorText = (error: MessageLine | undefined) => (error ? lineText(t, error) : undefined);
+  const claudeTiersMode = harness.id === 'claude' && !form.isClaudeListMode;
   const fetchLabel =
     form.probe.pending && form.probe.action === 'models'
       ? t('probe.fetchingModels')
@@ -49,16 +74,24 @@ export function ProfileFields({ harness, form }: { harness: HarnessSummary; form
       {fetchLabel}
     </Button>
   );
-  const modelPlaceholder =
-    harness.id === 'claude'
-      ? t('profile.fallbackModelPlaceholder')
-      : t('profile.modelExample', { example: modelExampleFor(harness.id) });
-  // Pair single-column fields together before full-width fields so no half-empty hole appears.
-  const compactBefore = form.fieldsBeforeMapping.filter((field) => !isWideField(field));
-  const wideBefore = form.fieldsBeforeMapping.filter(isWideField);
-  const orderedBefore = [...compactBefore, ...wideBefore];
-  const oddLastCompactKey =
-    compactBefore.length % 2 === 1 ? compactBefore[compactBefore.length - 1]?.key : undefined;
+  const modelPlaceholder = claudeTiersMode
+    ? t('profile.fallbackModelPlaceholder')
+    : t('profile.modelExample', { example: modelExampleFor(harness.id) });
+
+  const allExtraFields = [...form.fieldsBeforeMapping, ...form.fieldsAfterMapping];
+  const primaryExtras = packGridFields(
+    form.fieldsBeforeMapping.filter((field) => isPrimaryField(harness.id, field)),
+  );
+  const optionalExtras = packGridFields(
+    allExtraFields.filter((field) => !isPrimaryField(harness.id, field)),
+  );
+  const customizedCount =
+    optionalExtras.ordered.filter(
+      (field) => (form.extras[field.key] ?? '') !== (field.defaultValue ?? ''),
+    ).length + (form.notes.trim() ? 1 : 0);
+  const hasOptionalErrors = optionalExtras.ordered.some((field) =>
+    Boolean(form.fieldErrors[`extra:${field.key}`]),
+  );
 
   return (
     <div className="grid items-start gap-x-4 gap-y-3.5 sm:grid-cols-2">
@@ -107,9 +140,9 @@ export function ProfileFields({ harness, form }: { harness: HarnessSummary; form
         <>
           <FormField
             id="model"
-            label={harness.id === 'claude' ? t('profile.fallbackModel') : t('profile.model')}
+            label={claudeTiersMode ? t('profile.fallbackModel') : t('profile.model')}
             error={errorText(form.fieldErrors.model)}
-            hint={harness.id === 'claude' ? t('profile.claudeModelHint') : null}
+            hint={claudeTiersMode ? t('profile.claudeModelHint') : null}
           >
             {(control) => {
               const modelControl =
@@ -139,7 +172,7 @@ export function ProfileFields({ harness, form }: { harness: HarnessSummary; form
                     placeholder={modelPlaceholder}
                   />
                 );
-              if (harness.id === 'claude') {
+              if (claudeTiersMode) {
                 return modelControl;
               }
               return (
@@ -174,18 +207,18 @@ export function ProfileFields({ harness, form }: { harness: HarnessSummary; form
         </>
       ) : null}
 
-      {orderedBefore.map((field) => (
+      {primaryExtras.ordered.map((field) => (
         <ExtraField
           key={field.key}
           field={field}
           value={form.extras[field.key] ?? ''}
           error={form.fieldErrors[`extra:${field.key}`]}
-          className={field.key === oddLastCompactKey ? 'sm:col-span-2' : undefined}
+          className={field.key === primaryExtras.oddLastCompactKey ? 'sm:col-span-2' : undefined}
           onChange={(value) => form.setExtra(field.key, value)}
         />
       ))}
 
-      {harness.id === 'claude' ? (
+      {claudeTiersMode ? (
         <ClaudeModelMappingFields
           fields={harness.fields}
           values={form.extras}
@@ -196,26 +229,43 @@ export function ProfileFields({ harness, form }: { harness: HarnessSummary; form
         />
       ) : null}
 
-      {form.fieldsAfterMapping.map((field) => (
-        <ExtraField
-          key={field.key}
-          field={field}
-          value={form.extras[field.key] ?? ''}
-          error={form.fieldErrors[`extra:${field.key}`]}
-          onChange={(value) => form.setExtra(field.key, value)}
-        />
-      ))}
-
-      <FormField id="notes" className="sm:col-span-2" label={t('profile.notes')}>
-        {(control) => (
-          <Textarea
-            {...control}
-            rows={2}
-            value={form.notes}
-            onChange={(event) => form.setNotes(event.target.value)}
-          />
-        )}
-      </FormField>
+      <div className="rounded-xl border px-3 py-1.5 sm:col-span-2">
+        <Disclosure
+          title={t('profile.moreOptions')}
+          forceOpen={hasOptionalErrors}
+          summary={
+            customizedCount > 0
+              ? t('profile.customizedCount', { count: customizedCount })
+              : undefined
+          }
+          triggerClassName="-mx-2 h-8 w-[calc(100%+1rem)] justify-between px-2 text-sm font-medium"
+        >
+          <div className="grid items-start gap-x-4 gap-y-3.5 border-t pt-3.5 pb-2 sm:grid-cols-2">
+            {optionalExtras.ordered.map((field) => (
+              <ExtraField
+                key={field.key}
+                field={field}
+                value={form.extras[field.key] ?? ''}
+                error={form.fieldErrors[`extra:${field.key}`]}
+                className={
+                  field.key === optionalExtras.oddLastCompactKey ? 'sm:col-span-2' : undefined
+                }
+                onChange={(value) => form.setExtra(field.key, value)}
+              />
+            ))}
+            <FormField id="notes" className="sm:col-span-2" label={t('profile.notes')}>
+              {(control) => (
+                <Textarea
+                  {...control}
+                  rows={2}
+                  value={form.notes}
+                  onChange={(event) => form.setNotes(event.target.value)}
+                />
+              )}
+            </FormField>
+          </div>
+        </Disclosure>
+      </div>
     </div>
   );
 }
