@@ -47,6 +47,9 @@ const USER_SCOPED: Partial<AppState> = {
   doctor: null,
   doctorUpdatedAvailable: false,
   drift: null,
+  usage: null,
+  sessionList: null,
+  sessionTotal: 0,
 };
 
 export const createSessionSlice: Slice<SessionSlice> = (set, get) => ({

@@ -735,10 +735,14 @@
       "officialLoginMissing": "未检测到 {{harness}} 的官方登录条目，请先在终端完成一次官方登录",
       "officialApiKeyMissing": "未检测到 {{harness}} 的 DeepSeek 官方 API Key 配置",
       "noActiveProfile": "该工具未激活任何配置，无可渲染的内容",
+      "runUnsupported": "{{harness}} 不支持终端隔离启动",
       "officialProfileCannotAdopt": "当前处于官方登录状态，没有可回填的配置档案",
       "adoptUnsupported": "该工具不支持采纳现场配置",
       "manualOverridesPreventAdopt": "采纳会丢弃手动覆盖的内容；请先恢复为自动生成",
       "officialProfileAlreadyExists": "DeepSeek 官方配置已存在，请直接编辑它"
+    },
+    "insights": {
+      "sessionNotFound": "本地会话不存在或原生日志已删除"
     },
     "provider": {
       "inUse_one": "该供应商正被 {{count}} 个配置引用，请先解除引用",
@@ -1604,6 +1608,50 @@
   "templates": {
     "tag": "模板"
   },
+  "insights": {
+    "eyebrow": "本地可观测性",
+    "title": "用量与会话",
+    "subtitle": "直接读取本机原生日志，不经过代理，也不发起模型请求。",
+    "refresh": "重新扫描",
+    "loadingUsage": "正在扫描原生日志…",
+    "totalTokens": "30 天总 Tokens",
+    "inputTokens": "未缓存输入",
+    "outputTokens": "输出（含推理）",
+    "cacheTokens": "缓存读 / 写",
+    "totalCost": "30 天成本",
+    "costHint": "成本包含原生日志实记与公开 API 单价估算；不代表订阅或中转账单。",
+    "partialCost": "成本仅汇总可定价部分，未知模型不会被当作 $0。",
+    "unpricedModels": "未定价：{{models}}。",
+    "trendTitle": "近 30 天跨工具成本趋势",
+    "trendHint": "按原生事件日期堆叠，≈ 表示包含估算，+ 表示仍有未定价部分。",
+    "noPricedUsage": "这段时间没有可定价的用量记录。",
+    "sessionsTitle": "本地会话",
+    "sessionsHint": "全文检索提示、回复与工具输出，并复制原生恢复命令。",
+    "sessionTotal_one": "共 {{count}} 个会话",
+    "sessionTotal_other": "共 {{count}} 个会话",
+    "searchPlaceholder": "搜索会话全文、路径、模型或会话 ID…",
+    "searchLabel": "搜索本地会话全文",
+    "harnessFilter": "按工具筛选",
+    "allHarnesses": "全部工具",
+    "search": "搜索",
+    "noSessions": "没有匹配的本地会话。",
+    "loadingSessions": "正在读取会话索引…",
+    "openSession": "打开会话 {{title}}",
+    "copyResumeFor": "复制 {{title}} 的恢复命令",
+    "copyResume": "复制恢复命令",
+    "copied": "已复制",
+    "roles": {
+      "user": "用户",
+      "assistant": "助手",
+      "tool": "工具",
+      "system": "系统"
+    },
+    "messageCount_one": "共 {{count}} 条消息",
+    "messageCount_other": "共 {{count}} 条消息",
+    "loadMore": "加载更多",
+    "loadingDetail": "正在读取会话全文…",
+    "noMessages": "这个会话暂无可显示的文本消息。"
+  },
   "workspace": {
     "fileDiffTab": "文件差异",
     "navigation": "主导航",
@@ -1611,6 +1659,7 @@
     "nav": {
       "workspace": "工作台",
       "favorites": "模板",
+      "insights": "用量与会话",
       "history": "恢复时间线"
     },
     "eyebrow": "配置工作台",
@@ -1771,7 +1820,9 @@
       "apiKeyConflict": "--api-key 与 --api-key-env 不能同时使用",
       "envVarUnset": "环境变量 {{name}} 未设置或为空",
       "confirmNeedsTty": "非交互式终端需要 --yes 确认此操作",
-      "unknownCommand": "未知命令：{{command}}"
+      "unknownCommand": "未知命令：{{command}}",
+      "launchFailed": "无法启动原生工具：{{reason}}",
+      "launchEntryConflict": "隔离目录中已存在非链接条目，拒绝覆盖：{{path}}"
     },
     "output": {
       "officialLogin": "官方登录",

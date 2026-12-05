@@ -1,6 +1,7 @@
 import type { HarnessId, ProfilePublic } from '@seaveyon/harness-switch-shared';
 import { catalogKey } from '@seaveyon/harness-switch-shared';
 import {
+  Activity,
   ArrowLeft,
   ArrowRightLeft,
   ChevronDown,
@@ -25,6 +26,7 @@ import { NoticeToast } from '@/components/notice-toast';
 import { ProfileDialog } from '@/components/profile-dialog';
 import { ProviderVaultDialog } from '@/components/provider-vault-dialog';
 import { RecoveryTimeline } from '@/components/recovery-timeline';
+import { SessionInsights } from '@/components/session-insights';
 import { ThemeToggle } from '@/components/theme-toggle';
 import { Button } from '@/components/ui/button';
 import {
@@ -48,7 +50,7 @@ type Editing = {
   copySource?: ProfilePublic;
 };
 
-type DashboardView = 'workspace' | 'favorites' | 'history';
+type DashboardView = 'workspace' | 'favorites' | 'insights' | 'history';
 
 /**
  * Where templates open to: a selected template, optionally straight into its editor, or
@@ -124,6 +126,7 @@ export function DashboardPage() {
             items={[
               { id: 'workspace' as const, icon: LayoutGrid },
               { id: 'favorites' as const, icon: Sparkles },
+              { id: 'insights' as const, icon: Activity },
               { id: 'history' as const, icon: History },
             ]}
             value={view}
@@ -181,6 +184,8 @@ export function DashboardPage() {
             onManageTemplates={() => openTemplates({ id: '', create: false }, true)}
             onCreateTemplate={() => openTemplates({ id: '', create: true }, true)}
           />
+        ) : view === 'insights' ? (
+          <SessionInsights key={currentUser} />
         ) : view === 'favorites' ? (
           <>
             {fromTool && selectedHarness ? (

@@ -30,7 +30,9 @@ import { IProbeProfileService, ProbeProfileService } from './services/probe-prof
 import { IProfileService, ProfileService } from './services/profiles';
 import { IProviderService, ProviderService } from './services/provider';
 import { HarnessRegistry, IHarnessRegistry } from './services/registry';
+import { IRunService, RunService } from './services/run';
 import { IScanService, ScanService } from './services/scan';
+import { ISessionInsightsService, SessionInsightsService } from './services/session-insights';
 import { IToolModelsService, ToolModelsService } from './services/tool-models';
 import { ITransferService, TransferService } from './services/transfer';
 import { IUpdateService, UpdateService } from './services/update';
@@ -76,6 +78,8 @@ export function createServices(): InstantiationService {
   collection.set(ILiveWriteService, new SyncDescriptor(LiveWriteService, [], DELAYED));
   collection.set(ICodexLoginCacheService, new SyncDescriptor(CodexLoginCacheService, [], DELAYED));
   collection.set(IScanService, new SyncDescriptor(ScanService, [], DELAYED));
+  collection.set(IRunService, new SyncDescriptor(RunService, [], DELAYED));
+  collection.set(ISessionInsightsService, new SyncDescriptor(SessionInsightsService, [], DELAYED));
   collection.set(IProbeService, new SyncDescriptor(ProbeService, [], DELAYED));
   collection.set(IProbeCacheService, new SyncDescriptor(ProbeCacheService, [], DELAYED));
   collection.set(IProbeProfileService, new SyncDescriptor(ProbeProfileService, [], DELAYED));

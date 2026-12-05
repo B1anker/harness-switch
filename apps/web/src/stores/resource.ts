@@ -12,7 +12,9 @@ type ResourceName =
   | 'scan'
   | 'operations'
   | 'audit'
-  | 'githubStatus';
+  | 'githubStatus'
+  | 'usage'
+  | 'sessionList';
 
 /**
  * Runs one load into a `{ x, xLoading, xError }` triple.
@@ -33,11 +35,10 @@ export async function loadResource<N extends ResourceName>(
     set({ ...assign(name, value), ...flags(name, false, null) });
   } catch (error) {
     if (error instanceof ApiError && error.status === 401) {
-      // Arrays go back to `[]` so list UIs stay typed; the single github status object
-      // has no empty list shape, so it clears to null like an unread cache.
+      // Lists go back to `[]`; object responses clear to null like an unread cache.
       set({
         authenticated: false,
-        ...assign(name, name === 'githubStatus' ? null : []),
+        ...assign(name, name === 'githubStatus' || name === 'usage' ? null : []),
         ...flags(name, false, null),
       });
       return;

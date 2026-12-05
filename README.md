@@ -230,6 +230,8 @@ harness-switch providers                     # Provider Vault entries
 harness-switch doctor                        # read-only diagnostics
 harness-switch doctor --strict --harness claude  # exit 1 if a check has error status
 harness-switch plan claude main              # exact native files activation would write
+harness-switch run claude opus -- --resume <session-id>  # isolated one-terminal launch
+harness-switch run codex glm --shared-sessions  # isolated config, shared native history
 harness-switch activate claude main --yes    # activate a profile
 harness-switch official claude --yes         # return to the tool's built-in login
 harness-switch delete claude old --yes        # inactive profiles only
@@ -248,7 +250,15 @@ harness-switch undo <operation-id>           # revert one complete operation
 
 `plan <harness> <profile>` includes exact rendered content and therefore may include an API key. Mutating commands prompt on a TTY and require `--yes` in non-interactive terminals (CI). Prefer `--api-key-env VAR` to `--api-key VALUE` so credentials do not enter shell history or the process list. Run `harness-switch help` for the complete command reference. `HSW_URL` selects a non-default local endpoint; `HSW_DATA_DIR` tells the CLI where to find `web_password`.
 
+`run <harness> <profile> -- [args]` supports Claude Code, Codex, Kimi Code, and Pi. It affects only the child process, never the active pointer or global native config. Claude receives a private `--settings` overlay; the other tools receive a private home. `--shared-sessions` links Codex sessions, archives, history, and SQLite/WAL indexes (and the respective session stores for Kimi and Pi), so its private launch home is persistent. One-shot homes are removed when the child exits. Everything after `--` is passed to the native tool verbatim.
+
 JSON failures retain the HTTP status and stable server error code when available. Each CLI invocation logs out its temporary API session before exiting, so repeated automation does not grow the persisted Web session table.
+
+## Local usage and sessions
+
+The **Usage & sessions** view incrementally reads native Claude Code, Codex, Kimi Code, and Pi JSONL logs. It provides 30-day token/cost trends, full-text search, paginated transcripts, and copyable native resume commands. The server scans every 30 seconds by default, with freshness checks on page access. The index lives in `~/.harness-switch/session-insights.json` (`0600`) and contains transcript text, so protect it like the native logs.
+
+Tokens are split into uncached input, output, cache reads, and cache writes. Pi's recorded cost wins; other explicitly known models use built-in public API price estimates. Unknown models contribute tokens but are listed as unpriced, so the displayed cost can be a partial estimate rather than a subscription or relay invoice.
 
 ## Security
 
@@ -274,6 +284,7 @@ This protects against accidental plaintext disclosure in profile storage, but do
 | `HSW_USERS` | auto-discovered | Comma-separated allowlist such as `root,alice`. The service owner is always manageable. |
 | `HSW_UPDATE_CHECK` | `1` | Set to `0` to skip npm registry update checks. The local development command sets this automatically. |
 | `HSW_SESSION_TTL_HOURS` | `48` | Idle window for a Web login: a session expires after this many hours without a signed-in request, and any signed-in request extends it again. Sessions survive a service restart. |
+| `HSW_SESSION_SCAN_INTERVAL_MS` | `30000` | Background incremental scan interval for native session logs; minimum `5000`. |
 | `HSW_BACKUP_RETAIN` | `10` | Number of snapshots to keep. |
 | `HSW_JOURNAL_RETAIN` | `50` | Number of operation receipts to keep. |
 | `HSW_PUBLIC_DIR` | auto | Optional override for the built frontend directory. |
@@ -302,6 +313,11 @@ The UI is a React SPA. Authentication uses an HttpOnly `hsw_session` cookie.
 | `DELETE` | `/api/harnesses/:id/profiles/:name` | Delete; `409` for the active profile |
 | `GET` | `/api/harnesses/:id/profiles/:name/preview` | The exact content that would be written |
 | `POST` | `/api/harnesses/:id/profiles/:name/activate` | Write the native config, then commit the switch |
+| `POST` | `/api/harnesses/:id/profiles/:name/run` | Build an isolated terminal launch plan; optional `{ "sharedSessions": true }`, without writing global config |
+| `GET` | `/api/insights/usage` | Token/cost aggregates for the last 30 days, adjustable with `days` |
+| `GET` | `/api/insights/sessions` | Paginated local sessions with `query`, `harness`, `offset`, and `limit` |
+| `GET` | `/api/insights/sessions/:id` | One session summary and a transcript page |
+| `POST` | `/api/insights/refresh` | Run an incremental native-log scan immediately |
 | `POST` | `/api/harnesses/:id/profiles/:name/probe` | Test the stored credential against the stored base URL |
 | `POST` | `/api/harnesses/:id/profiles/:name/extract-provider` | Move the profile's inline key into a new provider entry and rebind the profile to it; optional `{ "providerName", "endpointKey" }`. The plaintext stays on the server |
 | `POST` | `/api/harnesses/:id/official/activate` | Return a supported harness to its built-in account login |

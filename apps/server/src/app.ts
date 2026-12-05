@@ -11,6 +11,7 @@ import { createDoctorRoutes } from './http/routes/doctor';
 import { createDriftRoutes } from './http/routes/drift';
 import { createGitHubRoutes } from './http/routes/github';
 import { createHarnessRoutes } from './http/routes/harnesses';
+import { createInsightRoutes } from './http/routes/insights';
 import {
   createModelFavoriteOperationRoutes,
   createModelFavoritePlanRoutes,
@@ -70,6 +71,7 @@ export function createApp(services: InstantiationService): Hono {
   guarded('/users', createUserRoutes(services));
   guarded('/harnesses', createHarnessRoutes(services));
   guarded('/scan', createScanRoutes(services));
+  guarded('/insights', createInsightRoutes(services));
   guarded('/operations', createOperationRoutes(services));
   guarded('/transfer', createTransferRoutes(services));
   guarded('/github', createGitHubRoutes(services));

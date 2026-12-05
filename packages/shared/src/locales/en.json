@@ -735,10 +735,14 @@
       "officialLoginMissing": "No official login entry was found for {{harness}}; complete its official login in a terminal once first",
       "officialApiKeyMissing": "No official DeepSeek API key configuration was found for {{harness}}",
       "noActiveProfile": "This tool has no active profile, so there is nothing to render",
+      "runUnsupported": "{{harness}} does not support isolated terminal launches",
       "officialProfileCannotAdopt": "The official login is active, so there is no profile to adopt into",
       "adoptUnsupported": "This tool cannot adopt a live configuration",
       "manualOverridesPreventAdopt": "Manual overrides would be lost by adoption; restore generated files first",
       "officialProfileAlreadyExists": "A DeepSeek official profile already exists; edit it instead"
+    },
+    "insights": {
+      "sessionNotFound": "The local session no longer exists, or its native log was deleted"
     },
     "provider": {
       "inUse_one": "This provider is referenced by {{count}} profile; remove the reference first",
@@ -1604,6 +1608,50 @@
   "templates": {
     "tag": "Template"
   },
+  "insights": {
+    "eyebrow": "Local observability",
+    "title": "Usage & sessions",
+    "subtitle": "Reads native logs on this machine. No proxy, and no model requests.",
+    "refresh": "Rescan",
+    "loadingUsage": "Scanning native logs…",
+    "totalTokens": "30-day tokens",
+    "inputTokens": "Uncached input",
+    "outputTokens": "Output incl. reasoning",
+    "cacheTokens": "Cache read / write",
+    "totalCost": "30-day cost",
+    "costHint": "Cost combines native recorded charges with public API price estimates; it is not a subscription or relay invoice.",
+    "partialCost": "Cost covers priced usage only. Unknown models are not treated as $0.",
+    "unpricedModels": "Unpriced: {{models}}.",
+    "trendTitle": "Cross-tool cost, last 30 days",
+    "trendHint": "Stacked by native event date. ≈ includes estimates; + means unpriced usage remains.",
+    "noPricedUsage": "No priced usage was recorded in this window.",
+    "sessionsTitle": "Local sessions",
+    "sessionsHint": "Full-text search across prompts, replies and tool output, with native resume commands.",
+    "sessionTotal_one": "{{count}} session",
+    "sessionTotal_other": "{{count}} sessions",
+    "searchPlaceholder": "Search transcript, path, model or session ID…",
+    "searchLabel": "Search local session transcripts",
+    "harnessFilter": "Filter by tool",
+    "allHarnesses": "All tools",
+    "search": "Search",
+    "noSessions": "No local sessions match.",
+    "loadingSessions": "Reading the session index…",
+    "openSession": "Open session {{title}}",
+    "copyResumeFor": "Copy resume command for {{title}}",
+    "copyResume": "Copy resume command",
+    "copied": "Copied",
+    "roles": {
+      "user": "User",
+      "assistant": "Assistant",
+      "tool": "Tool",
+      "system": "System"
+    },
+    "messageCount_one": "{{count}} message",
+    "messageCount_other": "{{count}} messages",
+    "loadMore": "Load more",
+    "loadingDetail": "Reading the transcript…",
+    "noMessages": "This session has no displayable text messages yet."
+  },
   "workspace": {
     "fileDiffTab": "File changes",
     "navigation": "Main navigation",
@@ -1611,6 +1659,7 @@
     "nav": {
       "workspace": "Workspace",
       "favorites": "Templates",
+      "insights": "Usage & sessions",
       "history": "Recovery timeline"
     },
     "eyebrow": "CONFIGURATION WORKSPACE",
@@ -1771,7 +1820,9 @@
       "apiKeyConflict": "--api-key and --api-key-env cannot be used together",
       "envVarUnset": "Environment variable {{name}} is unset or empty",
       "confirmNeedsTty": "A non-interactive terminal needs --yes to confirm this operation",
-      "unknownCommand": "Unknown command: {{command}}"
+      "unknownCommand": "Unknown command: {{command}}",
+      "launchFailed": "Could not launch the native tool: {{reason}}",
+      "launchEntryConflict": "A non-symlink entry already exists in the launch home; refusing to replace it: {{path}}"
     },
     "output": {
       "officialLogin": "Official login",

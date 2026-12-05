@@ -26,6 +26,8 @@ type EnvironmentFiles = {
   github: string;
   /** Cached completion-probe outcomes, keyed by harness and profile. Disposable. */
   probeCache: string;
+  /** Incremental native-session index; protect transcripts like the native logs themselves. */
+  sessionInsights: string;
   /** Append-only trail of security-relevant events. */
   audit: string;
 };
@@ -128,6 +130,7 @@ export class EnvironmentService implements IEnvironmentService {
       toolModels: join(dataDir, 'tool-models.json'),
       github: join(dataDir, 'github.json'),
       probeCache: join(dataDir, 'probe-cache.json'),
+      sessionInsights: join(dataDir, 'session-insights.json'),
       audit: join(dataDir, 'audit.jsonl'),
     };
   }

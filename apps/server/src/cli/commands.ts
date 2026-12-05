@@ -14,6 +14,7 @@ import type {
   UserSyncResponse,
   UsersResponse,
 } from '@seaveyon/harness-switch-shared';
+import { runPlanSchema } from '@seaveyon/harness-switch-shared';
 import {
   CliError,
   type CliFlags,
@@ -40,6 +41,7 @@ import {
   printScanHuman,
   warningText,
 } from './output';
+import { executeRunPlan } from './run';
 
 /**
  * Runs one CLI command against the local Web API. The command logs in with the
@@ -93,6 +95,8 @@ export async function runCli(
         return await cmdDoctor(client, flags, json);
       case 'plan':
         return await cmdPlan(client, positional, json);
+      case 'run':
+        return await cmdRun(client, positional, flags);
       case 'activate':
         return await cmdActivate(client, positional, flags, json);
       case 'official':
@@ -162,6 +166,12 @@ function validateCommand(command: string, positional: string[], flags: CliFlags)
       usage: 'doctor [--probe] [--completion] [--harness H] [--strict]',
     },
     plan: { min: 2, max: 2, usage: 'plan <harness> <profile> [options]' },
+    run: {
+      flags: ['shared-sessions'],
+      min: 2,
+      max: Number.POSITIVE_INFINITY,
+      usage: 'run <harness> <profile> [--shared-sessions] -- [args]',
+    },
     activate: {
       flags: ['yes'],
       min: 2,
@@ -377,6 +387,17 @@ async function cmdPlan(client: CliClient, positional: string[], json: OutputMode
     printPlanHuman(harness, profile, payload.targets);
   }
   return 0;
+}
+
+async function cmdRun(client: CliClient, positional: string[], flags: CliFlags): Promise<number> {
+  const harness = requirePositional(positional, 0, 'harness');
+  const profile = requirePositional(positional, 1, 'profile');
+  const payload = await client.post(
+    `/api/harnesses/${encodeURIComponent(harness)}/profiles/${encodeURIComponent(profile)}/run`,
+    { sharedSessions: hasFlag(flags, 'shared-sessions') },
+  );
+  const plan = runPlanSchema.parse(payload);
+  return executeRunPlan(plan, positional.slice(2));
 }
 
 async function cmdActivate(

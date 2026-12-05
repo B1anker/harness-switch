@@ -9,6 +9,7 @@ import type { ProbeSlice } from './slices/probe';
 import type { ProviderSlice } from './slices/providers';
 import type { ScanSlice } from './slices/scan';
 import type { SessionSlice } from './slices/session';
+import type { SessionInsightsSlice } from './slices/session-insights';
 import type { ToolModelsSlice } from './slices/tool-models';
 
 /**
@@ -24,6 +25,7 @@ export type AppState = FavoriteSlice &
   ProbeSlice &
   InsightSlice &
   ScanSlice &
+  SessionInsightsSlice &
   OperationSlice &
   GithubSlice &
   NoticeSlice;

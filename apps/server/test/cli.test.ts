@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, test } from 'bun:test';
-import { join } from 'node:path';
+import { existsSync, mkdirSync, writeFileSync } from 'node:fs';
+import { delimiter, join } from 'node:path';
 import { createApp } from '../src/app';
 import { parseArgs } from '../src/cli/args';
 import { runCli } from '../src/cli/commands';
@@ -7,7 +8,7 @@ import type { InstantiationService } from '../src/di';
 import { IAuthService } from '../src/services/auth';
 import { IProfileService } from '../src/services/profiles';
 import { IVaultService } from '../src/services/vault';
-import { createSandbox, createTestServices, loopbackOnly, type Sandbox } from './support';
+import { createSandbox, createTestServices, loopbackOnly, POSIX, type Sandbox } from './support';
 
 let sandbox: Sandbox;
 let services: InstantiationService;
@@ -248,6 +249,47 @@ describe('cli', () => {
     const { code } = await run('bogus', ['--json']);
     expect(code).toBe(1);
   });
+
+  test.skipIf(!POSIX)(
+    'run launches an isolated child and forwards native options after --',
+    async () => {
+      createClaudeProfile();
+      const bin = sandbox.home('bin');
+      mkdirSync(bin, { recursive: true });
+      const capture = sandbox.home('run-capture.json');
+      writeFileSync(
+        join(bin, 'claude'),
+        `#!/usr/bin/env node\nconst fs = require('node:fs');\nconst args = process.argv.slice(2);\nconst settings = args[args.indexOf('--settings') + 1];\nfs.writeFileSync(process.env.HSW_TEST_RUN_CAPTURE, JSON.stringify({ args, content: fs.readFileSync(settings, 'utf8') }));\n`,
+        { mode: 0o755 },
+      );
+      sandbox.setEnv('PATH', `${bin}${delimiter}${process.env.PATH ?? ''}`);
+      sandbox.setEnv('HSW_TEST_RUN_CAPTURE', capture);
+
+      const child = Bun.spawn({
+        cmd: [process.execPath, 'src/main.ts', 'run', 'claude', 'main', '--', '--version'],
+        cwd: join(import.meta.dir, '..'),
+        env: {
+          ...process.env,
+          HSW_URL: baseUrl,
+          HSW_DATA_DIR: sandbox.dataDir,
+          HSW_HOME_DIR: sandbox.homeDir,
+        },
+        stdout: 'pipe',
+        stderr: 'pipe',
+      });
+      const exitCode = await child.exited;
+      expect(exitCode).toBe(0);
+      const result = JSON.parse(await Bun.file(capture).text()) as {
+        args: string[];
+        content: string;
+      };
+      expect(result.args.at(-1)).toBe('--version');
+      expect(result.content).toContain('sk-test');
+      const settings = result.args[result.args.indexOf('--settings') + 1]!;
+      expect(existsSync(settings)).toBe(false);
+      expect(existsSync(sandbox.home('.claude', 'settings.json'))).toBe(false);
+    },
+  );
 
   test('the bundled entry dispatches new commands', async () => {
     // Async spawn: a synchronous spawn would block this process's event loop and

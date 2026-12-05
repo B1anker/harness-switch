@@ -31,6 +31,7 @@ export {
   type HarnessId,
   isHarnessId,
 } from './harnesses';
+export * from './insights';
 export {
   CATALOGS,
   FALLBACK_LANGUAGE,
@@ -46,6 +47,7 @@ export {
   providerPresetById,
   providerPresetSchema,
 } from './provider-presets';
+export * from './run';
 export type {
   ChangePasswordRequest,
   CompletionProtocol,
@@ -62,6 +64,7 @@ export type {
   ProbeRequest,
   ProbeStoredRequest,
   ProviderEndpointRequest,
+  RunPlanRequest,
   ScanImportRequest,
   ScanImportSelection,
   ScanPruneRequest,
@@ -93,6 +96,7 @@ export {
   probeRequestSchema,
   probeStoredRequestSchema,
   providerEndpointRequestSchema,
+  runPlanRequestSchema,
   scanImportRequestSchema,
   scanImportSelectionSchema,
   scanPruneRequestSchema,
