@@ -3,6 +3,11 @@ import type { CompletionProtocol, FieldSpec, HarnessMode } from '@seaveyon/harne
 import { ERROR_CODES } from '@seaveyon/harness-switch-shared';
 import { HttpError } from '../../common/errors';
 import { BaseAdapter } from './base';
+import {
+  buildClaudePickerOptions,
+  isClaudeListMode,
+  parseLiveClaudeModelPicker,
+} from './claude-models';
 import { compact, type DetectedProfile, seedProfile, toCandidate } from './detect';
 import {
   ensureObject,
@@ -219,6 +224,30 @@ export class ClaudeAdapter extends BaseAdapter implements HarnessAdapter {
 
   readonly fields: FieldSpec[] = [
     {
+      key: 'modelMode',
+      labelCode: 'harness.field.claude.modelMode.label',
+      kind: 'select',
+      defaultValue: 'list',
+      options: [
+        {
+          value: 'list',
+          labelCode: 'harness.field.claude.modelMode.option.list',
+        },
+        {
+          value: 'tiers',
+          labelCode: 'harness.field.claude.modelMode.option.tiers',
+        },
+      ],
+    },
+    {
+      key: 'models',
+      labelCode: 'harness.field.claudeDesktop.models.label',
+      kind: 'textarea',
+      fullWidth: true,
+      placeholderCode: 'harness.field.claudeDesktop.models.placeholder',
+      helpCode: 'harness.field.claude.models.help',
+    },
+    {
       key: 'authVar',
       labelCode: 'harness.field.claude.authVar.label',
       kind: 'select',
@@ -260,6 +289,17 @@ export class ClaudeAdapter extends BaseAdapter implements HarnessAdapter {
   envVars(profile: AdapterProfile): Record<string, string> {
     const vars: Record<string, string> = { [BASE_URL_VAR]: profile.baseUrl };
     vars[this.authVar(profile)] = profile.apiKey;
+    if (isClaudeListMode(profile)) {
+      const options = buildClaudePickerOptions(profile);
+      const primary = options[0]?.model ?? profile.model.trim();
+      if (primary) {
+        vars[MODEL_VAR] = primary;
+        vars.ANTHROPIC_DEFAULT_HAIKU_MODEL = primary;
+        vars.ANTHROPIC_DEFAULT_SONNET_MODEL = primary;
+        vars.ANTHROPIC_DEFAULT_OPUS_MODEL = primary;
+      }
+      return vars;
+    }
     if (profile.model) {
       vars[MODEL_VAR] = profile.model;
     }
@@ -307,19 +347,57 @@ export class ClaudeAdapter extends BaseAdapter implements HarnessAdapter {
       delete settings.effortLevel;
     }
 
-    for (const { field, envVar, nameField, nameEnvVar, oneMField: flagField } of MODEL_MAPPINGS) {
-      const value = profile.extras[field]?.trim();
-      if (value) {
-        env[envVar] = withOneM(value, profile.extras[flagField ?? '']);
+    if (isClaudeListMode(profile)) {
+      const options = buildClaudePickerOptions(profile);
+      const primary = options[0]?.model ?? profile.model.trim();
+      if (primary) {
+        env[MODEL_VAR] = primary;
       } else {
-        delete env[envVar];
+        delete env[MODEL_VAR];
       }
-      if (nameField && nameEnvVar) {
-        const name = profile.extras[nameField]?.trim();
-        if (name) {
-          env[nameEnvVar] = name;
-        } else {
+      // Pin background tier lookups (such as Explore/compact subagents) to the primary
+      // model so non-Anthropic gateways never receive built-in Haiku/Sonnet IDs.
+      for (const { envVar, nameEnvVar } of MODEL_MAPPINGS) {
+        if (nameEnvVar) {
           delete env[nameEnvVar];
+        }
+        if (
+          primary &&
+          [
+            'ANTHROPIC_DEFAULT_HAIKU_MODEL',
+            'ANTHROPIC_DEFAULT_SONNET_MODEL',
+            'ANTHROPIC_DEFAULT_OPUS_MODEL',
+          ].includes(envVar)
+        ) {
+          env[envVar] = primary;
+        } else {
+          delete env[envVar];
+        }
+      }
+      if (options.length > 0) {
+        settings.modelPicker = {
+          replaceBuiltInOptions: true,
+          options,
+        };
+      } else {
+        delete settings.modelPicker;
+      }
+    } else {
+      delete settings.modelPicker;
+      for (const { field, envVar, nameField, nameEnvVar, oneMField: flagField } of MODEL_MAPPINGS) {
+        const value = profile.extras[field]?.trim();
+        if (value) {
+          env[envVar] = withOneM(value, profile.extras[flagField ?? '']);
+        } else {
+          delete env[envVar];
+        }
+        if (nameField && nameEnvVar) {
+          const name = profile.extras[nameField]?.trim();
+          if (name) {
+            env[nameEnvVar] = name;
+          } else {
+            delete env[nameEnvVar];
+          }
         }
       }
     }
@@ -346,6 +424,7 @@ export class ClaudeAdapter extends BaseAdapter implements HarnessAdapter {
       }
     }
     delete settings.effortLevel;
+    delete settings.modelPicker;
     for (const [key] of parseEnvLines(profile?.extras.extraEnv)) {
       delete env[key];
     }
@@ -360,6 +439,23 @@ export class ClaudeAdapter extends BaseAdapter implements HarnessAdapter {
     const env = settings.env;
     const authVar = this.authVar(profile);
     const apiKey = readString(env, authVar);
+    const pickerOptions = parseLiveClaudeModelPicker(settings.modelPicker);
+    if (pickerOptions) {
+      const primary = pickerOptions[0]?.model ?? readString(env, MODEL_VAR);
+      const extraLines = pickerOptions
+        .filter((item, index) => index > 0 || Boolean(item.label))
+        .map((item) => (item.label ? `${item.model}=${item.label}` : item.model));
+      return {
+        baseUrl: readString(env, BASE_URL_VAR) || profile.baseUrl,
+        model: primary || profile.model,
+        apiKey: apiKey || profile.apiKey,
+        extras: {
+          ...profile.extras,
+          modelMode: 'list',
+          ...(profile.extras.modelCatalog ? {} : { models: extraLines.join('\n') }),
+        },
+      };
+    }
     return {
       baseUrl: readString(env, BASE_URL_VAR) || profile.baseUrl,
       model: readString(env, MODEL_VAR),

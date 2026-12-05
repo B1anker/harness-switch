@@ -250,6 +250,47 @@ describe('claude adapter', () => {
     expect(settings.permissions).toEqual({ allow: ['Bash'] });
     expect(settings.env).toEqual({ UNRELATED: 'keep' });
   });
+
+  test('renders native modelPicker options for multi-model list mode and clears them on official switch', () => {
+    const adapter = new ClaudeAdapter(environment);
+    const rendered = adapter.render(
+      profile({
+        model: 'deepseek-chat',
+        extras: {
+          modelMode: 'list',
+          models: 'glm-5=Zhipu GLM-5\nclaude-sonnet-4-6[1m]\nkimi-k2.5',
+        },
+      }),
+      {},
+    );
+    const settings = JSON.parse(rendered.settings);
+
+    expect(settings.env.ANTHROPIC_MODEL).toBe('deepseek-chat');
+    expect(settings.env.ANTHROPIC_DEFAULT_HAIKU_MODEL).toBe('deepseek-chat');
+    expect(settings.env.ANTHROPIC_DEFAULT_SONNET_MODEL).toBe('deepseek-chat');
+    expect(settings.env.ANTHROPIC_DEFAULT_OPUS_MODEL).toBe('deepseek-chat');
+    expect(settings.modelPicker).toEqual({
+      replaceBuiltInOptions: true,
+      options: [
+        { model: 'deepseek-chat', behavesAs: 'claude-sonnet-4-6' },
+        { model: 'glm-5', label: 'Zhipu GLM-5', behavesAs: 'claude-sonnet-4-6' },
+        { model: 'claude-sonnet-4-6[1m]' },
+        { model: 'kimi-k2.5', behavesAs: 'claude-sonnet-4-6' },
+      ],
+    });
+
+    const backfilled = adapter.backfill(profile(), { settings: rendered.settings });
+    expect(backfilled.model).toBe('deepseek-chat');
+    expect(backfilled.extras).toMatchObject({
+      modelMode: 'list',
+      models: 'glm-5=Zhipu GLM-5\nclaude-sonnet-4-6[1m]\nkimi-k2.5',
+    });
+
+    const official = JSON.parse(
+      adapter.renderOfficial(profile(), { settings: rendered.settings }).settings,
+    );
+    expect(official.modelPicker).toBeUndefined();
+  });
 });
 
 describe('codex adapter', () => {

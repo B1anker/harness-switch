@@ -29,7 +29,13 @@
     "transfer": "配置迁移",
     "vault": "供应商与密钥",
     "signOut": "退出",
-    "switchHarness": "切换 Harness"
+    "switchHarness": "切换 Harness",
+    "pinTool": "置顶 {{name}}",
+    "unpinTool": "取消置顶 {{name}}",
+    "hideTool": "收起 {{name}}",
+    "showTool": "移回主列表",
+    "hiddenTools_one": "已收起工具（{{count}}）",
+    "hiddenTools_other": "已收起工具（{{count}}）"
   },
   "account": {
     "password": {
@@ -74,6 +80,16 @@
             "authToken": "ANTHROPIC_AUTH_TOKEN（第三方中转）",
             "official": "ANTHROPIC_API_KEY（官方）"
           }
+        },
+        "modelMode": {
+          "label": "模型配置方式",
+          "option": {
+            "list": "多模型列表（/model 菜单）",
+            "tiers": "Opus / Sonnet / Haiku 分档"
+          }
+        },
+        "models": {
+          "help": "与上方默认模型一并写入 Claude Code 的 /model 选择器（自动处理第三方模型兼容）；支持每行 model-id 或 model-id=显示名称。"
         },
         "haikuModel": {
           "label": "Haiku 模型映射"
@@ -283,6 +299,10 @@
     "profileCount_one": "{{count}} 个自定义配置",
     "profileCount_other": "{{count}} 个自定义配置",
     "copy": "复制 {{name}}",
+    "copyAction": "复制配置",
+    "previewSwitchDiff": "预览写入变更…",
+    "moreActions": "更多操作",
+    "deleteAction": "删除配置",
     "noProfiles": "还没有配置档案",
     "manualOverride": "手动接管",
     "edit": "编辑 {{name}}",
@@ -357,6 +377,10 @@
     "modelExample": "例如：{{example}}",
     "claudeModelHint": "留空则沿用 Claude Code 默认模型；可在下面分别映射各模型档位。",
     "notes": "备注（可选）",
+    "moreOptions": "更多参数（协议 / 上下文 / 备注）",
+    "customizedCount_one": "已自定义 {{count}} 项",
+    "customizedCount_other": "已自定义 {{count}} 项",
+    "effectiveEndpoint": "实际请求端点：{{url}}",
     "advanced": "高级：原始配置",
     "overridden": "已手动接管",
     "saveFirst": "先保存这份配置，之后回到编辑界面即可接管原始文件内容。",
@@ -423,6 +447,10 @@
     "apiKeyKeep": "留空表示保持不变",
     "apiKeyRequiredPlaceholder": "必填",
     "notes": "备注（可选）",
+    "moreOptions": "更多参数（协议 / 上下文 / 备注）",
+    "customizedCount_one": "已自定义 {{count}} 项",
+    "customizedCount_other": "已自定义 {{count}} 项",
+    "effectiveEndpoint": "实际请求端点：{{url}}",
     "endpoints": "命名 Endpoint（可选）",
     "endpointsHint": "工具配置和模板引用此供应商时可以选择某个 Endpoint，其 Base URL 优先于配置自身的地址。",
     "noEndpointDrafts": "还没有 endpoint",
@@ -1112,7 +1140,13 @@
     "completionCached": "模型 {{model}} 可作答 · 缓存于 {{at}}",
     "completionFailedCached": "缓存于 {{at}}",
     "catalogHint": "已获取 {{count}} 个模型，模型字段现可从下拉列表选择。",
-    "missingBaseUrl": "请先填写至少一个 endpoint URL 再测试。"
+    "missingBaseUrl": "请先填写至少一个 endpoint URL 再测试。",
+    "quickPing": "测速",
+    "pingAll": "全部测速",
+    "pingingAll": "测速中…",
+    "latencyBadge": "{{ms}}ms",
+    "failedBadge": "异常",
+    "httpStatusBadge": "HTTP {{status}}"
   },
   "favorites": {
     "sourceMissing": "模板来源不存在",
