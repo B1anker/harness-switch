@@ -84,9 +84,10 @@ function seedClaude(): string {
   return path;
 }
 
-function seedCodex(): void {
+function seedCodex(): string {
   const id = '123e4567-e89b-42d3-a456-426614174000';
-  write(sandbox.home('.codex', 'sessions', '2026', '12', '05', `rollout-test-${id}.jsonl`), [
+  const path = sandbox.home('.codex', 'sessions', '2026', '12', '05', `rollout-test-${id}.jsonl`);
+  write(path, [
     {
       timestamp: ago(5),
       type: 'session_meta',
@@ -127,6 +128,7 @@ function seedCodex(): void {
       },
     },
   ]);
+  return path;
 }
 
 function seedKimi(): void {
@@ -297,6 +299,38 @@ describe('native session insights', () => {
     await context.post('/api/insights/refresh');
     sessions = await context.json<SessionListResponse>('/api/insights/sessions');
     expect(sessions.items[0]?.totalTokens).toBe(15);
+  });
+
+  test('legacy entries without cursors are rebuilt after restart without losing valid files', async () => {
+    seedClaude();
+    const codexPath = seedCodex();
+    expect((await context.post('/api/insights/refresh')).status).toBe(200);
+
+    const cachePath = sandbox.data('session-insights.json');
+    const cache = JSON.parse(await Bun.file(cachePath).text()) as {
+      files: Record<string, { offset?: number; lineNumber?: number }>;
+    };
+    delete cache.files[codexPath]!.offset;
+    delete cache.files[codexPath]!.lineNumber;
+    writeFileSync(cachePath, JSON.stringify(cache));
+
+    context = await createTestApp();
+    expect((await context.post('/api/insights/refresh')).status).toBe(200);
+    const sessions = await context.json<SessionListResponse>('/api/insights/sessions');
+    expect(sessions.items).toHaveLength(2);
+    const usage = await context.json<SessionUsageResponse>('/api/insights/usage');
+    expect(usage.totals).toMatchObject({
+      inputTokens: 700,
+      outputTokens: 200,
+      cacheReadTokens: 1100,
+      cacheWriteTokens: 20,
+      totalTokens: 2020,
+    });
+
+    expect((await context.post('/api/insights/refresh')).status).toBe(200);
+    const rebuilt = JSON.parse(await Bun.file(cachePath).text()) as typeof cache;
+    expect(typeof rebuilt.files[codexPath]?.offset).toBe('number');
+    expect(typeof rebuilt.files[codexPath]?.lineNumber).toBe('number');
   });
 
   test('empty roots return an honest zero report and invalid windows are rejected', async () => {

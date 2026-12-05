@@ -11,6 +11,7 @@ import {
   type IndexedFile,
   type IndexedHarness,
   type InsightState,
+  indexedFileSchema,
   insightStateSchema,
 } from './session-insights-types';
 import { parseLogLine } from './session-log-parser';
@@ -20,6 +21,12 @@ type Source = {
   root: string;
   wireOnly?: boolean;
 };
+
+const storedStateSchema = z.object({
+  version: z.literal(1),
+  updatedAt: z.string().optional(),
+  files: z.record(z.string(), z.unknown()).optional(),
+});
 
 const kimiStateSchema = z.object({
   id: z.string().optional(),
@@ -47,13 +54,30 @@ export class SessionIndexStore {
     if (cached) {
       return cached;
     }
-    const loaded = this.files.readStore(
-      this.environment.files.sessionInsights,
-      insightStateSchema,
-      emptyState(),
-    );
-    this.states.set(key, loaded);
-    return loaded;
+    const path = this.environment.files.sessionInsights;
+    const raw = this.files.readJsonStrict<unknown>(path, emptyState());
+    const current = insightStateSchema.safeParse(raw);
+    if (current.success) {
+      this.states.set(key, current.data);
+      return current.data;
+    }
+
+    // This cache is disposable, unlike the profile store. Drop only entries written in an
+    // incompatible shape and rebuild them from native logs instead of failing every scan.
+    const legacy = storedStateSchema.safeParse(raw);
+    const migrated = emptyState();
+    if (legacy.success) {
+      migrated.updatedAt = legacy.data.updatedAt ?? '';
+      for (const [file, value] of Object.entries(legacy.data.files ?? {})) {
+        const parsed = indexedFileSchema.safeParse(value);
+        if (parsed.success) {
+          migrated.files[file] = parsed.data;
+        }
+      }
+    }
+    this.files.writeJson(path, migrated);
+    this.states.set(key, migrated);
+    return migrated;
   }
 
   refresh(): Promise<InsightState> {
