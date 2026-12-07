@@ -108,6 +108,7 @@ export {
   updateProviderRequestSchema,
   userSyncRequestSchema,
 } from './schemas';
+export * from './shell-environment';
 export * from './tool-models';
 export type {
   ActivateResponse,

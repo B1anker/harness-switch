@@ -209,6 +209,7 @@ export function cliUsage(): string {
     '  --shared-sessions  share native sessions/history during an isolated run',
     '  --user USER   run an API-backed command for this Unix user',
     '  --overwrite   overwrite same-name profiles during sync and import (default: skip)',
+    '  --start-daemon  start the local service when it is not answering (off by default; needs HSW_URL unset)',
     '  --copy-codex-auth  copy the source user’s Codex auth.json during sync',
     '  --vault       import extracts the credential into a Provider Vault entry',
     '  --name NAME   profile name for a single import (default: the provider id)',

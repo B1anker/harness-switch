@@ -629,7 +629,11 @@
       "completionFailed": "Model {{model}} failed to complete: the endpoint is reachable, but this model cannot answer",
       "completionOkCached": "Model {{model}} completed a request ({{latencyMs}}ms, cached)",
       "completionFailedCached": "Model {{model}} failed to complete: the endpoint is reachable, but this model cannot answer (cached)",
-      "homePatchOverride": "{{path}} overrides {{entries}} and outranks every profile, so the profile file harness-switch writes does not take effect for them"
+      "homePatchOverride": "{{path}} overrides {{entries}} and outranks every profile, so the profile file harness-switch writes does not take effect for them",
+      "shellEnvMatches": "{{name}} in this shell carries what the active profile {{profile}} wrote",
+      "shellEnvDiffers": "{{name}} is exported in this shell with another value than the active profile {{profile}} wrote; a variable exported here can keep the switch from taking effect. Unset it, or start the tool from a shell without it",
+      "shellEnvUnmanaged": "{{name}} is exported in this shell and nothing in the active configuration manages it; the tool reads that value on top of whatever is active",
+      "shellEnvMissing": "{{name}} is not exported in this shell, and profile {{profile}} takes its credential from there; source env.sh or export it before starting the tool"
     }
   },
   "notice": {
@@ -1766,8 +1770,11 @@
       "loginNoSession": "Sign-in failed: the server returned no session",
       "loginFailed": "Sign-in failed: {{reason}}",
       "requestFailed": "Request failed: HTTP {{status}}",
-      "serviceUnreachable": "Cannot reach the local service at {{url}}. Start it first (harness-switch daemon or server)",
-      "passwordFileMissing": "{{file}} not found. Run the service once (harness-switch daemon or server) to generate the password, then use the CLI.",
+      "daemonStartFailed": "The local service did not come up; its startup output is printed above",
+      "serviceUnreachable": "Cannot reach the local service at {{url}}. Start it first (harness-switch daemon or server), or pass --start-daemon",
+      "serviceUnreachableAtUrl": "Cannot reach the service at {{url}}. Start it where it runs; --start-daemon does not apply while HSW_URL is set",
+      "passwordFileMissing": "{{file}} not found. Run the service once (harness-switch daemon or server) to generate the password, then use the CLI — or pass --start-daemon",
+      "passwordFileMissingAtUrl": "{{file}} not found. Run the service once (harness-switch daemon or server) to generate the password, then use the CLI",
       "syncNeedsUsers": "sync needs --from <source user> and --to <target user>",
       "importNeedsId": "import needs at least one candidate id; run harness-switch scan to list them",
       "nameSingleImportOnly": "--name only applies to a single import",

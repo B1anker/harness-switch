@@ -203,6 +203,8 @@ Two repair actions are offered per harness:
 
 Passing `--probe` adds one more check per harness: a real request against the active profile's endpoint. Reachable endpoints report `ok` with latency and model count; timeouts, refused credentials and other failures report `error`, since the tool itself would fail too. Harnesses without an active profile skip the check as `unknown`. Probes for all harnesses run concurrently.
 
+The CLI adds one check the service cannot make itself (`shellEnv`). A tool reads its configuration from the terminal it is started in, so a stale `ANTHROPIC_BASE_URL` exported in `.zshrc`, or a Codex `env_key` profile whose variable the shell never set, makes a correct switch look like it did nothing. `harness-switch doctor` looks for the variables each active configuration relies on and sends the service only a SHA-256 digest of each value it finds; the report names the variable and says whether it matches, differs, is unmanaged, or is missing — never its value. These are warnings, so they do not trip `--strict`.
+
 ## Manage local Unix users
 
 This optional multi-user feature is for Unix-like hosts. On Windows, harness-switch manages the account that starts it.
@@ -217,7 +219,7 @@ Cross-user writes require access to the destination home. Managing both `root` a
 
 ## Automate with the CLI
 
-The CLI talks to the running local daemon and uses the same authenticated HTTP API as the Web UI. Start the daemon once before using API-backed commands. `help` and `version` work offline; data commands support `--json` (or `-j`) for scripting:
+The CLI talks to the running local daemon and uses the same authenticated HTTP API as the Web UI. Start the daemon once before using API-backed commands. Any command also accepts `--start-daemon`, which starts the local daemon first when nothing is answering; it is off by default and does nothing while `HSW_URL` points elsewhere. `help` and `version` work offline; data commands support `--json` (or `-j`) for scripting:
 
 ```bash
 harness-switch list                          # harnesses, active profile, profile counts
@@ -325,6 +327,8 @@ The UI is a React SPA. Authentication uses an HttpOnly `hsw_session` cookie.
 | `POST` | `/api/drift/:harnessId/reapply` | Rewrite live files from the active profile |
 | `POST` | `/api/drift/:harnessId/adopt` | Read live files back into the profile record |
 | `GET` | `/api/doctor` | Read-only diagnostics (`?probe=1` also tests each active profile's endpoint) |
+| `GET` | `/api/doctor/shell` | Environment variable names for the CLI to look for in its shell (`?harness=claude` to filter) |
+| `POST` | `/api/doctor/shell` | Compare digests of what a shell exports with the active configuration: `{ "shell": { "NAME": "<sha256>" } }`; values never leave the terminal |
 | `GET` | `/api/scan` | Providers the supported tools already have on disk; read-only, credentials masked |
 | `POST` | `/api/scan/import` | Save selected candidates as profiles or vault entries; the tools' own config is untouched |
 | `GET` | `/api/operations` | Operation receipts, newest first (`?harness=claude` to filter) |

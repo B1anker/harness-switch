@@ -10,12 +10,14 @@ import {
   type MessageParams,
   PROBE_CODES,
   type ProbeCompletion,
+  type ShellNamesReport,
 } from '@seaveyon/harness-switch-shared';
 import { createDecorator, inject } from '../di';
 import { IActivationService } from './activation';
 import { IAdapterRegistry } from './adapters';
 import { homePatchOverrides } from './adapters/dsh-patch';
 import { assertParsable } from './adapters/serialize';
+import { type ShellState, shellChecks, shellNames } from './doctor-shell';
 import { IDriftService } from './drift';
 import { IEnvironmentService } from './environment';
 import { IFileService } from './files';
@@ -43,6 +45,17 @@ export type DoctorOptions = {
 export interface IDoctorService {
   readonly _serviceBrand: undefined;
   run(options?: DoctorOptions): Promise<DoctorResponse>;
+  /**
+   * Environment variable names for the CLI to look for in the shell it runs in. The
+   * other half of {@link IDoctorService.shellEnvironment}.
+   */
+  shellNames(harness?: HarnessId): ShellNamesReport[];
+  /**
+   * Compares what a CLI found exported in its shell with what the active configuration
+   * wrote. `shell` maps each of those names to a digest of its value there — never the
+   * value, which stays in the terminal it came from.
+   */
+  shellEnvironment(shell: Readonly<Record<string, string>>, harness?: HarnessId): DoctorReport[];
 }
 
 export const IDoctorService = createDecorator<IDoctorService>('doctorService');
@@ -86,16 +99,12 @@ export class DoctorService implements IDoctorService {
   ) {}
 
   async run(options: DoctorOptions = {}): Promise<DoctorResponse> {
-    const harnessIds = options.harness
-      ? [this.harnesses.require(options.harness)]
-      : this.harnesses.list().map((item) => item.id);
-
     const completion = options.completion === true;
 
     // Probes run concurrently: five endpoints answered serially would turn a single
     // slow relay into a visibly stalled report.
     const items: DoctorReport[] = await Promise.all(
-      harnessIds.map(async (harness) => ({
+      this.scoped(options.harness).map(async (harness) => ({
         harness,
         checks: await this.harnessChecks(harness, completion || options.probe === true, completion),
       })),
@@ -104,6 +113,31 @@ export class DoctorService implements IDoctorService {
     // The registry check is cached and degrades to "no update" when unreachable.
     const update = await this.updates.check();
     return { items, updatedAvailable: update.updateAvailable };
+  }
+
+  /**
+   * The one check the daemon cannot make itself. A tool reads its configuration from
+   * the terminal it is started in, and that terminal's environment is not this
+   * process's. The CLI asks which names matter, looks for them in its own shell, and
+   * sends back what it found.
+   */
+  shellNames(harness?: HarnessId): ShellNamesReport[] {
+    return this.scoped(harness).map((id) => {
+      const state = this.shellState(id);
+      return { harness: id, names: state.active ? shellNames(state) : [] };
+    });
+  }
+
+  /** Only harnesses with a finding come back: an empty report says nothing. */
+  shellEnvironment(shell: Readonly<Record<string, string>>, harness?: HarnessId): DoctorReport[] {
+    const reports: DoctorReport[] = [];
+    for (const id of this.scoped(harness)) {
+      const checks = shellChecks(this.shellState(id), shell);
+      if (checks.length > 0) {
+        reports.push({ harness: id, checks });
+      }
+    }
+    return reports;
   }
 
   private async harnessChecks(
@@ -332,6 +366,27 @@ export class DoctorService implements IDoctorService {
     return result.completion
       ? [catalog, completionCheck(harness, active.name, result.completion)]
       : [catalog];
+  }
+
+  /** The harnesses a doctor request covers: the one it names, or all of them. */
+  private scoped(harness?: HarnessId): HarnessId[] {
+    return harness
+      ? [this.harnesses.require(harness)]
+      : this.harnesses.list().map((item) => item.id);
+  }
+
+  private shellState(harness: HarnessId): ShellState {
+    const adapter = this.adapters.get(harness);
+    const profile = this.activation.decryptActive(harness);
+    // Null for the official route and for nothing active. Neither has a profile whose
+    // environment there is to compare with, so only the adapter's own names apply.
+    return {
+      harness,
+      adapter,
+      active: this.activation.getActive(harness),
+      expected: profile ? adapter.envVars(profile) : {},
+      required: profile ? (adapter.envRequired?.(profile) ?? []) : [],
+    };
   }
 
   private isReadable(path: string): boolean {

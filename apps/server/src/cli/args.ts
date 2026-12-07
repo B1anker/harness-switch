@@ -93,8 +93,11 @@ export function hasFlag(flags: CliFlags, name: string): boolean {
   return flags[name] === true || (typeof flags[name] === 'string' && flags[name] !== '');
 }
 
+/** Accepted by every command, on top of whatever the command itself takes. */
+const GLOBAL_FLAGS = ['json', 'user', 'start-daemon'];
+
 export function validateFlags(flags: CliFlags, allowed: readonly string[]): void {
-  const accepted = new Set(['json', 'user', ...allowed]);
+  const accepted = new Set([...GLOBAL_FLAGS, ...allowed]);
   const unknown = Object.keys(flags).find((name) => !accepted.has(name));
   if (unknown) {
     throw new CliError(cliText('cli.error.unknownOption', { option: unknown }));

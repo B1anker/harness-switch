@@ -145,8 +145,12 @@ export async function printStatus(): Promise<number> {
  * Start the server as a detached background process. If a previous daemon is
  * running it is stopped first, so re-running after an update (for example
  * `bunx @seaveyon/harness-switch@latest`) serves the newest version.
+ *
+ * `quiet` keeps the progress lines off stdout, for a CLI command that prints JSON
+ * there. Failures still go to stderr, where they belong either way.
  */
-export async function daemonize(): Promise<number> {
+export async function daemonize(options: { quiet?: boolean } = {}): Promise<number> {
+  const announce = options.quiet ? () => undefined : console.log;
   const previous = readRecord();
   if (previous !== null && isAlive(previous.pid)) {
     if (!(await isOwnedDaemon(previous))) {
@@ -155,7 +159,7 @@ export async function daemonize(): Promise<number> {
       );
       return 1;
     }
-    console.log(`restarting harness-switch daemon (previous pid ${previous.pid})...`);
+    announce(`restarting harness-switch daemon (previous pid ${previous.pid})...`);
     if (!(await killProcess(previous.pid))) {
       console.error(`failed to stop previous daemon (pid ${previous.pid})`);
       return 1;
@@ -205,11 +209,11 @@ export async function daemonize(): Promise<number> {
     return 1;
   }
 
-  console.log(`harness-switch daemon started (pid ${child.pid})`);
-  console.log(`  url: http://${host}:${port}`);
-  console.log(`  log: ${logPath}`);
-  console.log('  manage: harness-switch status | harness-switch stop');
-  console.log(`  password (first run): ${join(daemonDataDir(), 'web_password')}`);
+  announce(`harness-switch daemon started (pid ${child.pid})`);
+  announce(`  url: http://${host}:${port}`);
+  announce(`  log: ${logPath}`);
+  announce('  manage: harness-switch status | harness-switch stop');
+  announce(`  password (first run): ${join(daemonDataDir(), 'web_password')}`);
   return 0;
 }
 
