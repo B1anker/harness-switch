@@ -1,3 +1,4 @@
+import { supportsToolModels } from '@seaveyon/harness-switch-shared';
 import { Check } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
 import {
@@ -19,9 +20,9 @@ import { type ApplyDialogProps, useApplyWorkflow } from './use-apply-workflow';
 
 export function ModelFavoriteApplyDialog(props: ApplyDialogProps) {
   if (
-    (!props.quickHarness || ['kimi', 'dsh'].includes(props.quickHarness.id)) &&
+    (!props.quickHarness || supportsToolModels(props.quickHarness.id)) &&
     (!props.initialItems?.length ||
-      props.initialItems.every((item) => ['kimi', 'dsh'].includes(item.harness))) &&
+      props.initialItems.every((item) => supportsToolModels(item.harness))) &&
     (props.favorite.defaultConnectionId ||
       props.favorite.toolBindings ||
       props.favorite.connections.some((entry) => entry.groupId))

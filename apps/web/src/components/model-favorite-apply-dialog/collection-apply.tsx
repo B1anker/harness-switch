@@ -17,7 +17,7 @@ import { ModelsPreview } from './collection-preview';
 import type { ApplyDialogProps } from './use-apply-workflow';
 
 /**
- * Applying a template to a tool that keeps a model collection (Kimi, DSH) writes every
+ * Applying a template to a tool that keeps a model collection (Kimi, DSH, Pi) writes every
  * selected model and picks the one the tool starts on. The pane still walks the same two
  * steps as the single-profile tools — choose, then review and confirm — so the dialog
  * reads the same whichever tab is open.

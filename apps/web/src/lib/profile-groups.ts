@@ -1,4 +1,9 @@
-import type { HarnessSummary, ModelFavorite, ProfilePublic } from '@seaveyon/harness-switch-shared';
+import {
+  type HarnessSummary,
+  type ModelFavorite,
+  type ProfilePublic,
+  supportsToolModels,
+} from '@seaveyon/harness-switch-shared';
 
 export function profileDisplayName(
   profile: ProfilePublic | undefined,
@@ -21,7 +26,7 @@ export function profileGroups(harness: HarnessSummary): ProfileGroup[] {
   const groups = new Map<string, ProfileGroup>();
   for (const profile of harness.profiles) {
     const favoriteId =
-      (harness.id === 'kimi' || harness.id === 'dsh') && profile.modelFavorite?.collectionOverrides
+      supportsToolModels(harness.id) && profile.modelFavorite?.collectionOverrides
         ? profile.modelFavorite.favoriteId
         : undefined;
     const id = favoriteId ? `collection/${favoriteId}` : `profile/${profile.name}`;

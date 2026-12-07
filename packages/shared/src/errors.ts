@@ -11,6 +11,7 @@ export const ERROR_CODES = {
   toolModelsInvalid: 'toolModelsInvalid',
   toolModelsDefaultRequired: 'toolModelsDefaultRequired',
   toolModelsConflict: 'toolModelsConflict',
+  toolModelsSourceChanged: 'toolModelsSourceChanged',
   favoriteNotFound: 'favoriteNotFound',
   favoriteRevisionRequired: 'favoriteRevisionRequired',
   favoriteRevisionConflict: 'favoriteRevisionConflict',

@@ -376,6 +376,7 @@ export const probeStoredRequestSchema = z.object({
 /** Launch options are consumed by the local CLI; no child argument crosses the API. */
 export const runPlanRequestSchema = z.object({
   sharedSessions: z.boolean().optional(),
+  itemId: z.uuid().optional(),
 });
 
 /** GitHub Sync schemas */

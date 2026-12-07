@@ -313,3 +313,24 @@ test('ignore update sends the current template revision through the store', asyn
   fireEvent.click(screen.getByRole('button', { name: '忽略本次更新' }));
   await waitFor(() => expect(actions.ignoreFavoriteUpdates).toEqual([[favorite]]));
 });
+
+test('Pi template adaptation selects multiple models and an independent default', async () => {
+  const favorite = favoriteFixture('daily', 'vendor/main');
+  favorite.connections.push({
+    ...favorite.connections[0]!,
+    id: '00000000-0000-4000-8000-0000000000dd',
+    requestModelId: 'vendor/fast',
+  });
+  const actions = stubStoreActions(['saveFavorite', 'loadFavoriteCatalog']);
+  renderWithI18n(<FavoriteEditor favorite={favorite} onClose={() => undefined} />);
+  fireEvent.click(screen.getByRole('tab', { name: 'Pi' }));
+  const panel = screen.getByRole('tabpanel', { name: 'Pi' });
+  expect(panel.querySelectorAll('button[role="checkbox"]').length).toBeGreaterThanOrEqual(2);
+  fireEvent.click(screen.getByRole('combobox', { name: '启动默认模型' }));
+  fireEvent.click(await screen.findByRole('option', { name: 'route / vendor/fast' }));
+  fireEvent.click(screen.getByRole('button', { name: '保存模板' }));
+  await waitFor(() => expect(actions.saveFavorite).toHaveLength(1));
+  const saved = actions.saveFavorite[0]![0] as FavoriteInput;
+  expect(saved.toolBindings?.pi?.defaultModelId).toBe(saved.connections[1]!.id);
+  expect(saved.toolBindings?.pi?.modelIds).toBeUndefined();
+});

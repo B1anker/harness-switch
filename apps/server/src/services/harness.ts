@@ -12,6 +12,7 @@ import { HttpError } from '../common/errors';
 import { createDecorator, inject } from '../di';
 import { IActivationService } from './activation';
 import { IAdapterRegistry } from './adapters';
+import type { FileSnapshot } from './backup';
 import { IEnvironmentService } from './environment';
 import { IFileService } from './files';
 import { ILogService } from './log';
@@ -33,6 +34,9 @@ export interface IHarnessService {
 }
 
 export const IHarnessService = createDecorator<IHarnessService>('harnessService');
+
+/** The native files and the active pointer as they were before an edit that rewrites them. */
+type LiveSnapshots = { native: FileSnapshot[]; pointer: FileSnapshot[] };
 
 /**
  * Assembles what the dashboard shows for a harness, and owns the profile writes that
@@ -202,11 +206,19 @@ export class HarnessService implements IHarnessService {
   }
 
   updateProfile(harness: HarnessId, name: string, input: UpdateProfileRequest): ProfilePublic {
-    const wasActive = this.activation.getActive(harness)?.name === name;
-    // Snapshot the store before touching it: a live-file rewrite that fails part
-    // way must not leave the persisted profile, the active pointer and the live
-    // files each pointing at a different state.
+    // Snapshot the store before touching it, and the native files and the active pointer
+    // only when the edit will rewrite them: a live-file rewrite that fails part way must
+    // not leave the persisted profile, the active pointer and the live files each
+    // pointing at a different state, while a store-only edit must still save when a live
+    // file cannot be read. The pointer is taken by content rather than by identity, since
+    // an edit can commit it and still render byte-identical native files.
     const snapshot = this.files.readOptional(this.environment.files.profiles);
+    const live = this.activation.editWritesLive(harness, name, (input.name ?? name).trim())
+      ? {
+          native: this.activation.snapshotNative(harness),
+          pointer: this.activation.snapshotPointer(),
+        }
+      : undefined;
     let persisted = false;
     try {
       const profile = this.profiles.upsert(
@@ -233,7 +245,7 @@ export class HarnessService implements IHarnessService {
       return profile;
     } catch (error) {
       if (persisted) {
-        this.rollback(harness, name, snapshot, wasActive);
+        this.rollback(harness, snapshot, live);
       }
       throw error;
     }
@@ -248,15 +260,22 @@ export class HarnessService implements IHarnessService {
   }
 
   /**
-   * Unwinds a half-applied edit. Every failure here is logged rather than raised: the
-   * caller is already throwing the error that triggered the rollback, and replacing it
-   * would hide the real cause.
+   * Unwinds a half-applied edit: the store, the native files, the active pointer and the
+   * env file each go back to what they were before, in that order. The native files go
+   * back as they were on disk, hand edits under the old name included, and the pointer
+   * goes back by record rather than by re-activating, which would render the old profile
+   * over what was just restored. The pointer is restored whether or not the native files
+   * differed: an edit can commit it and still render byte-identical files. An edit refused
+   * before its first write changed neither, and then nothing is written here. A store-only
+   * edit took no live snapshots, and had no live write to undo.
+   *
+   * Every failure here is logged rather than raised: the caller is already throwing
+   * the error that triggered the rollback, and replacing it would hide the real cause.
    */
   private rollback(
     harness: HarnessId,
-    name: string,
     snapshot: string | undefined,
-    wasActive: boolean,
+    live: LiveSnapshots | undefined,
   ): void {
     try {
       this.files.restore(this.environment.files.profiles, snapshot);
@@ -264,16 +283,11 @@ export class HarnessService implements IHarnessService {
       this.log.error(`edit rollback: failed to restore the profile store`, error);
       return;
     }
-    if (!wasActive) {
+    if (!live) {
       return;
     }
-    try {
-      // Put the live files and the active pointer back on the previous
-      // profile so the edit is fully undone, not half-applied.
-      this.activation.activate(harness, name);
-    } catch (error) {
-      this.log.error(`edit rollback: failed to re-activate ${harness}/${name}`, error);
-    }
+    this.activation.restoreNative(harness, live.native);
+    this.activation.restorePointer(live.pointer);
   }
 
   /**

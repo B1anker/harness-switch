@@ -8,6 +8,7 @@ import type {
 } from '@seaveyon/harness-switch-shared';
 import type { BaseAdapter } from './base';
 import type { DetectedProfile } from './detect';
+import type { PiCollectionRenderInput } from './pi-collection';
 
 /** The profile values an adapter renders from. */
 export type AdapterProfile = {
@@ -95,6 +96,8 @@ export interface HarnessAdapter {
   renderAvailable?(profile: AdapterProfile, current: CurrentFiles): RenderedFiles;
   /** Explicit collection registration; independent of legacy save-time synchronization. */
   renderCollectionModel?(profile: AdapterProfile, current: CurrentFiles): RenderedFiles;
+  /** Collection-level native merge for adapters whose models share provider routing. */
+  renderToolModels?(input: PiCollectionRenderInput, current: CurrentFiles): RenderedFiles;
 
   /**
    * Remove this manager's provider routing and return control to the harness's built-in

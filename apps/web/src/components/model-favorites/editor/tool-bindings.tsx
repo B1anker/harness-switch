@@ -5,6 +5,7 @@ import {
   HARNESS_EFFORT_RULES,
   type HarnessId,
   resolveFavorite,
+  supportsToolModels,
 } from '@seaveyon/harness-switch-shared';
 import { type Dispatch, type SetStateAction, useState } from 'react';
 import { Button } from '@/components/ui/button';
@@ -26,7 +27,7 @@ export function ToolBindings({
   const { t } = useTranslation();
   const [tool, setTool] = useState<HarnessId>('claude');
   const binding = draft.toolBindings?.[tool] ?? {};
-  const multi = tool === 'kimi' || tool === 'dsh';
+  const multi = supportsToolModels(tool);
   const requiredProtocol =
     tool === 'claude' || tool === 'claude-desktop'
       ? 'anthropic-messages'
@@ -36,9 +37,7 @@ export function ToolBindings({
   const groups = modelGroups(draft.connections).filter(
     ([connection]) =>
       connection &&
-      (multi ||
-        tool === 'pi' ||
-        (requiredProtocol && connectionProtocols(connection).includes(requiredProtocol))),
+      (multi || (requiredProtocol && connectionProtocols(connection).includes(requiredProtocol))),
   );
   const templateDefault = draft.connections.find(
     (connection) => connection.id === draft.defaultConnectionId,
@@ -78,7 +77,7 @@ export function ToolBindings({
       <TabList
         idPrefix="template-tools"
         label={t('favorites.scheme.toolSettings')}
-        items={(['claude', 'claude-desktop', 'codex', 'kimi', 'dsh'] as const).map((id) => ({
+        items={(['claude', 'claude-desktop', 'codex', 'kimi', 'dsh', 'pi'] as const).map((id) => ({
           id,
         }))}
         value={tool}

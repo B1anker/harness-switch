@@ -15,12 +15,11 @@ import { createDecorator, inject } from '../di';
 import { IActivationService } from './activation';
 import { IAdapterRegistry } from './adapters';
 import { IEnvironmentService } from './environment';
-import { IProfileService } from './profiles';
 
 export interface IRunService {
   readonly _serviceBrand: undefined;
   /** Renders a child-only launch plan. Never changes live config or the active pointer. */
-  plan(harness: HarnessId, name: string, sharedSessions?: boolean): RunPlan;
+  plan(harness: HarnessId, name: string, sharedSessions?: boolean, itemId?: string): RunPlan;
 }
 
 export const IRunService = createDecorator<IRunService>('runService');
@@ -32,18 +31,17 @@ const COMMANDS = {
   pi: 'pi',
 } as const;
 
-@inject(IEnvironmentService, IProfileService, IActivationService, IAdapterRegistry)
+@inject(IEnvironmentService, IActivationService, IAdapterRegistry)
 export class RunService implements IRunService {
   declare readonly _serviceBrand: undefined;
 
   constructor(
     private readonly environment: IEnvironmentService,
-    private readonly profiles: IProfileService,
     private readonly activation: IActivationService,
     private readonly adapters: IAdapterRegistry,
   ) {}
 
-  plan(harness: HarnessId, name: string, sharedSessions = false): RunPlan {
+  plan(harness: HarnessId, name: string, sharedSessions = false, itemId?: string): RunPlan {
     if (!isRunnable(harness)) {
       throw new HttpError(400, `${HARNESS_LABELS[harness]} 不支持终端隔离启动`, {
         code: ERROR_CODES.runUnsupported,
@@ -53,13 +51,20 @@ export class RunService implements IRunService {
 
     // Preview includes manual overrides but performs no writes, so this plan cannot alter
     // the user's global route. One-shot directories are created later by the local CLI.
-    const profile = this.profiles.decrypt(harness, name);
+    const { profile } = this.activation.resolveExecution(harness, name, itemId);
     const adapter = this.adapters.get(harness);
     adapter.validate?.(profile);
-    const targets = this.activation.preview(harness, name);
+    const targets = this.activation.preview(harness, name, itemId);
     const persistent = sharedSessions && harness !== 'claude';
+    // Each applied collection model gets its own directory: two shared-session launches of
+    // different models must not race on one settings.json. A profile launched without an
+    // item keeps the directory earlier releases already created for it.
     const directory = persistent
-      ? join(this.environment.dataDir, 'launches', `${harness}-${profileHash(name)}`)
+      ? join(
+          this.environment.dataDir,
+          'launches',
+          `${harness}-${profileHash(itemId ? `${name}/${itemId}` : name)}`,
+        )
       : RUN_DIRECTORY_TOKEN;
     const nativeHome = this.nativeHome(harness);
     const sqliteHome = this.environment.harnessHomes.codexSqlite;

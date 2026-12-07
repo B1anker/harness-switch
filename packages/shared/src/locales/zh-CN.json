@@ -870,6 +870,7 @@
     "toolModelsDefaultRequired": "移除或更换当前默认模型前，请先指定新的默认模型。",
     "toolModelsConflict": "模型与已有条目冲突。集合中的模型请从工具的可用模型列表管理。",
     "toolModelsFactsInvalid": "模型的推理设置互相冲突，请检查推理支持、可选档位和所选强度，或恢复跟随模板。",
+    "toolModelsSourceChanged": "集合中的 {{profile}} 在应用后更换了端点，无法按原路由安全重建。请预览并重新应用模型集合，或先撤销该模型。",
     "favoriteReasoningLevelsMissing": "已声明支持推理，但尚未填写支持的档位。本次不写入推理档位，不影响其他配置应用；可在模板的模型参数中补充。"
   },
   "warning": {
@@ -1815,6 +1816,7 @@
     "loading": "正在加载模型集合…",
     "retry": "重新加载",
     "missing": "模板或连接已不存在",
+    "staleItem": "来源已不存在，取消勾选即可从草稿移除。",
     "remove": "移除",
     "connection": "使用的连接",
     "settings": "为这个工具单独设置",
@@ -1830,9 +1832,14 @@
     "add": "从模板添加（可多选）",
     "noTemplates": "请先创建包含连接的模型模板。",
     "default": "应用后的默认模型",
+    "defaultRequired": "移除当前默认模型后，请选择新的默认模型。",
+    "profileSource": "普通档案",
+    "clear": "清空集合",
+    "clearDefault": "清除指向集合的默认模型，其他默认项保持不变。",
     "scope": {
       "kimi": "写入 Kimi Code 配置后，请重启或重新加载工具以读取配置。",
-      "dsh": "默认模型用于新的 DSH 会话，现有会话保持自己的模型选择。"
+      "dsh": "默认模型用于新的 DSH 会话，现有会话保持自己的模型选择。",
+      "pi": "默认模型用于新的 Pi 会话；可在 /model 的全部模型视图中切换。"
     },
     "save": "仅保存草稿",
     "preview": "预览应用",
@@ -1842,6 +1849,12 @@
     "saved": "草稿已保存，工具配置尚未改变。",
     "applied": "模型配置已生效。",
     "appliedCount": "上次已应用 {{count}} 个模型",
+    "registered": "已应用",
+    "currentDefault": {
+      "collection": "当前启动模型：{{model}}（来自集合）",
+      "external": "当前启动模型不在集合内：{{provider}} / {{model}}",
+      "none": "尚未指定启动模型，新会话由工具自行选择。"
+    },
     "draftHint": "当前为保存的草稿，可预览与工具实际配置的差异。",
     "nativeStatus": {
       "unknown": "尚无已应用模型可供比较。",

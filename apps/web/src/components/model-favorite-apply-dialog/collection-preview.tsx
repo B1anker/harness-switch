@@ -22,7 +22,9 @@ export function ModelsPreview({ preview }: { preview: ToolModelsPreview }) {
       <p className="text-sm">
         {selected
           ? t('toolModels.defaultChanged', { name: selected.name, model: selected.model })
-          : t('toolModels.keepDefault')}
+          : preview.defaultAction === 'clear'
+            ? t('toolModels.clearDefault')
+            : t('toolModels.keepDefault')}
       </p>
       {missingLevels.length ? (
         <Alert variant="muted">

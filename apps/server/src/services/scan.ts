@@ -19,7 +19,7 @@ import { HttpError } from '../common/errors';
 import { localizeMessage } from '../common/localize';
 import { createDecorator, inject } from '../di';
 import { IActivationService } from './activation';
-import type { CurrentFiles, HarnessAdapter } from './adapters';
+import type { AdapterProfile, CurrentFiles, HarnessAdapter } from './adapters';
 import { IAdapterRegistry } from './adapters';
 import type { DetectedProfile } from './adapters/detect';
 import { assertParsable, slugify } from './adapters/serialize';
@@ -42,6 +42,7 @@ const CODEX_RESERVED_IDS = new Set([
 
 const SYNTHETIC_PREFIXES = [
   'hsw-mc-',
+  'hsw-pi-mc-',
   'hsw-mf-',
   'hsw-model-',
   'provider-hsw-mc-',
@@ -398,8 +399,13 @@ export class ScanService implements IScanService {
   private isManaged(harness: HarnessId, candidate: DetectedProfile): boolean {
     const candidateProviderId = candidate.extras.providerId || candidate.key;
 
-    // 1. Multi-model template collections (`hsw-mc-*` / `hsw-model-*` in Kimi / DSH)
-    for (const collectionEntry of this.toolModels.collectionModelProfiles(harness)) {
+    // 1. Multi-model collections. Kimi and DSH register one native provider per collection
+    //    model; Pi exposes every model of a managed provider, standalone sources included.
+    const registered: AdapterProfile[] =
+      harness === 'pi'
+        ? this.toolModels.collectionNativeProfiles('pi').map((entry) => entry.profile)
+        : this.toolModels.collectionModelProfiles(harness);
+    for (const collectionEntry of registered) {
       const ownedId = nativeProviderId(harness, collectionEntry);
       if (
         candidateProviderId === ownedId &&

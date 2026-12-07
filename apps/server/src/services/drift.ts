@@ -105,7 +105,7 @@ export class DriftService implements IDriftService {
         code: ERROR_CODES.officialProfileCannotAdopt,
       });
     }
-    if (active.toolModelId) {
+    if (active.toolModelId || active.toolModelItemId) {
       throw new HttpError(409, ERROR_CODES.toolModelsConflict, {
         code: ERROR_CODES.toolModelsConflict,
       });

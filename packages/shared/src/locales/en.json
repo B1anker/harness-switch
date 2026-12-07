@@ -870,6 +870,7 @@
     "toolModelsDefaultRequired": "Choose a replacement default before removing or changing the current default model.",
     "toolModelsConflict": "The model conflicts with an existing entry. Manage collection models from the tool model list.",
     "toolModelsFactsInvalid": "Model reasoning settings conflict. Check reasoning support, supported levels and the selected effort, or restore inheritance.",
+    "toolModelsSourceChanged": "{{profile}} moved to another endpoint after it was applied, so it cannot be rebuilt safely on its original route. Preview and apply the collection again, or revoke the model first.",
     "favoriteReasoningLevelsMissing": "Reasoning support is declared, but supported effort levels are unspecified. This apply will omit effort levels and still apply other settings. Add supported levels in the template model settings."
   },
   "warning": {
@@ -1815,6 +1816,7 @@
     "loading": "Loading model collection…",
     "retry": "Reload",
     "missing": "Missing template or connection",
+    "staleItem": "This source is gone; uncheck it to drop it from the draft.",
     "remove": "Remove",
     "connection": "Connection",
     "settings": "Settings for this tool",
@@ -1830,9 +1832,14 @@
     "add": "Add from templates (select multiple)",
     "noTemplates": "Create a model template with a connection first.",
     "default": "Default model after applying",
+    "defaultRequired": "Choose a replacement after removing the current default model.",
+    "profileSource": "Standalone profile",
+    "clear": "Clear collection",
+    "clearDefault": "Clear a default that points into the collection; preserve external defaults.",
     "scope": {
       "kimi": "Models are written to Kimi Code. Restart or reload the tool to read the new configuration.",
-      "dsh": "The default applies to new DSH sessions; an existing session keeps its own model selection."
+      "dsh": "The default applies to new DSH sessions; an existing session keeps its own model selection.",
+      "pi": "The default applies to new Pi sessions; switch models in the /model all-models view."
     },
     "save": "Save draft only",
     "preview": "Preview application",
@@ -1842,6 +1849,12 @@
     "saved": "Draft saved. Native configuration has not changed.",
     "applied": "Model configuration applied.",
     "appliedCount": "{{count}} models last applied",
+    "registered": "Applied",
+    "currentDefault": {
+      "collection": "Startup model: {{model}} (from this collection)",
+      "external": "The startup model is outside this collection: {{provider}} / {{model}}",
+      "none": "No startup model is set; the tool chooses one for each new session."
+    },
     "draftHint": "Saved draft; preview to compare it with the native configuration.",
     "nativeStatus": {
       "unknown": "No applied models to compare yet.",

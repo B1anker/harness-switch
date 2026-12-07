@@ -1,4 +1,4 @@
-import type { HarnessId } from '@seaveyon/harness-switch-shared';
+import { type HarnessId, supportsToolModels } from '@seaveyon/harness-switch-shared';
 import { type ReactNode, useState } from 'react';
 import { Button } from '@/components/ui/button';
 import {
@@ -37,6 +37,7 @@ export function SchemeApply({
       onClose: props.onClose,
     });
   }
+  const collectionTool = supportsToolModels(tool) ? tool : undefined;
   return (
     <Dialog
       open
@@ -48,7 +49,9 @@ export function SchemeApply({
     >
       <DialogContent
         className="flex max-h-[90dvh] max-w-3xl flex-col gap-0 overflow-hidden p-0"
-        style={{ height: tool === 'kimi' || tool === 'dsh' ? 'min(760px,90dvh)' : undefined }}
+        style={{
+          height: collectionTool ? 'min(760px,90dvh)' : undefined,
+        }}
         onEscapeKeyDown={(event) => {
           if (busy) {
             event.preventDefault();
@@ -82,9 +85,14 @@ export function SchemeApply({
           value={tool}
           className="flex min-h-0 flex-1 flex-col"
         >
-          {tool === 'kimi' || tool === 'dsh' ? (
-            <CollectionApply key={tool} harness={tool} onBusyChange={setBusy} {...props} />
-          ) : tool ? (
+          {collectionTool ? (
+            <CollectionApply
+              key={collectionTool}
+              harness={collectionTool}
+              onBusyChange={setBusy}
+              {...props}
+            />
+          ) : tool && !supportsToolModels(tool) ? (
             <div className="flex min-h-0 flex-1 flex-col">
               <div className="space-y-4 p-6">
                 <p className="text-sm text-muted-foreground">

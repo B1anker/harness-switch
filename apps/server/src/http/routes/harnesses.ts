@@ -113,7 +113,7 @@ export function createHarnessRoutes(services: InstantiationService): Hono {
     const harnessId = registry.require(param(c, 'harnessId'));
     const name = param(c, 'name');
     const body = await readOptionalJsonBody(c, runPlanRequestSchema);
-    const plan = services.get(IRunService).plan(harnessId, name, body.sharedSessions);
+    const plan = services.get(IRunService).plan(harnessId, name, body.sharedSessions, body.itemId);
     audit.record(AUDIT_EVENTS.runPrepared, {
       harness: harnessId,
       profile: name,
