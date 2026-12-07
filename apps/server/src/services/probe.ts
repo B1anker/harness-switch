@@ -57,6 +57,19 @@ const COMPLETION_PROTOCOLS: readonly CompletionProtocol[] = [
 ];
 
 /**
+ * Redirects are followed by hand rather than by the runtime. Automatic following takes
+ * `x-api-key` to whichever origin answers next — only `Authorization` is dropped on a
+ * hop to another origin, and this service sends both — so a relay pointing elsewhere
+ * would hand the key to a third party.
+ */
+const MAX_REDIRECTS = 3;
+
+const REDIRECT_STATUSES: ReadonlySet<number> = new Set([301, 302, 303, 307, 308]);
+
+/** How one sent request ends: the response that closed the chain, and where it pointed. */
+type Sent = { response: Response; redirectedTo?: string };
+
+/**
  * Connectivity probe against an OpenAI- or Anthropic-style endpoint.
  *
  * Deliberately dependency-free: it only needs `fetch`, so tests point it at a local
@@ -143,12 +156,11 @@ export class ProbeService implements IProbeService {
 
   private async request(url: URL, apiKey: string): Promise<ProbeResult> {
     const started = performance.now();
-    let response: Response;
+    let outcome: Sent;
     try {
-      response = await this.http.fetch(url, {
+      outcome = await this.send(url, {
         headers: authHeaders(apiKey, { Accept: 'application/json' }),
         signal: AbortSignal.timeout(TIMEOUT_MS),
-        redirect: 'follow',
       });
     } catch (error) {
       const latencyMs = Math.round(performance.now() - started);
@@ -164,9 +176,16 @@ export class ProbeService implements IProbeService {
       });
     }
 
+    const { response, redirectedTo } = outcome;
     const latencyMs = Math.round(performance.now() - started);
     const shared = { status: response.status, latencyMs, requestUrl: url.toString() };
 
+    if (redirectedTo) {
+      return failure(PROBE_CODES.crossOriginRedirect, {
+        ...shared,
+        data: { status: response.status, origin: redirectedTo },
+      });
+    }
     if (response.status === 401 || response.status === 403) {
       return failure(PROBE_CODES.unauthorized, { ...shared, data: { status: response.status } });
     }
@@ -187,6 +206,33 @@ export class ProbeService implements IProbeService {
       return failure(PROBE_CODES.invalidResponse, shared);
     }
     return { ok: true, ...shared, models };
+  }
+
+  /**
+   * Sends with `redirect: 'manual'` and follows a hop only while it stays on the origin
+   * the caller addressed, retrying the request unchanged at the new location. Any other
+   * origin ends the chain before a second request is made.
+   */
+  private async send(url: URL, init: RequestInit): Promise<Sent> {
+    let current = url;
+    for (let hop = 0; ; hop += 1) {
+      const response = await this.http.fetch(current, { ...init, redirect: 'manual' });
+      const location = redirectLocation(response, current);
+      if (location === undefined) {
+        return { response };
+      }
+      // The 3xx body is never read; releasing it lets the connection be reused.
+      await response.body?.cancel().catch(() => undefined);
+      if (location.origin !== url.origin) {
+        return { response, redirectedTo: location.origin };
+      }
+      // A loop answers 30x forever. The last redirect is handed back as the endpoint's
+      // own answer, which the caller already knows how to report.
+      if (hop === MAX_REDIRECTS) {
+        return { response };
+      }
+      current = location;
+    }
   }
 
   /**
@@ -220,9 +266,9 @@ export class ProbeService implements IProbeService {
   ): Promise<ProbeCompletion> {
     const url = joinUrl(base, completionPath(base, protocol));
     const started = performance.now();
-    let response: Response;
+    let outcome: Sent;
     try {
-      response = await this.http.fetch(url, {
+      outcome = await this.send(url, {
         method: 'POST',
         headers: authHeaders(apiKey, {
           Accept: 'application/json',
@@ -230,7 +276,6 @@ export class ProbeService implements IProbeService {
         }),
         body: JSON.stringify(completionBody(protocol, model)),
         signal: AbortSignal.timeout(COMPLETION_TIMEOUT_MS),
-        redirect: 'follow',
       });
     } catch (error) {
       const latencyMs = Math.round(performance.now() - started);
@@ -241,6 +286,7 @@ export class ProbeService implements IProbeService {
       return completionFailure(PROBE_CODES.networkError, shared);
     }
 
+    const { response, redirectedTo } = outcome;
     const latencyMs = Math.round(performance.now() - started);
     const shared = {
       model,
@@ -250,6 +296,12 @@ export class ProbeService implements IProbeService {
       requestUrl: url.toString(),
     };
 
+    if (redirectedTo) {
+      return completionFailure(PROBE_CODES.crossOriginRedirect, {
+        ...shared,
+        data: { status: response.status, origin: redirectedTo },
+      });
+    }
     if (response.status === 401 || response.status === 403) {
       return completionFailure(PROBE_CODES.unauthorized, {
         ...shared,
@@ -289,6 +341,23 @@ function authHeaders(apiKey: string, extra: Record<string, string>): Record<stri
     'x-api-key': apiKey,
     'anthropic-version': '2023-06-01',
   };
+}
+
+/** Where a redirect response points, resolved against the URL that produced it. */
+function redirectLocation(response: Response, current: URL): URL | undefined {
+  if (!REDIRECT_STATUSES.has(response.status)) {
+    return undefined;
+  }
+  const location = response.headers.get('location');
+  if (!location) {
+    return undefined;
+  }
+  try {
+    return new URL(location, current);
+  } catch {
+    // Unresolvable targets are left to be reported as the bare 3xx they are.
+    return undefined;
+  }
 }
 
 /** Puts the caller's preferred protocol first without dropping the fallbacks. */

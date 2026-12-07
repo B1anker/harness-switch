@@ -839,7 +839,8 @@
       "missingModel": "No model to complete against: fill in a model name, or fetch the catalog first",
       "completionUnsupported": "The endpoint accepts none of the known completion protocols",
       "completionHttpError": "Model {{model}} returned HTTP {{status}} for a completion",
-      "completionInvalid": "The completion response is not a recognized format, so the model cannot be confirmed to have answered"
+      "completionInvalid": "The completion response is not a recognized format, so the model cannot be confirmed to have answered",
+      "crossOriginRedirect": "Endpoint redirected to another origin ({{origin}}); the request was stopped so the API key is not forwarded. Update the base URL to point there directly"
     },
     "favoriteNotFound": "Favorite not found.",
     "favoriteRevisionRequired": "Favorite revision required.",

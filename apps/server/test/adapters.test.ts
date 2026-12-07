@@ -313,6 +313,52 @@ describe('codex adapter', () => {
     expect(config.model_providers?.['glm-main']?.wire_api).toBe('responses');
   });
 
+  test('keeps the notes a user left in config.toml', () => {
+    // A file this manager writes and the user also edits by hand: an MCP server with a
+    // note on it has to survive a switch. Only the managed values may move.
+    const adapter = new CodexAdapter(environment);
+    const current = [
+      '# Codex config',
+      'model = "gpt-5"   # inline note',
+      'approve_policy = "on-request"',
+      '',
+      '[mcp_servers.fs]  # filesystem access',
+      'command = "npx"',
+      '',
+      '[model_providers.old]',
+      'name = "Old"   # old relay',
+      'base_url = "https://old.example.com/v1"',
+      'wire_api = "responses"',
+      '',
+    ].join('\n');
+    const active = profile();
+
+    const rendered = adapter.render(active, { config: current }).config;
+
+    expect(rendered).toBe(
+      current
+        .replace('model = "gpt-5"   # inline note', 'model = "glm-4.6"   # inline note')
+        .replace(
+          'approve_policy = "on-request"\n',
+          'approve_policy = "on-request"\nmodel_provider = "glm-main"\n',
+        ) +
+        '\n[model_providers.glm-main]\nname = "glm-main"\nbase_url = "https://api.z.ai/api/anthropic"\nwire_api = "responses"\nexperimental_bearer_token = "sk-new"\n',
+    );
+    // Rendering its own output again changes nothing, so drift reads in-sync and a
+    // repeated switch does not keep rewriting the file.
+    expect(adapter.render(active, { config: rendered }).config).toBe(rendered);
+  });
+
+  test('the official route takes only the managed lines out of a hand-written config.toml', () => {
+    const adapter = new CodexAdapter(environment);
+    const current =
+      '# notes\nmodel = "gpt-5"\n\n[mcp_servers.fs]  # keep\ncommand = "npx"\n\n[model_providers.old]\nname = "Old"\nbase_url = "https://old"\n';
+
+    expect(adapter.renderOfficial(profile(), { config: current }).config).toBe(
+      '# notes\n\n[mcp_servers.fs]  # keep\ncommand = "npx"\n\n',
+    );
+  });
+
   test('does not touch auth.json in the default mode', () => {
     const adapter = new CodexAdapter(environment);
     const rendered = adapter.render(profile(), {});
@@ -458,6 +504,22 @@ describe('kimi adapter', () => {
     expect(config.providers?.['glm-main']?.base_url).toBe('https://api.z.ai/api/anthropic');
     expect(config.models?.['glm-main']?.max_context_size).toBe(262144);
     expect(config.default_model).toBe('glm-main');
+  });
+
+  test('keeps the notes a user left in config.toml', () => {
+    const adapter = new KimiAdapter(environment);
+    const current =
+      '# Kimi\ndefault_model = "kimi-k2"\n\n[providers.kimi]\ntype = "kimi"\napi_key = "sk-old"  # key\n';
+    const active = profile({ extras: { providerType: 'openai_legacy' } });
+
+    const rendered = adapter.render(active, { config: current }).config;
+
+    expect(rendered).toBe(
+      '# Kimi\ndefault_model = "glm-main"\n\n[providers.kimi]\ntype = "kimi"\napi_key = "sk-old"  # key\n' +
+        '\n[providers.glm-main]\ntype = "openai_legacy"\nbase_url = "https://api.z.ai/api/anthropic"\napi_key = "sk-new"\n' +
+        '\n[models.glm-main]\nprovider = "glm-main"\nmodel = "glm-4.6"\nmax_context_size = 262144\n',
+    );
+    expect(adapter.render(active, { config: rendered }).config).toBe(rendered);
   });
 
   test('rejects a profile without a model because the models entry needs one', () => {

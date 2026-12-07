@@ -337,6 +337,11 @@ export const PROBE_CODES = {
   completionHttpError: 'probe.completionHttpError',
   /** A 2xx answer to a completion request whose body is not a completion. */
   completionInvalid: 'probe.completionInvalid',
+  /**
+   * The endpoint redirected to another origin. The request stops there: the runtime's
+   * own redirect handling forwards `x-api-key` to whichever host answers next.
+   */
+  crossOriginRedirect: 'probe.crossOriginRedirect',
 } as const;
 
 export type ProbeCode = (typeof PROBE_CODES)[keyof typeof PROBE_CODES];
