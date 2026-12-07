@@ -10,6 +10,8 @@ import { createDecorator, inject } from '../di';
 import { type ActiveEntry, type ActiveStore, IActivationStore } from './activation-store';
 import type { AdapterProfile, AdapterTarget, CurrentFiles, HarnessAdapter } from './adapters';
 import { IAdapterRegistry } from './adapters';
+import { slugify } from './adapters/serialize';
+import { type FileSnapshot } from './backup';
 import { IEnvironmentService } from './environment';
 import { IFileService } from './files';
 import { ILiveWriteService, type PlannedWrite } from './live-write';
@@ -22,6 +24,15 @@ export type ActivationResult = {
   envFile: string;
   operationId: string;
   warnings: LocalizedMessage[];
+};
+
+/** The values a named activation, preview or launch renders from. */
+export type ResolvedExecution = {
+  profile: DecryptedProfile;
+  /** Template binding identity, for a virtual collection profile. */
+  toolModelId?: string;
+  /** The collection item a launch selects, when it names one. */
+  toolModelItemId?: string;
 };
 
 export interface IActivationService {
@@ -38,11 +49,27 @@ export interface IActivationService {
     toolModelItemId?: string,
   ): void;
   refreshEnv(): void;
-  activate(harness: HarnessId, name: string, modelItemId?: string): ActivationResult;
+  /** `bindingId` selects a template binding recorded under `name`; `modelItemId` a model inside it. */
+  activate(
+    harness: HarnessId,
+    name: string,
+    modelItemId?: string,
+    bindingId?: string,
+  ): ActivationResult;
   activateOfficial(harness: HarnessId): ActivationResult;
   syncProfile(harness: HarnessId, name: string): void;
   preview(harness: HarnessId, name: string, modelItemId?: string): PreviewTarget[];
   previewOfficial(harness: HarnessId): PreviewTarget[];
+  /**
+   * The values a named launch renders from: a template binding, an applied collection
+   * item, or an ordinary profile. Renders nothing and writes nothing.
+   */
+  resolveExecution(
+    harness: HarnessId,
+    name: string,
+    modelItemId?: string,
+    bindingId?: string,
+  ): ResolvedExecution;
   /**
    * The exact writes the current ACTIVE state would produce (named profile or official
    * login), overrides included. Renders only; nothing is written to disk.
@@ -50,6 +77,30 @@ export interface IActivationService {
   expectedWrites(harness: HarnessId): PlannedWrite[];
   /** Keeps live files and active pointers in step after an edit or rename. */
   reconcileProfileUpdate(harness: HarnessId, previousName: string, nextName: string): void;
+  /**
+   * Whether an edit that persists `previousName` as `nextName` rewrites a native file or
+   * moves the pointer. These are exactly the writes `reconcileProfileUpdate` and
+   * `syncProfile` make, so an edit takes its native and pointer snapshots, and has to be
+   * able to read the live files, only when there is one: a store-only edit of an
+   * inactive profile still saves while a live file is unreadable.
+   */
+  editWritesLive(harness: HarnessId, previousName: string, nextName: string): boolean;
+  /** Every native file of the harness as it is on disk, taken before an edit that may rewrite them. */
+  snapshotNative(harness: HarnessId): FileSnapshot[];
+  /** Puts back every native file that differs from the snapshot, hand edits included. */
+  restoreNative(harness: HarnessId, snapshot: FileSnapshot[]): void;
+  /**
+   * The active store and the env file rebuilt from it, taken before an edit that may
+   * move the pointer. Kept apart from the native snapshot because an edit can commit
+   * the pointer and still render byte-identical native files.
+   */
+  snapshotPointer(): FileSnapshot[];
+  /**
+   * Puts the active store and the env file back where they differ from the snapshot.
+   * Nothing is re-rendered: the caller has already put the native files back as they
+   * were, and rendering the old profile again would write over them.
+   */
+  restorePointer(snapshot: FileSnapshot[]): void;
   /** Refuses to delete the active profile and clears additive leftovers otherwise. */
   prepareDelete(harness: HarnessId, name: string): void;
 }
@@ -121,7 +172,14 @@ export class ActivationService implements IActivationService {
         overrides: {},
       };
     }
-    return this.profiles.decrypt(harness, stored.name);
+    // A standalone collection item has no binding of its own; what is live is the snapshot
+    // of its last application, not whatever the source profile says now.
+    const applied =
+      stored.tool_model_item_id &&
+      this.toolModels.collectionNativeProfile(harness, stored.tool_model_item_id);
+    return applied
+      ? { ...applied.profile, overrides: {} }
+      : this.profiles.decrypt(harness, stored.name);
   }
 
   fingerprint(harness: HarnessId): string {
@@ -130,6 +188,7 @@ export class ActivationService implements IActivationService {
 
   prepareFavorite(harness: HarnessId, profile: AdapterProfile): PlannedWrite[] {
     const adapter = this.adapters.get(harness);
+    this.toolModels.assertCollectionScope(harness);
     adapter.validate?.(profile);
     const targets = adapter.targets();
     return this.toWrites(targets, adapter.render(profile, this.readCurrent(targets)));
@@ -155,7 +214,7 @@ export class ActivationService implements IActivationService {
       stored.tool_model_id || this.profiles.get(harness, stored.name)
         ? undefined
         : this.toolModels.collectionItemId(harness, stored.name);
-    const itemId = stored.tool_model_id ?? legacyItemId;
+    const itemId = stored.tool_model_id ?? stored.tool_model_item_id ?? legacyItemId;
     if (!itemId) {
       return undefined;
     }
@@ -188,23 +247,24 @@ export class ActivationService implements IActivationService {
     this.writeEnv(this.store.read());
   }
 
-  activate(harness: HarnessId, name: string, modelItemId?: string): ActivationResult {
+  activate(
+    harness: HarnessId,
+    name: string,
+    modelItemId?: string,
+    bindingId?: string,
+  ): ActivationResult {
     const adapter = this.adapters.get(harness);
-    const collection =
-      modelItemId || !this.profiles.get(harness, name)
-        ? this.toolModels.collectionProfile(harness, { name, modelItemId })
-        : undefined;
-    const profile = collection ?? this.profiles.decrypt(harness, name);
+    const { profile, toolModelId, toolModelItemId } = this.resolveExecution(
+      harness,
+      name,
+      modelItemId,
+      bindingId,
+    );
     adapter.validate?.(profile);
 
     const warnings: LocalizedMessage[] = [];
     const active = this.store.read();
-    const writes = this.expectedNamedWrites(
-      harness,
-      name,
-      collection?.toolModelId,
-      collection?.toolModelItemId,
-    );
+    const writes = this.expectedNamedWrites(harness, name, toolModelId, toolModelItemId);
     // The active pointer commits inside the transaction, so the live files and the
     // record of what is live can never end up describing different profiles.
     const operationId = this.liveWrite.transaction(
@@ -213,16 +273,19 @@ export class ActivationService implements IActivationService {
         harness,
         profile: name,
         writes,
-        metadata: ['active', 'profiles'],
+        metadata: [
+          'active',
+          'profiles',
+          // Selecting another applied Pi model moves the collection's own default with it.
+          ...(harness === 'pi' && toolModelItemId ? (['toolModels'] as const) : []),
+        ],
         beforeWrites: () => this.backfillPrevious(adapter, active[harness], name, warnings),
       },
       (id) => {
-        this.store.commitFavorite(
-          harness,
-          profile,
-          collection?.toolModelId,
-          collection?.toolModelItemId,
-        );
+        this.store.commitFavorite(harness, profile, toolModelId, toolModelItemId);
+        if (harness === 'pi' && toolModelItemId) {
+          this.toolModels.commitAppliedDefault(harness, toolModelItemId);
+        }
         return id;
       },
     );
@@ -310,37 +373,33 @@ export class ActivationService implements IActivationService {
   }
 
   preview(harness: HarnessId, name: string, modelItemId?: string): PreviewTarget[] {
-    const adapter = this.adapters.get(harness);
-    const collection =
-      modelItemId || !this.profiles.get(harness, name)
-        ? this.toolModels.collectionProfile(harness, { name, modelItemId })
-        : undefined;
-    const profile = collection ?? this.profiles.decrypt(harness, name);
-    const targets = adapter.targets();
-    const current = this.readCurrent(targets);
-    return this.expectedNamedWrites(
+    const { profile, toolModelId, toolModelItemId } = this.resolveExecution(
       harness,
       name,
-      collection?.toolModelId,
-      collection?.toolModelItemId,
-    ).flatMap(({ key, content }) => {
-      const target = this.requireTarget(targets, key);
-      if (target.untracked) {
-        return [];
-      }
-      const override = profile.overrides[key];
-      return [
-        {
-          key,
-          label: target.label,
-          path: target.path,
-          format: target.format,
-          content: override ?? content,
-          overridden: override !== undefined,
-          currentContent: current[key] ?? null,
-        },
-      ];
-    });
+      modelItemId,
+    );
+    const targets = this.adapters.get(harness).targets();
+    const current = this.readCurrent(targets);
+    return this.expectedNamedWrites(harness, name, toolModelId, toolModelItemId).flatMap(
+      ({ key, content }) => {
+        const target = this.requireTarget(targets, key);
+        if (target.untracked) {
+          return [];
+        }
+        const override = profile.overrides[key];
+        return [
+          {
+            key,
+            label: target.label,
+            path: target.path,
+            format: target.format,
+            content: override ?? content,
+            overridden: override !== undefined,
+            currentContent: current[key] ?? null,
+          },
+        ];
+      },
+    );
   }
 
   previewOfficial(harness: HarnessId): PreviewTarget[] {
@@ -359,12 +418,17 @@ export class ActivationService implements IActivationService {
   }
 
   reconcileProfileUpdate(harness: HarnessId, previousName: string, nextName: string): void {
-    const adapter = this.adapters.get(harness);
-    if (previousName !== nextName && adapter.revoke) {
-      const profile = this.profiles.decrypt(harness, nextName);
-      const previousProfile = { ...profile, name: previousName };
-      const targets = adapter.targets();
-      const rendered = adapter.revoke(previousProfile, this.readCurrent(targets));
+    this.toolModels.assertCollectionScope(harness);
+    if (previousName !== nextName && this.toolModels.profileReferenced(harness, previousName)) {
+      // A reused name would let a new profile take over the old item's native slot.
+      throw conflict();
+    }
+    const { revoke, reactivate } = this.editEffects(harness, previousName, nextName);
+    if (revoke) {
+      const previousProfile = { ...this.profiles.decrypt(harness, nextName), name: previousName };
+      this.assertPiOrdinaryTarget(harness, previousProfile);
+      const targets = this.adapters.get(harness).targets();
+      const rendered = revoke(previousProfile, this.readCurrent(targets));
       this.liveWrite.apply({
         kind: 'revoke',
         harness,
@@ -373,13 +437,104 @@ export class ActivationService implements IActivationService {
       });
     }
 
-    if (this.store.get(harness)?.name !== previousName) {
+    if (!reactivate) {
       return;
     }
-    this.activate(harness, nextName);
+    // An applied collection item is recorded under its source profile's name. Editing that
+    // profile re-renders the item; activating the ordinary profile beside it would move the
+    // tool's startup choice off the collection.
+    this.activate(harness, nextName, this.itemOf(reactivate));
+  }
+
+  editWritesLive(harness: HarnessId, previousName: string, nextName: string): boolean {
+    const { revoke, reactivate, sync } = this.editEffects(harness, previousName, nextName);
+    return revoke !== undefined || reactivate !== undefined || sync;
+  }
+
+  /**
+   * The live writes an edit persisting `previousName` as `nextName` makes: a rename
+   * revokes the old name's native entries, the live ordinary profile is activated again,
+   * and a harness that renders on its own is synced afterwards. A template binding live
+   * under the name is not the ordinary profile beside it, so editing that profile must not
+   * move the startup choice onto it. Read off the state before the edit persists, which
+   * the edit itself does not change.
+   */
+  private editEffects(harness: HarnessId, previousName: string, nextName: string) {
+    const adapter = this.adapters.get(harness);
+    const active = this.store.get(harness);
+    return {
+      revoke: previousName !== nextName ? adapter.revoke?.bind(adapter) : undefined,
+      reactivate: active?.name === previousName && !active.tool_model_id ? active : undefined,
+      sync: adapter.renderAvailable !== undefined,
+    };
+  }
+
+  snapshotNative(harness: HarnessId): FileSnapshot[] {
+    return this.adapters
+      .get(harness)
+      .targets()
+      .map((target) => ({
+        key: target.key,
+        path: target.path,
+        content: this.files.readOptional(target.path),
+      }));
+  }
+
+  restoreNative(harness: HarnessId, snapshot: FileSnapshot[]): void {
+    this.putBack(harness, snapshot, (path, content) => {
+      if (content === undefined) {
+        this.files.remove(path);
+      } else {
+        this.files.writeUserFile(path, content);
+      }
+    });
+  }
+
+  snapshotPointer(): FileSnapshot[] {
+    const { active, env } = this.environment.files;
+    return [
+      { key: 'active', path: active, content: this.files.readOptional(active) },
+      { key: 'env', path: env, content: this.files.readOptional(env) },
+    ];
+  }
+
+  restorePointer(snapshot: FileSnapshot[]): void {
+    // Both files are the server's own, written 0600, which is what `restore` keeps.
+    this.putBack('pointer', snapshot, (path, content) => this.files.restore(path, content));
+  }
+
+  /**
+   * Writes back only what differs from the snapshot, so an edit refused before its first
+   * write leaves the disk untouched. Every failure is logged for the caller, which is
+   * already throwing the error that triggered the rollback.
+   */
+  private putBack(
+    scope: string,
+    snapshot: FileSnapshot[],
+    write: (path: string, content: string | undefined) => void,
+  ): void {
+    for (const { key, path, content } of snapshot) {
+      if (this.files.readOptional(path) === content) {
+        continue;
+      }
+      try {
+        write(path, content);
+      } catch (error) {
+        this.log.error(`edit rollback: failed to restore ${scope}/${key}`, error);
+      }
+    }
+  }
+
+  /** The collection item an active record names, when it is a standalone item rather than a binding. */
+  private itemOf(active: ActiveEntry): string | undefined {
+    return active.tool_model_id ? undefined : active.tool_model_item_id;
   }
 
   prepareDelete(harness: HarnessId, name: string): void {
+    this.toolModels.assertCollectionScope(harness);
+    if (this.toolModels.profileReferenced(harness, name)) {
+      throw conflict();
+    }
     if (this.getActive(harness)?.name === name) {
       throw new HttpError(
         409,
@@ -392,6 +547,7 @@ export class ActivationService implements IActivationService {
       return;
     }
     const profile = this.profiles.decrypt(harness, name);
+    this.assertPiOrdinaryTarget(harness, profile);
     if (
       harness === 'dsh' &&
       profile.extras.providerType === 'official' &&
@@ -434,6 +590,7 @@ export class ActivationService implements IActivationService {
       !previous ||
       previous.official ||
       previous.tool_model_id ||
+      previous.tool_model_item_id ||
       previous.name === nextName
     ) {
       return;
@@ -480,6 +637,53 @@ export class ActivationService implements IActivationService {
     );
   }
 
+  /**
+   * The values a named activation, preview or launch renders from: a template binding,
+   * an applied Pi collection item, or an ordinary profile. Renders nothing.
+   */
+  resolveExecution(
+    harness: HarnessId,
+    name: string,
+    modelItemId?: string,
+    bindingId?: string,
+  ): ResolvedExecution {
+    return this.execution(harness, name, modelItemId, bindingId);
+  }
+
+  /**
+   * A template binding wins over the name it is recorded under; an applied Pi item that
+   * is not part of a binding is selected by item id alone; everything else is ordinary.
+   */
+  private execution(
+    harness: HarnessId,
+    name: string,
+    modelItemId?: string,
+    bindingId?: string,
+  ): ResolvedExecution {
+    this.toolModels.assertCollectionRebuildable(harness);
+    const collection = bindingId
+      ? this.toolModels.collectionProfile(harness, { itemId: bindingId, modelItemId })
+      : modelItemId || !this.profiles.get(harness, name)
+        ? this.toolModels.collectionProfile(harness, { name, modelItemId })
+        : undefined;
+    const applied =
+      harness === 'pi' && modelItemId && !collection
+        ? this.toolModels.collectionNativeProfile(harness, modelItemId)
+        : undefined;
+    const profile: DecryptedProfile =
+      collection ??
+      (applied ? { ...applied.profile, overrides: {} } : undefined) ??
+      this.profiles.decrypt(harness, name);
+    if (!collection && !applied) {
+      this.assertPiOrdinaryTarget(harness, profile);
+    }
+    return {
+      profile,
+      toolModelId: collection?.toolModelId,
+      toolModelItemId: collection?.toolModelItemId ?? applied?.itemId,
+    };
+  }
+
   /** The exact content for a named profile or one model inside a template binding. */
   private expectedNamedWrites(
     harness: HarnessId,
@@ -488,18 +692,38 @@ export class ActivationService implements IActivationService {
     modelItemId?: string,
   ): PlannedWrite[] {
     const adapter = this.adapters.get(harness);
-    const collection = bindingId
-      ? this.toolModels.collectionProfile(harness, { itemId: bindingId, modelItemId })
-      : modelItemId || !this.profiles.get(harness, name)
-        ? this.toolModels.collectionProfile(harness, { name, modelItemId })
-        : undefined;
-    const profile = collection ?? this.profiles.decrypt(harness, name);
+    this.toolModels.assertCollectionScope(harness);
+    const { profile, toolModelItemId } = this.execution(harness, name, modelItemId, bindingId);
     const targets = adapter.targets();
     let current = this.readCurrent(targets);
+    if (harness === 'pi' && adapter.renderToolModels) {
+      // Every applied model is re-merged so a launch of one item never drops its siblings,
+      // and an ordinary profile keeps the registered collection beside its own provider.
+      const models = this.toolModels.collectionNativeProfiles('pi');
+      const registered = adapter.renderToolModels(
+        {
+          models,
+          previous: models.map((entry) => ({
+            itemId: entry.itemId,
+            providerId: entry.profile.extras.providerId,
+            modelId: entry.profile.model,
+          })),
+          defaultItemId: toolModelItemId ?? null,
+        },
+        current,
+      );
+      current = { ...current, ...registered };
+      if (toolModelItemId) {
+        return this.toWrites(targets, {
+          ...(current.models === undefined ? {} : { models: current.models }),
+          ...(current.settings === undefined ? {} : { settings: current.settings }),
+        });
+      }
+    }
     const register = adapter.renderCollectionModel ?? adapter.renderAvailable;
     if (register) {
       for (const entry of this.toolModels.collectionModelProfiles(harness)) {
-        if (entry.toolModelId !== collection?.toolModelItemId) {
+        if (entry.toolModelId !== toolModelItemId) {
           current = { ...current, ...register.call(adapter, entry, current) };
         }
       }
@@ -537,6 +761,29 @@ export class ActivationService implements IActivationService {
     const targets = adapter.targets();
     const rendered = adapter.renderOfficial(profile, this.readCurrent(targets));
     return this.toWrites(targets, rendered);
+  }
+
+  /**
+   * An ordinary Pi profile may not replace a whole file an applied collection holds a
+   * stake in, nor land on a provider id the collection owns: either would write over
+   * registered models that only the collection knows how to rebuild.
+   */
+  private assertPiOrdinaryTarget(harness: HarnessId, profile: DecryptedProfile): void {
+    if (harness !== 'pi') {
+      return;
+    }
+    this.toolModels.assertCollectionScope(harness);
+    const applied = this.toolModels.collectionNativeProfiles('pi');
+    if (
+      applied.length > 0 &&
+      ['models', 'settings', 'auth'].some((key) => profile.overrides[key] !== undefined)
+    ) {
+      throw conflict();
+    }
+    const id = slugify(profile.extras.providerId || profile.name, 'provider');
+    if (applied.some((entry) => entry.profile.extras.providerId === id)) {
+      throw conflict();
+    }
   }
 
   private toWrites(targets: AdapterTarget[], rendered: Record<string, string>): PlannedWrite[] {
@@ -605,6 +852,12 @@ export class ActivationService implements IActivationService {
 
     this.files.writeSecure(this.environment.files.env, `${lines.join('\n')}\n`);
   }
+}
+
+function conflict(): HttpError {
+  return new HttpError(409, ERROR_CODES.toolModelsConflict, {
+    code: ERROR_CODES.toolModelsConflict,
+  });
 }
 
 function shellQuote(value: string): string {

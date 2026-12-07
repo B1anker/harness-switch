@@ -1,10 +1,17 @@
-import type { HarnessSummary, ProbeResult, ProfilePublic } from '@seaveyon/harness-switch-shared';
+import {
+  type HarnessSummary,
+  type ProbeResult,
+  type ProfilePublic,
+  supportsToolModels,
+  type ToolModelsHarness,
+} from '@seaveyon/harness-switch-shared';
 import { Activity, CircleUserRound, Eye, FileCode2, Loader2, Pencil, Plus } from 'lucide-react';
 import { type ReactNode, useEffect, useState } from 'react';
 import { ActivateDialog } from '@/components/activate-dialog';
 import { CollectionProfileCard } from '@/components/collection-profile-card';
 import { ModelFavoriteApplyDialog } from '@/components/model-favorite-apply-dialog';
 import { ProfileRow } from '@/components/profile-row';
+import { ToolModelsDialog } from '@/components/tool-models-dialog';
 import {
   AlertDialog,
   AlertDialogAction,
@@ -63,6 +70,8 @@ export function HarnessCard({
   const [activatingOfficial, setActivatingOfficial] = useState(false);
   const [previewTargetKey, setPreviewTargetKey] = useState<string | null>(null);
   const [templateDialog, setTemplateDialog] = useState<TemplateDialogState | null>(null);
+  const [collection, setCollection] = useState<ToolModelsHarness | null>(null);
+  const collectionTool = supportsToolModels(harness.id) ? harness.id : undefined;
   const [probeResults, setProbeResults] = useState<Record<string, ProbeResult>>({});
   const [probingNames, setProbingNames] = useState<Record<string, boolean>>({});
   const [pingingAll, setPingingAll] = useState(false);
@@ -217,6 +226,11 @@ export function HarnessCard({
                 {pingingAll ? t('probe.pingingAll') : t('probe.pingAll')}
               </Button>
             ) : null}
+            {collectionTool ? (
+              <Button variant="outline" size="sm" onClick={() => setCollection(collectionTool)}>
+                {t('toolModels.manage')}
+              </Button>
+            ) : null}
             {extraActions}
           </div>
         </div>
@@ -333,6 +347,9 @@ export function HarnessCard({
           ) : null}
         </div>
       </section>
+      {collection ? (
+        <ToolModelsDialog harness={collection} onClose={() => setCollection(null)} />
+      ) : null}
       {activating ? (
         <ActivateDialog
           harness={harness}

@@ -130,13 +130,22 @@ export class ModelFavoriteService implements IModelFavoriteService {
 
   remove(id: string, revision: number | undefined): void {
     this.store.assertRevision(id, revision);
-    if (this.references(id).length) {
+    // Renderable references alone are not enough: a Pi model whose source moved cannot be
+    // rebuilt, so it leaves every listing, yet its native slot still belongs to this template.
+    if (this.references(id).length || this.toolModels.appliedFavoriteReferences(id).length) {
       throw new HttpError(409, ERROR_CODES.favoriteInUse, { code: ERROR_CODES.favoriteInUse });
     }
-    this.backups.protect('change', () => this.store.remove(id, revision), {
-      action: 'delete',
-      name: this.store.get(id).name,
-    });
+    const name = this.store.get(id).name;
+    this.backups.protect(
+      'change',
+      () => {
+        // A template only a draft still names goes first, so the remaining items stay
+        // applicable instead of failing every preview on a source that no longer exists.
+        this.toolModels.dropFavoriteSources(id);
+        this.store.remove(id, revision);
+      },
+      { action: 'delete', name },
+    );
   }
 
   /**

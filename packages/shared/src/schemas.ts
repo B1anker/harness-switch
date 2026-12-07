@@ -373,6 +373,12 @@ export const probeStoredRequestSchema = z.object({
   refresh: z.boolean().optional(),
 });
 
+/** Launch options are consumed by the local CLI; no child argument crosses the API. */
+export const runPlanRequestSchema = z.object({
+  sharedSessions: z.boolean().optional(),
+  itemId: z.uuid().optional(),
+});
+
 /** GitHub Sync schemas */
 export const gitHubDeviceCodeRequestSchema = z.object({
   clientId: optionalText(100).optional(),
@@ -420,6 +426,7 @@ export type ScanImportSelection = z.infer<typeof scanImportSelectionSchema>;
 export type ScanImportRequest = z.infer<typeof scanImportRequestSchema>;
 export type ProbeRequest = z.infer<typeof probeRequestSchema>;
 export type ProbeStoredRequest = z.infer<typeof probeStoredRequestSchema>;
+export type RunPlanRequest = z.infer<typeof runPlanRequestSchema>;
 export type CompletionProtocol = z.infer<typeof completionProtocolSchema>;
 export type GitHubDeviceCodeRequest = z.infer<typeof gitHubDeviceCodeRequestSchema>;
 export type GitHubDevicePollRequest = z.infer<typeof gitHubDevicePollRequestSchema>;

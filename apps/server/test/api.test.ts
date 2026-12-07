@@ -1,6 +1,7 @@
-import { afterEach, beforeEach, describe, expect, test } from 'bun:test';
+import { afterEach, beforeEach, describe, expect, spyOn, test } from 'bun:test';
 import { createCipheriv, randomBytes, scryptSync } from 'node:crypto';
-import { mkdir, readFile, rm, writeFile } from 'node:fs/promises';
+import { chmod, mkdir, readFile, rm, writeFile } from 'node:fs/promises';
+import { join } from 'node:path';
 import type {
   HarnessSummary,
   PreviewResponse,
@@ -10,8 +11,15 @@ import type {
 } from '@seaveyon/harness-switch-shared';
 import { ERROR_CODES } from '@seaveyon/harness-switch-shared';
 import { instanceFingerprint } from '../src/common/instance';
+import { IActivationService } from '../src/services/activation';
+import { IActivationStore } from '../src/services/activation-store';
+import { IAdapterRegistry } from '../src/services/adapters';
 import { CLAUDE_DESKTOP_ENTRY_ID } from '../src/services/adapters/claude-desktop';
+import { parseYamlDocument } from '../src/services/adapters/serialize';
 import { IBackupService } from '../src/services/backup';
+import { IEnvironmentService } from '../src/services/environment';
+import { IFileService } from '../src/services/files';
+import { IProfileService } from '../src/services/profiles';
 import {
   asSession,
   createSandbox,
@@ -1034,6 +1042,226 @@ describe('rest api', () => {
     expect(profileOf(claude, 'main').baseUrl).toBe('https://api.example.com/v1');
     expect(claude.active?.name).toBe('main');
   });
+
+  test('a failed edit that renamed the active profile restores its name, pointer and native default', async () => {
+    const context = await createTestApp();
+    const { services } = context;
+    const files = services.get(IFileService);
+    const environment = services.get(IEnvironmentService);
+    const adapter = services.get(IAdapterRegistry).get('dsh');
+    const profiles = services.get(IProfileService);
+    const store = services.get(IActivationStore);
+    const settingsPath = adapter.targets().find((target) => target.key === 'settings')!.path;
+    profiles.upsert(
+      'dsh',
+      {
+        name: 'before',
+        baseUrl: 'https://api.example.com/v1',
+        apiKey: 'sk-dsh',
+        model: 'old-model',
+      },
+      true,
+    );
+    services.get(IActivationService).activate('dsh', 'before');
+    const live = () =>
+      Object.fromEntries(
+        adapter.targets().map((target) => [target.key, files.readOptional(target.path)]),
+      );
+    const liveBefore = live();
+    expect(liveBefore.settings).toContain('old-model');
+    const pointerBefore = {
+      active: files.readOptional(environment.files.active),
+      env: files.readOptional(environment.files.env),
+    };
+    expect(pointerBefore.active).toContain('before');
+    expect(pointerBefore.env).toContain('before');
+
+    // The rename's revoke and activation both commit; only the first settings write
+    // after the pointer has moved, which is the sync's, is lost.
+    const write = files.writeUserFile.bind(files);
+    let failed = false;
+    const failing = spyOn(files, 'writeUserFile').mockImplementation((path, content) => {
+      if (path === settingsPath && store.get('dsh')?.name === 'after' && !failed) {
+        failed = true;
+        throw new Error('injected sync failure');
+      }
+      write(path, content);
+    });
+    try {
+      const patched = await context.patch('/api/harnesses/dsh/profiles/before', {
+        name: 'after',
+        model: 'new-model',
+      });
+      expect(patched.status).toBe(500);
+    } finally {
+      failing.mockRestore();
+    }
+    expect(failed).toBe(true);
+
+    // The profile, the pointer and the native files are each back where they were: no
+    // pointer to a name that no longer exists, no default on the new model, and no
+    // orphan provider entry left under the name the edit gave.
+    expect(profiles.get('dsh', 'before')?.model).toBe('old-model');
+    expect(profiles.get('dsh', 'after')).toBeUndefined();
+    expect(store.get('dsh')).toMatchObject({
+      name: 'before',
+      model: 'old-model',
+      official: false,
+    });
+    const liveAfter = live();
+    // The same documents, whatever style the serializer put them in.
+    expect(Object.keys(liveAfter)).toEqual(Object.keys(liveBefore));
+    for (const [key, before] of Object.entries(liveBefore)) {
+      expect(parseYamlDocument(liveAfter[key]).toJSON()).toEqual(
+        parseYamlDocument(before).toJSON(),
+      );
+    }
+    expect(liveAfter.settings).not.toContain('after');
+    expect(liveAfter.credentials).not.toContain('AFTER_API_KEY');
+    expect(files.readOptional(environment.files.active)).toBe(pointerBefore.active);
+    expect(files.readOptional(environment.files.env)).toBe(pointerBefore.env);
+  });
+
+  test('a failed edit that rendered byte-identical native files still puts the active pointer back', async () => {
+    const context = await createTestApp();
+    const { services } = context;
+    const files = services.get(IFileService);
+    const environment = services.get(IEnvironmentService);
+    const adapter = services.get(IAdapterRegistry).get('dsh');
+    const profiles = services.get(IProfileService);
+    const store = services.get(IActivationStore);
+    const settingsPath = adapter.targets().find((target) => target.key === 'settings')!.path;
+    profiles.upsert(
+      'dsh',
+      {
+        name: 'before',
+        baseUrl: 'https://api.example.com/v1',
+        apiKey: 'sk-dsh',
+        model: 'old-model',
+      },
+      true,
+    );
+    services.get(IActivationService).activate('dsh', 'before');
+    const live = (): Record<string, string> =>
+      Object.fromEntries(
+        adapter.targets().flatMap((target) => {
+          const content = files.readOptional(target.path);
+          return content === undefined ? [] : [[target.key, content] as const];
+        }),
+      );
+    // The live documents saved as the profile's own raw overrides: renaming it
+    // re-renders the very same bytes, so the native files alone cannot show that the
+    // pointer moved.
+    profiles.upsert('dsh', { name: 'before', sourceName: 'before', overrides: live() }, false);
+    const before = {
+      native: live(),
+      active: files.readOptional(environment.files.active),
+      env: files.readOptional(environment.files.env),
+    };
+    expect(before.active).toContain('before');
+
+    // The rename commits the pointer under the new name; the sync that follows it
+    // loses its first settings write.
+    const write = files.writeUserFile.bind(files);
+    let failed = false;
+    const failing = spyOn(files, 'writeUserFile').mockImplementation((path, content) => {
+      if (path === settingsPath && store.get('dsh')?.name === 'after' && !failed) {
+        failed = true;
+        throw new Error('injected sync failure');
+      }
+      write(path, content);
+    });
+    try {
+      const patched = await context.patch('/api/harnesses/dsh/profiles/before', { name: 'after' });
+      expect(patched.status).toBe(500);
+    } finally {
+      failing.mockRestore();
+    }
+    expect(failed).toBe(true);
+
+    expect(live()).toEqual(before.native);
+    expect(profiles.get('dsh', 'before')?.model).toBe('old-model');
+    expect(profiles.get('dsh', 'after')).toBeUndefined();
+    // No pointer left on a name that no longer exists, in the store or in the env file.
+    expect(store.get('dsh')).toMatchObject({
+      name: 'before',
+      model: 'old-model',
+      official: false,
+    });
+    expect(files.readOptional(environment.files.active)).toBe(before.active);
+    expect(files.readOptional(environment.files.env)).toBe(before.env);
+  });
+
+  // Mode 000 has no effect on Windows.
+  test.skipIf(!POSIX)(
+    'saves a store-only edit of an inactive profile while a live file is unreadable',
+    async () => {
+      const context = await createTestApp();
+      const piAgent = context.services.get(IEnvironmentService).harnessHomes.piAgent;
+      const modelsPath = join(piAgent, 'models.json');
+      await createProfile(context, 'pi', {
+        name: 'inactive',
+        baseUrl: 'https://api.example.com/v1',
+        apiKey: 'sk-pi',
+        model: 'pi-model',
+      });
+      await mkdir(piAgent, { recursive: true });
+      await writeFile(modelsPath, '{"providers":{}}\n');
+      await chmod(modelsPath, 0o000);
+      try {
+        // Only the profile store changes here: nothing is active under this name, so no
+        // native file is rewritten, and the edit must not be held to reading one.
+        const patched = await context.patch('/api/harnesses/pi/profiles/inactive', {
+          notes: 'kept',
+        });
+        expect(patched.status).toBe(200);
+        expect(await patched.json()).toMatchObject({ name: 'inactive', notes: 'kept' });
+      } finally {
+        await chmod(modelsPath, 0o600);
+      }
+      expect(profileOf(await summary(context, 'pi'), 'inactive').notes).toBe('kept');
+      expect(await readFile(modelsPath, 'utf8')).toBe('{"providers":{}}\n');
+    },
+  );
+
+  test.skipIf(!POSIX)(
+    'an edit that would rewrite the live files still refuses one it cannot read',
+    async () => {
+      const context = await createTestApp();
+      const { services } = context;
+      const files = services.get(IFileService);
+      const environment = services.get(IEnvironmentService);
+      const modelsPath = join(environment.harnessHomes.piAgent, 'models.json');
+      await createProfile(context, 'pi', {
+        name: 'live',
+        baseUrl: 'https://api.example.com/v1',
+        apiKey: 'sk-pi',
+        model: 'pi-model',
+        notes: 'before',
+      });
+      expect((await activate(context, 'pi', 'live')).status).toBe(200);
+      const liveBefore = {
+        models: await readFile(modelsPath, 'utf8'),
+        active: files.readOptional(environment.files.active),
+      };
+      await chmod(modelsPath, 0o000);
+      try {
+        // Editing the live profile re-activates it, which rewrites models.json: an
+        // unreadable file there must fail the edit before anything is written, not be
+        // taken as absent and replaced.
+        const patched = await context.patch('/api/harnesses/pi/profiles/live', {
+          notes: 'after',
+        });
+        expect(patched.status).toBe(500);
+      } finally {
+        await chmod(modelsPath, 0o600);
+      }
+      expect(services.get(IProfileService).get('pi', 'live')?.notes).toBe('before');
+      expect(services.get(IActivationStore).get('pi')?.name).toBe('live');
+      expect(await readFile(modelsPath, 'utf8')).toBe(liveBefore.models);
+      expect(files.readOptional(environment.files.active)).toBe(liveBefore.active);
+    },
+  );
 
   // A regular file where the config directory should be is ENOTDIR on POSIX; Windows
   // reports ENOENT, which reads as "no config yet" and lets the revoke succeed.

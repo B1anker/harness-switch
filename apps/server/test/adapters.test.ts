@@ -64,6 +64,14 @@ function profile(overrides: Partial<AdapterProfile> = {}): AdapterProfile {
   };
 }
 
+/** The native keys a Pi collection previously applied for these profiles. */
+const held = (profiles: AdapterProfile[]) =>
+  profiles.map((entry) => ({
+    itemId: entry.name,
+    providerId: entry.extras.providerId!,
+    modelId: entry.model,
+  }));
+
 /** A row of a DSH profile patch, which is a top-level YAML array rather than a map. */
 type PatchRow = { id: string; name?: string; config?: Record<string, unknown> };
 
@@ -733,6 +741,282 @@ describe('pi adapter', () => {
     const adapter = new PiAdapter(environment);
     expect(adapter.renderOfficial(profile(), { auth })).toEqual({});
     expect(adapter.renderOfficial(profile(), { auth, settings: '{not json' })).toEqual({});
+  });
+
+  const managed = 'hsw-pi-mc-a1b2c3';
+  const member = (model: string, overrides: Partial<AdapterProfile> = {}): AdapterProfile => ({
+    name: `template · route · ${model}`,
+    baseUrl: 'https://api.example.com/v1',
+    apiKey: 'sk-collection',
+    model,
+    extras: { providerId: managed, api: 'openai-responses' },
+    ...overrides,
+  });
+  const unmanagedFiles = {
+    models: JSON.stringify({
+      $schema: 'https://pi.dev/schemas/models.schema.json',
+      unrelated: { keep: true },
+      providers: {
+        other: {
+          baseUrl: 'https://other',
+          apiKey: 'sk-other',
+          headers: { 'X-Client': 'desktop' },
+          models: [{ id: 'other-model' }],
+        },
+      },
+    }),
+    settings: JSON.stringify({ theme: 'dark' }),
+  };
+
+  test('a collection render registers every model of one provider with its own facts', () => {
+    const adapter = new PiAdapter(environment);
+    const collection = [
+      { itemId: 'a', profile: member('m1') },
+      {
+        itemId: 'b',
+        profile: member('m2', {
+          extras: {
+            providerId: managed,
+            api: 'anthropic-messages',
+            contextWindow: '9000',
+            reasoning: 'true',
+          },
+        }),
+      },
+    ];
+    const rendered = adapter.renderToolModels(
+      { models: collection, previous: [], defaultItemId: 'b' },
+      unmanagedFiles,
+    );
+    const parsed = JSON.parse(rendered.models!);
+    expect(parsed.$schema).toBe('https://pi.dev/schemas/models.schema.json');
+    expect(parsed.unrelated).toEqual({ keep: true });
+    expect(parsed.providers.other).toEqual(JSON.parse(unmanagedFiles.models).providers.other);
+    // The group's route comes from its first member; every model keeps its own limits.
+    expect(parsed.providers[managed]).toEqual({
+      baseUrl: 'https://api.example.com/v1',
+      apiKey: 'sk-collection',
+      api: 'openai-responses',
+      authHeader: true,
+      models: [
+        { id: 'm1', name: 'm1', contextWindow: 200000, maxTokens: 8192 },
+        { id: 'm2', name: 'm2', contextWindow: 9000, maxTokens: 8192, reasoning: true },
+      ],
+    });
+    expect(JSON.parse(rendered.settings!)).toEqual({
+      theme: 'dark',
+      defaultProvider: managed,
+      defaultModel: 'm2',
+    });
+
+    // Rendering the same collection again changes no file, byte for byte.
+    const settled = { ...unmanagedFiles, ...rendered };
+    expect(
+      adapter.renderToolModels(
+        {
+          models: collection,
+          previous: held(collection.map((entry) => entry.profile)),
+          defaultItemId: 'b',
+        },
+        settled,
+      ),
+    ).toEqual({});
+  });
+
+  test('a collection render keeps manual siblings and only clears a default it removes', () => {
+    const adapter = new PiAdapter(environment);
+    const first = { itemId: 'a', profile: member('m1') };
+    const second = { itemId: 'b', profile: member('m2') };
+    const live = JSON.parse(unmanagedFiles.models);
+    live.providers[managed] = {
+      baseUrl: 'https://api.example.com/v1',
+      apiKey: 'sk-collection',
+      api: 'openai-responses',
+      authHeader: true,
+      models: [{ id: 'm1' }, { id: 'm2' }, { id: 'manual' }],
+    };
+    const files = {
+      models: JSON.stringify(live),
+      settings: JSON.stringify({ defaultProvider: managed, defaultModel: 'm2' }),
+    };
+    const previous = held([first.profile, second.profile]);
+
+    const reduced = adapter.renderToolModels(
+      { models: [first], previous, defaultItemId: null },
+      files,
+    );
+    expect(JSON.parse(reduced.models!).providers[managed].models).toEqual([
+      { id: 'manual' },
+      { id: 'm1', name: 'm1', contextWindow: 200000, maxTokens: 8192 },
+    ]);
+    expect(JSON.parse(reduced.settings!)).toEqual({});
+
+    const emptied = adapter.renderToolModels({ models: [], previous, defaultItemId: null }, files);
+    expect(JSON.parse(emptied.models!).providers[managed].models).toEqual([{ id: 'manual' }]);
+
+    // A default naming anything outside the collection is left where the user put it,
+    // down to the settings file not being rendered: its key order survives as well.
+    const external = {
+      ...files,
+      settings: JSON.stringify({
+        theme: 'dark',
+        defaultProvider: 'other',
+        defaultModel: 'other-model',
+        tail: true,
+      }),
+    };
+    const untouched = adapter.renderToolModels(
+      { models: [], previous, defaultItemId: null },
+      external,
+    );
+    expect(untouched.settings).toBeUndefined();
+    expect(JSON.parse(untouched.models!).providers[managed].models).toEqual([{ id: 'manual' }]);
+  });
+
+  test('a collection render refuses collisions, shadowed credentials and unparsable files', () => {
+    const adapter = new PiAdapter(environment);
+    const collection = [{ itemId: 'a', profile: member('m1') }];
+    // A provider carrying our id that no application of ours holds is somebody else's.
+    const occupied = JSON.parse(unmanagedFiles.models);
+    occupied.providers[managed] = { baseUrl: 'https://elsewhere', models: [] };
+    expectHttpError(
+      () =>
+        adapter.renderToolModels(
+          { models: collection, previous: [], defaultItemId: 'a' },
+          { ...unmanagedFiles, models: JSON.stringify(occupied) },
+        ),
+      ERROR_CODES.toolModelsConflict,
+      409,
+    );
+    // auth.json would win over the key we write, so the group must not be shadowed there.
+    expectHttpError(
+      () =>
+        adapter.renderToolModels(
+          { models: collection, previous: [], defaultItemId: 'a' },
+          { ...unmanagedFiles, auth: JSON.stringify({ [managed]: { type: 'api_key', key: 'x' } }) },
+        ),
+      ERROR_CODES.toolModelsConflict,
+      409,
+    );
+    // A hand-added model with the id we are about to register is not ours to replace.
+    const manual = JSON.parse(unmanagedFiles.models);
+    manual.providers[managed] = {
+      baseUrl: 'https://api.example.com/v1',
+      apiKey: 'sk-collection',
+      api: 'openai-responses',
+      models: [{ id: 'm0' }, { id: 'm1' }],
+    };
+    expectHttpError(
+      () =>
+        adapter.renderToolModels(
+          {
+            models: collection,
+            previous: [{ itemId: 'old', providerId: managed, modelId: 'm0' }],
+            defaultItemId: 'a',
+          },
+          { ...unmanagedFiles, models: JSON.stringify(manual) },
+        ),
+      ERROR_CODES.toolModelsConflict,
+      409,
+    );
+    // Moving the route under a hand-added model would silently re-point it elsewhere.
+    manual.providers[managed].baseUrl = 'https://moved.example/v1';
+    expectHttpError(
+      () =>
+        adapter.renderToolModels(
+          {
+            models: [{ itemId: 'old', profile: member('m0') }],
+            previous: [{ itemId: 'old', providerId: managed, modelId: 'm0' }],
+            defaultItemId: 'old',
+          },
+          { ...unmanagedFiles, models: JSON.stringify(manual) },
+        ),
+      ERROR_CODES.toolModelsConflict,
+      409,
+    );
+    for (const files of [
+      { ...unmanagedFiles, models: '{not json' },
+      { ...unmanagedFiles, settings: '{not json' },
+      { ...unmanagedFiles, auth: '{not json' },
+      { ...unmanagedFiles, models: JSON.stringify({ providers: [] }) },
+    ]) {
+      expectHttpError(
+        () =>
+          adapter.renderToolModels({ models: collection, previous: [], defaultItemId: 'a' }, files),
+        ERROR_CODES.nativeConfigInvalid,
+        400,
+      );
+    }
+  });
+
+  test('detect lists every model of a managed provider and marks only the pointed tuple active', () => {
+    const adapter = new PiAdapter(environment);
+    const live = JSON.parse(unmanagedFiles.models);
+    live.providers[managed] = {
+      baseUrl: 'https://api.example.com/v1',
+      apiKey: 'sk-collection',
+      api: 'openai-completions',
+      models: [{ id: 'm1', contextWindow: 5000 }, { id: 'm2' }],
+    };
+    const detected = adapter.detect!({
+      models: JSON.stringify(live),
+      settings: JSON.stringify({ defaultProvider: managed, defaultModel: 'm2' }),
+    });
+    expect(detected.map((entry) => [entry.key, entry.active])).toEqual([
+      ['other', false],
+      [`${managed}-m1`, false],
+      [`${managed}-m2`, true],
+    ]);
+    expect(detected[1]!.model).toBe('m1');
+    expect(detected[1]!.extras.contextWindow).toBe('5000');
+    // A pointer naming a model the provider no longer has selects nothing.
+    const stale = adapter.detect!({
+      models: JSON.stringify(live),
+      settings: JSON.stringify({ defaultProvider: managed, defaultModel: 'gone' }),
+    });
+    expect(stale.every((entry) => !entry.active)).toBe(true);
+  });
+
+  test('backfill keeps the profile model when a managed provider no longer lists it', () => {
+    const adapter = new PiAdapter(environment);
+    const live = JSON.parse(unmanagedFiles.models);
+    live.providers[managed] = {
+      baseUrl: 'https://api.example.com/v1',
+      apiKey: 'sk-collection',
+      models: [{ id: 'sibling', maxTokens: 1000 }],
+    };
+    const current = { models: JSON.stringify(live), settings: '{}' };
+    expect(adapter.backfill(member('m1'), current)).toMatchObject({
+      apiKey: 'sk-collection',
+      model: 'm1',
+      extras: { providerId: managed },
+    });
+    expect(adapter.backfill(member('m1'), current)!.extras?.maxTokens).not.toBe('1000');
+    expect(adapter.backfill(member('sibling'), current)).toMatchObject({
+      model: 'sibling',
+      extras: { maxTokens: '1000' },
+    });
+  });
+
+  test('revoking a collection model drops it alone and frees the default it held', () => {
+    const adapter = new PiAdapter(environment);
+    const live = JSON.parse(unmanagedFiles.models);
+    live.providers[managed] = {
+      baseUrl: 'https://api.example.com/v1',
+      apiKey: 'sk-collection',
+      models: [{ id: 'm1' }, { id: 'manual' }],
+    };
+    const files = {
+      models: JSON.stringify(live),
+      settings: JSON.stringify({ defaultProvider: managed, defaultModel: 'm1' }),
+    };
+    const rendered = adapter.revoke(member('m1'), files);
+    expect(JSON.parse(rendered.models!).providers[managed].models).toEqual([{ id: 'manual' }]);
+    expect(JSON.parse(rendered.settings!)).toEqual({});
+    const last = { ...files, models: rendered.models, settings: rendered.settings };
+    expect(
+      JSON.parse(adapter.revoke(member('manual'), last).models!).providers[managed],
+    ).toBeUndefined();
   });
 });
 

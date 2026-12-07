@@ -158,6 +158,8 @@ async function readResponseBody(response: Response, limit: number): Promise<Buff
 }
 
 const [command, ...rest] = process.argv.slice(2);
+const separator = rest.indexOf('--');
+const ownArgs = separator === -1 ? rest : rest.slice(0, separator);
 
 /** Resolved on its own container: printing a version must not build the service graph. */
 const printVersion = async (): Promise<void> => {
@@ -168,9 +170,9 @@ if (command === 'help' || command === '--help' || command === '-h') {
   console.log(cliUsage());
 } else if (command === 'version' || command === '--version' || command === '-V') {
   await printVersion();
-} else if (rest.includes('--help') || rest.includes('-h')) {
+} else if (ownArgs.includes('--help') || ownArgs.includes('-h')) {
   console.log(cliUsage());
-} else if (rest.includes('--version') || rest.includes('-V')) {
+} else if (ownArgs.includes('--version') || ownArgs.includes('-V')) {
   await printVersion();
 } else if (command === 'server') {
   await runServer();
@@ -188,6 +190,7 @@ if (command === 'help' || command === '--help' || command === '-h') {
   command === 'favorite' ||
   command === 'doctor' ||
   command === 'plan' ||
+  command === 'run' ||
   command === 'activate' ||
   command === 'official' ||
   command === 'users' ||
@@ -202,7 +205,7 @@ if (command === 'help' || command === '--help' || command === '-h') {
     process.exitCode = await runCli(command, positional, flags);
   } catch (error) {
     const message = error instanceof Error ? error.message : String(error);
-    if (rest.includes('--json') || rest.includes('-j')) {
+    if (ownArgs.includes('--json') || ownArgs.includes('-j')) {
       printJson({ error: { code: 1, message } });
     } else {
       console.error(`error: ${message}`);

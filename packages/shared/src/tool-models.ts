@@ -6,8 +6,16 @@ import {
   favoriteToolModelConnections,
 } from './model-favorites';
 
-export const toolModelsHarnessSchema = z.enum(['kimi', 'dsh']);
+export const toolModelsHarnessSchema = z.enum(['kimi', 'dsh', 'pi']);
 export type ToolModelsHarness = z.infer<typeof toolModelsHarnessSchema>;
+/**
+ * True for a tool that picks its models from a registered collection: every compatible
+ * connection of a template can be written at once and one of them becomes the default.
+ * Takes any string so an unselected tab or an untrusted id can be asked as well.
+ */
+export function supportsToolModels(harness: string): harness is ToolModelsHarness {
+  return (toolModelsHarnessSchema.options as readonly string[]).includes(harness);
+}
 export const toolModelItemSchema = z.object({
   id: z.uuid(),
   source: z.discriminatedUnion('kind', [
@@ -118,11 +126,18 @@ export const toolModelsRequestSchema = z.object({
 });
 export type ToolModelsRequest = z.infer<typeof toolModelsRequestSchema>;
 export const toolModelsApplySchema = z.object({ planId: z.uuid() });
+export type ToolModelCurrentDefault =
+  | { kind: 'collection'; itemId: string; providerId: string; modelId: string }
+  | { kind: 'external'; providerId: string; modelId: string }
+  | { kind: 'none' }
+  | { kind: 'invalid' };
 export type ToolModelsState = {
   nativeStatus?: 'unknown' | 'in-sync' | 'drifted' | 'invalid';
   revision: number;
   draft: ToolModelDraft;
   applied: Array<{ id: string; profile: string }>;
+  appliedDefaultItemId?: string | null;
+  currentDefault?: ToolModelCurrentDefault;
 };
 export type ToolModelsPreview = {
   id: string;
@@ -136,5 +151,6 @@ export type ToolModelsPreview = {
   }>;
   removed: string[];
   defaultItemId: string | null;
+  defaultAction?: 'select' | 'preserve' | 'clear';
   files: Array<{ key: string; changed: boolean; before: string; after: string }>;
 };

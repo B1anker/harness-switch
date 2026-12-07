@@ -38,7 +38,7 @@ const PROVIDER_WORDS: HarnessWords = {
 };
 
 /** Harnesses whose live config is a provider table plus a default pointer. */
-const PROVIDER_DEFAULT_HARNESSES: ReadonlySet<HarnessId> = new Set(['dsh', 'kimi']);
+const PROVIDER_DEFAULT_HARNESSES: ReadonlySet<HarnessId> = new Set(['dsh', 'kimi', 'pi']);
 
 const MODEL_EXAMPLES: Record<HarnessId, string> = {
   claude: 'claude-sonnet-4-5',

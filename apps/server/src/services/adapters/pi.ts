@@ -8,6 +8,7 @@ import {
 import { HttpError } from '../../common/errors';
 import { BaseAdapter } from './base';
 import { compact, type DetectedProfile, providerId, seedProfile, toCandidate } from './detect';
+import { type PiCollectionRenderInput, renderPiCollection } from './pi-collection';
 import { apiFieldProtocol } from './protocol';
 import {
   ensureObject,
@@ -190,8 +191,41 @@ export class PiAdapter extends BaseAdapter implements HarnessAdapter {
     };
   }
 
+  renderToolModels(input: PiCollectionRenderInput, current: CurrentFiles): RenderedFiles {
+    for (const entry of input.models) {
+      this.validate(entry.profile);
+    }
+    return renderPiCollection(input, current);
+  }
+
   revoke(profile: AdapterProfile, current: CurrentFiles): RenderedFiles {
     let removedId = providerId(profile);
+    if (removedId.startsWith('hsw-pi-mc-')) {
+      const rendered: RenderedFiles = {};
+      const models = tryParseJsonObject(current[MODELS]);
+      const provider = isPlainObject(models?.providers) ? models.providers[removedId] : undefined;
+      if (models && isPlainObject(provider) && Array.isArray(provider.models)) {
+        const remaining = provider.models.filter(
+          (entry) => !isPlainObject(entry) || readString(entry, 'id') !== profile.model,
+        );
+        provider.models = remaining;
+        if (remaining.length === 0) {
+          delete (models.providers as JsonObject)[removedId];
+        }
+        rendered[MODELS] = stringifyJson(models);
+      }
+      const settings = tryParseJsonObject(current[SETTINGS]);
+      if (
+        settings &&
+        settings.defaultProvider === removedId &&
+        settings.defaultModel === profile.model
+      ) {
+        delete settings.defaultProvider;
+        delete settings.defaultModel;
+        rendered[SETTINGS] = stringifyJson(settings);
+      }
+      return rendered;
+    }
     const rawId = profile.extras.providerId;
     const rendered: RenderedFiles = {};
 
@@ -266,9 +300,15 @@ export class PiAdapter extends BaseAdapter implements HarnessAdapter {
     if (!isPlainObject(provider)) {
       return {};
     }
-    const firstModel = Array.isArray(provider.models)
-      ? provider.models.find((entry) => isPlainObject(entry))
-      : undefined;
+    const configured = Array.isArray(provider.models)
+      ? provider.models.filter((entry) => isPlainObject(entry))
+      : [];
+    const selectedModel = tryParseJsonObject(current[SETTINGS])?.defaultModel;
+    const firstModel =
+      configured.find((entry) => readString(entry, 'id') === profile.model) ??
+      (id.startsWith('hsw-pi-mc-')
+        ? undefined
+        : (configured.find((entry) => readString(entry, 'id') === selectedModel) ?? configured[0]));
     const apiKey = readString(provider, 'apiKey');
     return {
       baseUrl: readString(provider, 'baseUrl') || profile.baseUrl,
@@ -284,7 +324,11 @@ export class PiAdapter extends BaseAdapter implements HarnessAdapter {
     };
   }
 
-  /** One candidate per `providers` entry in models.json; settings.json names the active one. */
+  /**
+   * Managed collection providers expose each model; ordinary providers keep one candidate.
+   * A candidate is the startup choice only when both `defaultProvider` and `defaultModel`
+   * name it: a pointer whose model has disappeared selects nothing.
+   */
   detect(current: CurrentFiles): DetectedProfile[] {
     const models = tryParseJsonObject(current[MODELS]);
     const settings = tryParseJsonObject(current[SETTINGS]);
@@ -293,19 +337,40 @@ export class PiAdapter extends BaseAdapter implements HarnessAdapter {
     }
     const providers = models.providers;
     const selected = readString(settings, 'defaultProvider');
+    const selectedModel = readString(settings, 'defaultModel');
     if (!isPlainObject(providers)) {
       return [];
     }
+    const isActive = (id: string, model: string) => id === selected && model === selectedModel;
     return compact(
-      Object.entries(providers).map(([id, provider]) => {
+      Object.entries(providers).flatMap(([id, provider]) => {
         if (!isPlainObject(provider)) {
-          return null;
+          return [null];
         }
         const seed = seedProfile({
           providerId: id,
           authHeader: provider.authHeader === false ? 'false' : 'true',
         });
-        return toCandidate(id, seed, this.backfill(seed, current), id === selected);
+        if (!id.startsWith('hsw-pi-mc-')) {
+          const candidate = toCandidate(id, seed, this.backfill(seed, current), false);
+          if (candidate) {
+            candidate.active = isActive(id, candidate.model);
+          }
+          return [candidate];
+        }
+        if (!Array.isArray(provider.models)) {
+          return [null];
+        }
+        return provider.models.map((model) => {
+          const modelId = readString(model, 'id');
+          const candidate = { ...seed, model: modelId };
+          return toCandidate(
+            `${id}-${modelId}`,
+            candidate,
+            this.backfill(candidate, current),
+            isActive(id, modelId),
+          );
+        });
       }),
     );
   }

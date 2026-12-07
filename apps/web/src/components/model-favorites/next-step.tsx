@@ -1,4 +1,4 @@
-import type { FavoritePlanRequest } from '@seaveyon/harness-switch-shared';
+import { type FavoritePlanRequest, supportsToolModels } from '@seaveyon/harness-switch-shared';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { useTranslation } from '@/lib/i18n';
@@ -28,8 +28,7 @@ export function FavoriteNextStep({
       .find((entry) => entry.id === ref.harness)
       ?.profiles.find((entry) => entry.name === ref.name);
     return (
-      (ref.harness === 'kimi' || ref.harness === 'dsh') &&
-      profile?.modelFavorite?.collectionOverrides !== undefined
+      supportsToolModels(ref.harness) && profile?.modelFavorite?.collectionOverrides !== undefined
     );
   };
   const configurationKey = (ref: FavoriteListItem['references'][number]) =>
