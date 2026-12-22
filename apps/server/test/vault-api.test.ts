@@ -92,7 +92,7 @@ describe('providers api', () => {
 
     const settings = await liveSettings();
     expect(settings.env.ANTHROPIC_AUTH_TOKEN).toBe('sk-rotated');
-    expect(settings.env.ANTHROPIC_BASE_URL).toBe('https://api.acme.example/v1');
+    expect(settings.env.ANTHROPIC_BASE_URL).toBe('https://api.acme.example');
   });
 
   test('an endpoint base url change is re-applied to the live file', async () => {
@@ -125,7 +125,7 @@ describe('providers api', () => {
     expect(listed.items.find((entry) => entry.id === 'acme')?.endpoints).toEqual([
       { key: 'eu', label: 'EU', baseUrl: 'https://eu2.acme.example/v1' },
     ]);
-    expect((await liveSettings()).env.ANTHROPIC_BASE_URL).toBe('https://eu2.acme.example/v1');
+    expect((await liveSettings()).env.ANTHROPIC_BASE_URL).toBe('https://eu2.acme.example');
   });
 
   test('a failed re-apply is reported as a warning, not a failure', async () => {

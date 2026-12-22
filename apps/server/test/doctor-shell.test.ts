@@ -158,7 +158,7 @@ describe('doctor: shell environment', () => {
     activateClaude();
     const checks = doctor().shellEnvironment(
       {
-        ANTHROPIC_BASE_URL: digest('https://api.example.com/v1'),
+        ANTHROPIC_BASE_URL: digest('https://api.example.com'),
         ANTHROPIC_AUTH_TOKEN: digest('sk-test'),
       },
       'claude',

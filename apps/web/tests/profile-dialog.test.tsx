@@ -757,6 +757,10 @@ test('supports Claude Code multi-model list mode and live effective endpoint pre
   expect(
     screen.getByText('实际请求端点：https://relay.example.com/anthropic/v1/messages'),
   ).toBeInTheDocument();
+  fill('API Base URL', 'https://relay.example.com/anthropic/v1');
+  expect(
+    screen.getByText('实际请求端点：https://relay.example.com/anthropic/v1/messages'),
+  ).toBeInTheDocument();
   fill('API Key', 'sk-test');
   fill('模型', 'deepseek-chat');
   fill('附加模型列表（可选）', 'glm-5=GLM-5\nkimi-k2.5');

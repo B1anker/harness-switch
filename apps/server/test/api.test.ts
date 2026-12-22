@@ -719,7 +719,7 @@ describe('rest api', () => {
     expect((await activate(context, 'claude', 'openrouter-main')).status).toBe(200);
 
     const settings = JSON.parse(await readFile(claudeSettings(), 'utf8'));
-    expect(settings.env.ANTHROPIC_BASE_URL).toBe('https://api.example.com/v1');
+    expect(settings.env.ANTHROPIC_BASE_URL).toBe('https://api.example.com');
     expect(settings.env.ANTHROPIC_AUTH_TOKEN).toBe('sk-test');
 
     const env = await readFile(sandbox.data('env.sh'), 'utf8');
@@ -992,7 +992,7 @@ describe('rest api', () => {
     expect(patched.status).toBe(200);
 
     const settings = JSON.parse(await readFile(claudeSettings(), 'utf8'));
-    expect(settings.env.ANTHROPIC_BASE_URL).toBe('https://edited.example.com/v1');
+    expect(settings.env.ANTHROPIC_BASE_URL).toBe('https://edited.example.com');
   });
 
   test('renaming the active profile updates its stored key and active pointer', async () => {
@@ -1351,7 +1351,7 @@ describe('rest api', () => {
     await activate(context, 'claude', 'main');
 
     const regenerated = JSON.parse(await readFile(claudeSettings(), 'utf8'));
-    expect(regenerated.env.ANTHROPIC_BASE_URL).toBe('https://api.example.com/v1');
+    expect(regenerated.env.ANTHROPIC_BASE_URL).toBe('https://api.example.com');
   });
 
   test('preview reports the live file content so the UI can diff before activating', async () => {
@@ -1930,7 +1930,7 @@ describe('rest api', () => {
     expect(inspected.targets).toHaveLength(1);
     expect(inspected.targets[0]?.status).toBe('present');
     expect(inspected.targets[0]?.content).toContain(
-      '"ANTHROPIC_BASE_URL": "https://api.example.com/v1"',
+      '"ANTHROPIC_BASE_URL": "https://api.example.com"',
     );
     expect(inspected.targets[0]?.content).toContain('"ANTHROPIC_AUTH_TOKEN": "[redacted]"');
     expect(JSON.stringify(inspected)).not.toContain('sk-never-echo-this-key');

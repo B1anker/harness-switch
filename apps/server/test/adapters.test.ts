@@ -106,6 +106,17 @@ describe('claude adapter', () => {
     expect(settings.env.ANTHROPIC_API_KEY).toBeUndefined();
   });
 
+  test('strips a trailing /v1 so Claude Code does not request /v1/v1/messages', () => {
+    const adapter = new ClaudeAdapter(environment);
+    for (const baseUrl of ['https://api.kimi.com/coding/v1', 'https://api.kimi.com/coding/v1/']) {
+      const p = profile({ baseUrl });
+      const settings = JSON.parse(adapter.render(p, {}).settings);
+      expect(settings.env.ANTHROPIC_BASE_URL).toBe('https://api.kimi.com/coding');
+      expect(adapter.envVars(p).ANTHROPIC_BASE_URL).toBe('https://api.kimi.com/coding');
+    }
+    expect(adapter.envVars(profile()).ANTHROPIC_BASE_URL).toBe('https://api.z.ai/api/anthropic');
+  });
+
   test('honours the official api key variant', () => {
     const adapter = new ClaudeAdapter(environment);
     const rendered = adapter.render(profile({ extras: { authVar: 'ANTHROPIC_API_KEY' } }), {});
