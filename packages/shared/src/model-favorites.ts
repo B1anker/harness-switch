@@ -297,6 +297,7 @@ function validateFavorite(value: FavoriteInput, ctx: z.RefinementCtx): void {
       );
     }
     const selected = binding.connectionId ? groups.get(binding.connectionId) : defaultModel;
+    const isTiers = harness === 'claude' && binding.mode === 'tiers';
     const references = [
       binding.defaultModelId,
       ...(binding.modelIds ?? []),
@@ -304,8 +305,7 @@ function validateFavorite(value: FavoriteInput, ctx: z.RefinementCtx): void {
     ].filter((id): id is string => !!id);
     if (
       (binding.connectionId && !selected) ||
-      (harness === 'claude' &&
-        binding.mode === 'tiers' &&
+      (isTiers &&
         ['opus', 'sonnet', 'haiku'].some(
           (tier) => !binding.tiers?.[tier as keyof NonNullable<typeof binding.tiers>],
         )) ||
@@ -313,9 +313,7 @@ function validateFavorite(value: FavoriteInput, ctx: z.RefinementCtx): void {
         const model = value.connections.find((entry) => entry.id === id);
         return (
           !model ||
-          (selected &&
-            !['kimi', 'dsh', 'pi'].includes(harness) &&
-            (model.groupId ?? model.id) !== (selected.groupId ?? selected.id))
+          (selected && isTiers && (model.groupId ?? model.id) !== (selected.groupId ?? selected.id))
         );
       }) ||
       (binding.modelIds && new Set(binding.modelIds).size !== binding.modelIds.length)
@@ -361,6 +359,41 @@ export function favoriteToolModelConnections(
     }
   }
   return [...collapsed.values()];
+}
+
+export type FavoriteProviderGroup = {
+  groupId: string;
+  label: string;
+  connections: FavoriteConnection[];
+  defaultConnectionId: string;
+};
+
+/**
+ * Group a tool's selected connections by provider/endpoint group so single-endpoint tools
+ * (Claude Code, Claude Desktop, Codex) can create or update one profile per provider.
+ */
+export function favoriteProviderGroups(
+  favorite: FavoriteInput,
+  harness: HarnessId,
+): FavoriteProviderGroup[] {
+  const binding = favorite.toolBindings?.[harness];
+  const preferredId = binding?.defaultModelId ?? favorite.defaultConnectionId;
+  const groups = new Map<string, FavoriteConnection[]>();
+  for (const entry of favoriteToolModelConnections(favorite, harness)) {
+    const groupId = entry.groupId ?? entry.id;
+    const list = groups.get(groupId) ?? [];
+    list.push(entry);
+    groups.set(groupId, list);
+  }
+  return [...groups.entries()].map(([groupId, connections]) => {
+    const preferred = connections.find((entry) => entry.id === preferredId);
+    return {
+      groupId,
+      label: connections[0]!.label,
+      connections,
+      defaultConnectionId: (preferred ?? connections[0]!).id,
+    };
+  });
 }
 export const favoriteStoreSchema = z
   .object({ schemaVersion: z.literal(1), favorites: z.array(modelFavoriteSchema).max(1000) })
@@ -540,8 +573,25 @@ export const favoritePlanRequestSchema = z.object({
       }),
     )
     .min(1)
-    .max(HARNESS_IDS.length)
-    .refine((items) => new Set(items.map((item) => item.harness)).size === items.length),
+    .max(50 * HARNESS_IDS.length)
+    .refine((items) => {
+      const seen = new Set<string>();
+      const activated = new Set<string>();
+      for (const item of items) {
+        const key = `${item.harness}\0${item.profile ?? item.connectionId}`;
+        if (seen.has(key)) {
+          return false;
+        }
+        seen.add(key);
+        if (item.mode === 'activate') {
+          if (activated.has(item.harness)) {
+            return false;
+          }
+          activated.add(item.harness);
+        }
+      }
+      return true;
+    }),
 });
 export const favoriteApplyRequestSchema = z.object({ requestId: z.uuid() });
 export type FavoritePlanRequest = z.infer<typeof favoritePlanRequestSchema>;

@@ -1,5 +1,6 @@
 import {
   connectionProtocols,
+  effectiveConnectionProtocols,
   type FavoriteConnection,
   type FavoriteProtocol,
   favoriteProtocolSchema,
@@ -11,6 +12,7 @@ import { Checkbox } from '@/components/ui/checkbox';
 import { FieldError } from '@/components/ui/form-field';
 import { useTranslation } from '@/lib/i18n';
 import { presetProtocolForUrl, protocolLabelKey } from '@/lib/preset-connections';
+import { useAppStore } from '@/stores/app-store';
 
 export function ConnectionSettings({
   connection,
@@ -25,7 +27,11 @@ export function ConnectionSettings({
 }) {
   const { t } = useTranslation();
   const [editing, setEditing] = useState(false);
+  const provider = useAppStore((state) =>
+    state.providers?.find((entry) => entry.id === connection.providerId),
+  );
   const selected = connectionProtocols(connection);
+  const effective = effectiveConnectionProtocols(connection, provider);
   const locked = endpoint ? presetProtocolForUrl(endpoint.baseUrl) : undefined;
   // Preset URLs speak one protocol; custom gateways can carry several on the same base URL.
   const fixedProtocol = !!locked && selected.length === 1 && selected[0] === locked;
@@ -44,7 +50,7 @@ export function ConnectionSettings({
         <div className="flex min-w-0 flex-1 flex-wrap items-center gap-x-3 gap-y-1">
           {!showEditor ? (
             <p className="text-xs font-medium">
-              {selected.map((protocol) => t(protocolLabelKey(protocol))).join(' · ')}
+              {effective.map((protocol) => t(protocolLabelKey(protocol))).join(' · ')}
             </p>
           ) : null}
           {endpoint ? (

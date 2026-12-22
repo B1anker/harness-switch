@@ -215,13 +215,16 @@ export class BackupService implements IBackupService {
     if (snapshots.length === 0) {
       return null;
     }
-    const targets = this.adapters.get(harness).targets();
+    const adapter = this.adapters.get(harness);
+    const targets = adapter.targets();
     const id = this.nextId(harness, profile);
     const dir = join(this.environment.backupsDir, id);
     this.files.ensureDir(dir);
 
     const stored: StoredFile[] = snapshots.map((snapshot, index) => {
-      const target = targets.find((candidate) => candidate.key === snapshot.key);
+      const target =
+        targets.find((candidate) => candidate.key === snapshot.key) ??
+        adapter.resolveTarget?.(snapshot.key);
       if (!target || resolve(target.path) !== resolve(snapshot.path)) {
         throw new HttpError(500, `refusing to back up ${snapshot.path}: not a ${harness} target`, {
           code: ERROR_CODES.backupTargetInvalid,
@@ -274,9 +277,10 @@ export class BackupService implements IBackupService {
   }
 
   private plan(backup: LoadedBackup): RestoreStep[] {
-    const targets = this.adapters.get(backup.manifest.harness).targets();
+    const adapter = this.adapters.get(backup.manifest.harness);
+    const targets = adapter.targets();
     return backup.manifest.files.map((file) => {
-      const target = this.locate(targets, backup.manifest.harness, file);
+      const target = this.locate(targets, backup.manifest.harness, file, adapter);
       // The adapter derives the path from the selected user's home, but that home can
       // still hold a symlink pointing out of it.
       this.files.assertManaged(target.path);
@@ -284,9 +288,15 @@ export class BackupService implements IBackupService {
     });
   }
 
-  private locate(targets: AdapterTarget[], harness: HarnessId, file: StoredFile): AdapterTarget {
+  private locate(
+    targets: AdapterTarget[],
+    harness: HarnessId,
+    file: StoredFile,
+    adapter?: { resolveTarget?(key: string): AdapterTarget | undefined },
+  ): AdapterTarget {
     const target = file.key
-      ? targets.find((candidate) => candidate.key === file.key)
+      ? (targets.find((candidate) => candidate.key === file.key) ??
+        adapter?.resolveTarget?.(file.key))
       : targets.find((candidate) => file.path && resolve(candidate.path) === resolve(file.path));
     if (!target) {
       throw new HttpError(400, `backup references a file ${harness} does not own`, {

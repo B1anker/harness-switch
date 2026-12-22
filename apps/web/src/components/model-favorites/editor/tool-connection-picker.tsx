@@ -75,7 +75,10 @@ export function ToolConnectionPicker({
                 ),
                 toolBindings: {
                   ...current.toolBindings,
-                  [tool]: { connectionId: groupKey, defaultModelId },
+                  [tool]:
+                    tool === 'claude' && current.toolBindings?.claude?.mode === 'tiers'
+                      ? { ...current.toolBindings?.claude, connectionId: groupKey, defaultModelId }
+                      : { ...current.toolBindings?.[tool], defaultModelId },
                 },
               }));
             }}

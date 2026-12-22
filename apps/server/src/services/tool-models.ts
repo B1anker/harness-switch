@@ -11,6 +11,8 @@ import {
   type OverwritePreview,
   type ProfilePublic,
   pickProtocolForHarness,
+  resolveConnectionForHarness,
+  resolveFavoriteForHarness,
   synchronizeToolModelDraft,
   type ToolModelItem,
   type ToolModelsHarness,
@@ -911,7 +913,13 @@ export class ToolModelsService implements IToolModelsService {
         const connection = affected
           ? resolved.connections.find((entry) => entry.id === source.connectionId)
           : before;
-        const protocol = connection && pickProtocolForHarness(connection, harness);
+        const protocol =
+          connection &&
+          resolveConnectionForHarness(
+            connection,
+            harness,
+            this.vault.list().find((provider) => provider.id === connection.providerId),
+          ).protocol;
         const subjectConnection = before ?? connection;
         const subject = {
           harness,
@@ -1294,11 +1302,15 @@ export class ToolModelsService implements IToolModelsService {
       }
       const source = item.source;
       const favorite = this.favorites.get(source.favoriteId);
-      const connection = favorite.connections.find((entry) => entry.id === source.connectionId);
-      if (!connection) {
+      const rawConnection = favorite.connections.find((entry) => entry.id === source.connectionId);
+      if (!rawConnection) {
         throw failure(ERROR_CODES.favoriteEndpointMissing);
       }
-      const provider = this.vault.get(connection.providerId);
+      const provider = this.vault.get(rawConnection.providerId);
+      const resolvedFavorite = resolveFavoriteForHarness(favorite, harness, [provider]);
+      const connection = resolvedFavorite.connections.find(
+        (entry) => entry.id === source.connectionId,
+      )!;
       const endpoint = provider.endpoints.find((entry) => entry.key === connection.endpointKey);
       if (!endpoint) {
         throw failure(ERROR_CODES.favoriteEndpointMissing);
@@ -1313,7 +1325,7 @@ export class ToolModelsService implements IToolModelsService {
         throw failure(ERROR_CODES.toolModelsConflict);
       }
       seen.add(identity);
-      const projection = this.projectModel(harness, favorite, connection, item);
+      const projection = this.projectModel(harness, resolvedFavorite, connection, item);
       const baseName = `${favorite.name} · ${connection.label} · ${connection.requestModelId}`
         .replace(/[\\/]/g, '-')
         .slice(0, 120);

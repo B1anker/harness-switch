@@ -84,7 +84,13 @@ export interface HarnessAdapter {
    * Every live file this harness may own. `render` decides which ones it actually
    * writes, so a mode that leaves a file alone simply omits it.
    */
-  targets(): AdapterTarget[];
+  targets(profile?: AdapterProfile): AdapterTarget[];
+
+  /**
+   * Resolve a dynamic target key (such as an additional Claude Desktop configLibrary entry)
+   * when only the key is known (e.g. during backup/restore).
+   */
+  resolveTarget?(key: string): AdapterTarget | undefined;
 
   /** Rejects profiles this harness cannot express, before anything is stored or written. */
   validate?(profile: AdapterProfile): void;

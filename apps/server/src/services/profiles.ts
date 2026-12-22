@@ -99,7 +99,12 @@ export interface IProfileService {
    * Refreshes the cached credential and endpoint base URL of every profile that
    * references the given vault entry. Called after a vault rotation or endpoint edit.
    */
-  sweepVaultCache(vaultId: string, apiKey: string, endpoints: ProviderEndpoint[]): number;
+  sweepVaultCache(
+    vaultId: string,
+    apiKey: string,
+    endpoints: ProviderEndpoint[],
+    remappedEndpoints?: ReadonlyMap<string, string>,
+  ): number;
 }
 
 export const IProfileService = createDecorator<IProfileService>('profileService');
@@ -377,7 +382,12 @@ export class ProfileService implements IProfileService {
     this.files.writeJson(this.environment.files.profiles, store);
   }
 
-  sweepVaultCache(vaultId: string, apiKey: string, endpoints: ProviderEndpoint[]): number {
+  sweepVaultCache(
+    vaultId: string,
+    apiKey: string,
+    endpoints: ProviderEndpoint[],
+    remappedEndpoints?: ReadonlyMap<string, string>,
+  ): number {
     const store = this.read();
     let updated = 0;
     for (const profiles of Object.values(store)) {
@@ -386,6 +396,16 @@ export class ProfileService implements IProfileService {
           continue;
         }
         stored.api_key = this.crypto.encrypt(apiKey);
+        const remappedKey =
+          stored.provider_endpoint !== undefined
+            ? remappedEndpoints?.get(stored.provider_endpoint)
+            : undefined;
+        if (remappedKey) {
+          stored.provider_endpoint = remappedKey;
+          if (stored.model_favorite) {
+            stored.model_favorite.baseline.providerEndpoint = remappedKey;
+          }
+        }
         const endpoint =
           stored.provider_endpoint !== undefined
             ? endpoints.find((candidate) => candidate.key === stored.provider_endpoint)

@@ -1,5 +1,6 @@
 import {
   favoriteToolModelConnections,
+  resolveFavoriteForHarness,
   type ToolModelsHarness,
   type ToolModelsRequest,
 } from '@seaveyon/harness-switch-shared';
@@ -43,8 +44,12 @@ export function CollectionApply({
   const [error, setError] = useState('');
   const [step, setStep] = useState<'choose' | 'review'>('choose');
   const binding = favorite.toolBindings?.[harness];
+  const providers = useAppStore((state) => state.providers);
   const preferredId = binding?.defaultModelId ?? favorite.defaultConnectionId;
-  const candidates = favoriteToolModelConnections(favorite, harness);
+  const candidates = favoriteToolModelConnections(
+    resolveFavoriteForHarness(favorite, harness, providers ?? undefined),
+    harness,
+  );
   // A lone model needs no choice; several without a template default do.
   const [defaultId, setDefaultId] = useState(
     resolveCollapsedDefault(preferredId, candidates, favorite.connections),

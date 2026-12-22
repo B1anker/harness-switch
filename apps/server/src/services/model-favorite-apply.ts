@@ -18,12 +18,15 @@ import {
   type ProfilePublic,
   pickProtocolForHarness,
   resolveFavorite,
+  resolveFavoriteForHarness,
   WARNING_CODES,
 } from '@seaveyon/harness-switch-shared';
 import { HttpError } from '../common/errors';
 import { createDecorator, inject } from '../di';
 import { IActivationService } from './activation';
-import { type AdapterProfile, IAdapterRegistry } from './adapters';
+import { type AdapterProfile, type HarnessAdapter, IAdapterRegistry } from './adapters';
+import { ClaudeDesktopAdapter } from './adapters/claude-desktop';
+import { CodexAdapter } from './adapters/codex';
 import { IDriftService } from './drift';
 import { IEnvironmentService } from './environment';
 import { IFavoriteBackupService } from './favorite-backup';
@@ -160,8 +163,11 @@ export class ModelFavoriteApplyService implements IModelFavoriteApplyService {
 
   state(profile: ProfilePublic) {
     const link = profile.modelFavorite;
-    const favorite = link
+    const rawFavorite = link
       ? this.favorites.list().find((item) => item.id === link.favoriteId)
+      : undefined;
+    const favorite = rawFavorite
+      ? resolveFavoriteForHarness(rawFavorite, profile.harness, this.vault.list())
       : undefined;
     const connection = favorite?.connections.find((item) => item.id === link?.connectionId);
     const projected =
@@ -211,16 +217,29 @@ export class ModelFavoriteApplyService implements IModelFavoriteApplyService {
     if (this.plans.size >= 1000) {
       throw failure(ERROR_CODES.favoriteLimitReached);
     }
+    const harnessCounts = new Map<string, number>();
+    for (const selection of request.items) {
+      harnessCounts.set(selection.harness, (harnessCounts.get(selection.harness) ?? 0) + 1);
+    }
     const items = request.items
-      .toSorted((a, b) => HARNESS_IDS.indexOf(a.harness) - HARNESS_IDS.indexOf(b.harness))
+      .toSorted(
+        (a, b) =>
+          HARNESS_IDS.indexOf(a.harness) - HARNESS_IDS.indexOf(b.harness) ||
+          (a.mode === b.mode ? 0 : a.mode === 'save' ? -1 : 1),
+      )
       .map((selection): PreparedItem => {
-        const computed = this.computeItem(favorite, selection);
+        const computed = this.computeItem(
+          favorite,
+          selection,
+          (harnessCounts.get(selection.harness) ?? 0) > 1,
+        );
         return {
           ...computed,
           writes: computed.writes,
           fingerprint: this.fingerprint(favorite.id, computed.public),
         };
       });
+    this.foldMultiProviderWrites(favorite.id, items);
     const plan: FavoritePlan = {
       id: randomUUID(),
       expiresAt: new Date(Date.now() + 600000).toISOString(),
@@ -245,6 +264,7 @@ export class ModelFavoriteApplyService implements IModelFavoriteApplyService {
   private computeItem(
     favorite: ModelFavorite,
     selection: FavoritePlanRequest['items'][number],
+    multiProvider = false,
   ): {
     public: FavoritePlanItem;
     input: ProfileInput;
@@ -252,11 +272,15 @@ export class ModelFavoriteApplyService implements IModelFavoriteApplyService {
     link: ModelFavoriteLink;
     writes: PlannedWrite[];
   } {
-    const connection = favorite.connections.find((item) => item.id === selection.connectionId);
-    if (!connection) {
+    const rawConnection = favorite.connections.find((item) => item.id === selection.connectionId);
+    if (!rawConnection) {
       throw failure(ERROR_CODES.favoriteEndpointMissing);
     }
-    const provider = this.vault.get(connection.providerId);
+    const provider = this.vault.get(rawConnection.providerId);
+    const resolvedFavorite = resolveFavoriteForHarness(favorite, selection.harness, [provider]);
+    const connection = resolvedFavorite.connections.find(
+      (item) => item.id === selection.connectionId,
+    )!;
     const endpoint = provider.endpoints.find((item) => item.key === connection.endpointKey);
     if (!endpoint) {
       throw failure(ERROR_CODES.favoriteEndpointMissing);
@@ -277,7 +301,7 @@ export class ModelFavoriteApplyService implements IModelFavoriteApplyService {
       throw failure(ERROR_CODES.favoriteRawOverrideConflict);
     }
     const projection = adapter.projectFavorite(
-      favorite,
+      resolvedFavorite,
       connection,
       prior?.modelFavorite?.baseline,
     );
@@ -290,6 +314,11 @@ export class ModelFavoriteApplyService implements IModelFavoriteApplyService {
     const extras = { ...prior?.extras };
     if (!prior && ['pi', 'dsh', 'codex', 'kimi'].includes(selection.harness)) {
       extras.providerId = `hsw-mf-${randomUUID()}`;
+    }
+    if (selection.harness === 'claude-desktop' && multiProvider && !extras.desktopEntryId) {
+      extras.desktopEntryId = deterministicUuid(
+        `hsw-desktop:${favorite.id}:${connection.groupId ?? connection.id}`,
+      );
     }
     for (const [key, value] of Object.entries(projection.projection.extras)) {
       if (value === null) {
@@ -347,8 +376,9 @@ export class ModelFavoriteApplyService implements IModelFavoriteApplyService {
     ) {
       projection.blockers.push({ code: ERROR_CODES.favoriteProjectionUnsupported });
     }
+    const targets = adapter.targets(profile);
     const current = Object.fromEntries(
-      adapter.targets().map((target) => [target.key, this.files.readOptional(target.path)]),
+      targets.map((target) => [target.key, this.files.readOptional(target.path)]),
     );
     if (
       !prior &&
@@ -389,24 +419,7 @@ export class ModelFavoriteApplyService implements IModelFavoriteApplyService {
       projection,
       resolved: resolveFavorite(favorite, connection),
       diff,
-      nativeFiles: writes
-        .filter((write) => !adapter.targets().find((target) => target.key === write.key)?.untracked)
-        .map((write) => ({
-          key: write.key,
-          changed: current[write.key] !== write.content,
-          before: favoriteNativePreview(
-            write.format,
-            current[write.key],
-            redactKeys,
-            write.key === 'credentials',
-          ),
-          after: favoriteNativePreview(
-            write.format,
-            write.content,
-            redactKeys,
-            write.key === 'credentials',
-          ),
-        })),
+      nativeFiles: this.buildNativeFilesPreview(targets, current, writes, redactKeys),
     };
     return {
       public: item,
@@ -755,7 +768,13 @@ export class ModelFavoriteApplyService implements IModelFavoriteApplyService {
                 : 'skipped',
         })),
         ...(receipts[0]?.favoriteRequest?.targets ?? [])
-          .filter((target) => !receipts.some((receipt) => receipt.harness === target.harness))
+          .filter(
+            (target) =>
+              !receipts.some(
+                (receipt) =>
+                  receipt.harness === target.harness && receipt.profile === target.profile,
+              ),
+          )
           .map((target) => ({
             ...target,
             status: 'skipped' as const,
@@ -902,10 +921,166 @@ export class ModelFavoriteApplyService implements IModelFavoriteApplyService {
         ...this.operation(requestId).items,
         ...result.items.filter(
           (item) =>
-            !this.operation(requestId).items.some((saved) => saved.harness === item.harness),
+            !this.operation(requestId).items.some(
+              (saved) => saved.harness === item.harness && saved.profile === item.profile,
+            ),
         ),
       ],
     };
+  }
+
+  private buildNativeFilesPreview(
+    targets: ReturnType<HarnessAdapter['targets']>,
+    current: Record<string, string | undefined>,
+    writes: PlannedWrite[],
+    redactKeys: string[],
+  ): FavoritePlanItem['nativeFiles'] {
+    return writes
+      .filter((write) => !targets.find((target) => target.key === write.key)?.untracked)
+      .map((write) => ({
+        key: write.key,
+        changed: current[write.key] !== write.content,
+        before: favoriteNativePreview(
+          write.format,
+          current[write.key],
+          redactKeys,
+          write.key === 'credentials',
+        ),
+        after: favoriteNativePreview(
+          write.format,
+          write.content,
+          redactKeys,
+          write.key === 'credentials',
+        ),
+      }));
+  }
+
+  /**
+   * When a template creates/updates multiple providers for Claude Desktop or Codex in one
+   * plan, merge the non-active providers' configLibrary entries / `[model_providers.*]`
+   * tables into the active item's writes so they are written atomically without clobbering.
+   */
+  private foldMultiProviderWrites(favoriteId: string, items: PreparedItem[]): void {
+    this.foldClaudeDesktopEntries(favoriteId, items);
+    this.foldCodexProviders(favoriteId, items);
+  }
+
+  private foldClaudeDesktopEntries(favoriteId: string, items: PreparedItem[]): void {
+    const active = items.find(
+      (item) =>
+        item.public.harness === 'claude-desktop' &&
+        item.public.mode === 'activate' &&
+        item.public.projection.blockers.length === 0,
+    );
+    const siblings = items.filter(
+      (item) =>
+        item !== active &&
+        item.public.harness === 'claude-desktop' &&
+        item.public.projection.blockers.length === 0,
+    );
+    if (!active || !siblings.length) {
+      return;
+    }
+    const adapter = this.adapters.get('claude-desktop');
+    if (!(adapter instanceof ClaudeDesktopAdapter)) {
+      return;
+    }
+    const metaWrite = active.writes.find((write) => write.key === 'libraryMeta');
+    if (!metaWrite) {
+      return;
+    }
+    const targets = [...adapter.targets(active.profile)];
+    const current: Record<string, string | undefined> = Object.fromEntries(
+      targets.map((target) => [target.key, this.files.readOptional(target.path)]),
+    );
+    const redactKeys = [
+      active.profile.apiKey,
+      ...siblings.map((sibling) => sibling.profile.apiKey),
+      ...this.vault.credentialsForRedaction(),
+    ];
+    for (const sibling of siblings) {
+      for (const target of adapter.targets(sibling.profile)) {
+        if (!targets.some((existing) => existing.key === target.key)) {
+          targets.push(target);
+          current[target.key] = this.files.readOptional(target.path);
+        }
+      }
+      const merged = adapter.mergeLibraryEntry(
+        metaWrite.content,
+        sibling.profile,
+        current[`gatewayEntry:${sibling.profile.extras.desktopEntryId ?? ''}`],
+      );
+      metaWrite.content = merged.metaJson;
+      const entryTarget =
+        adapter.resolveTarget(merged.key) ?? targets.find((t) => t.key === merged.key);
+      if (entryTarget) {
+        const existingWrite = active.writes.find((write) => write.key === merged.key);
+        if (existingWrite) {
+          existingWrite.content = merged.entryJson;
+        } else {
+          active.writes.push({
+            key: entryTarget.key,
+            path: entryTarget.path,
+            format: entryTarget.format,
+            content: merged.entryJson,
+          });
+        }
+      }
+    }
+    active.public.nativeFiles = this.buildNativeFilesPreview(
+      targets,
+      current,
+      active.writes,
+      redactKeys,
+    );
+    active.fingerprint = this.fingerprint(favoriteId, active.public);
+  }
+
+  private foldCodexProviders(favoriteId: string, items: PreparedItem[]): void {
+    const active = items.find(
+      (item) =>
+        item.public.harness === 'codex' &&
+        item.public.mode === 'activate' &&
+        item.public.projection.blockers.length === 0,
+    );
+    const siblings = items.filter(
+      (item) =>
+        item !== active &&
+        item.public.harness === 'codex' &&
+        item.public.projection.blockers.length === 0,
+    );
+    if (!active || !siblings.length) {
+      return;
+    }
+    const adapter = this.adapters.get('codex');
+    if (!(adapter instanceof CodexAdapter)) {
+      return;
+    }
+    const configWrite = active.writes.find((write) => write.key === 'config');
+    if (!configWrite) {
+      return;
+    }
+    const targets = adapter.targets();
+    const current: Record<string, string | undefined> = Object.fromEntries(
+      targets.map((target) => [target.key, this.files.readOptional(target.path)]),
+    );
+    configWrite.content = adapter.renderAdditionalProviders(
+      configWrite.content,
+      current.config,
+      siblings.map((sibling) => sibling.profile),
+    );
+    const redactKeys = [
+      active.profile.apiKey,
+      ...siblings.map((sibling) => sibling.profile.apiKey),
+      ...this.vault.credentialsForRedaction(),
+    ];
+    active.public.nativeFiles = this.buildNativeFilesPreview(
+      targets,
+      current,
+      active.writes,
+      redactKeys,
+    );
+    active.fingerprint = this.fingerprint(favoriteId, active.public);
   }
 
   private matchesFingerprint(favoriteId: string, prepared: PreparedItem): boolean {
@@ -954,6 +1129,13 @@ function canon(value: unknown): string {
 
 function hash(value: unknown): string {
   return createHash('sha256').update(JSON.stringify(value)).digest('hex');
+}
+function deterministicUuid(seed: string): string {
+  const bytes = createHash('sha256').update(seed).digest().subarray(0, 16);
+  bytes[6] = (bytes[6]! & 0x0f) | 0x40;
+  bytes[8] = (bytes[8]! & 0x3f) | 0x80;
+  const hex = bytes.toString('hex');
+  return `${hex.slice(0, 8)}-${hex.slice(8, 12)}-${hex.slice(12, 16)}-${hex.slice(16, 20)}-${hex.slice(20, 32)}`;
 }
 function failure(code: string): HttpError {
   return new HttpError(409, code, { code: code as (typeof ERROR_CODES)[keyof typeof ERROR_CODES] });

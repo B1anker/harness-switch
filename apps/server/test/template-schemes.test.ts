@@ -252,3 +252,144 @@ test.each(['kimi', 'dsh'] as const)(
     }
   },
 );
+
+test('claude, claude-desktop, and codex accept multi-provider template bindings and write per-provider configs', async () => {
+  const app = await createTestApp();
+  const { provider: providerA } = await app.postJson<{ provider: { id: string } }>(
+    '/api/providers',
+    {
+      name: 'provider-a',
+      apiKey: 'fixture-only-key-a',
+      endpoints: [{ key: 'default', baseUrl: 'https://api-a.example.com/v1' }],
+    },
+  );
+  const { provider: providerB } = await app.postJson<{ provider: { id: string } }>(
+    '/api/providers',
+    {
+      name: 'provider-b',
+      apiKey: 'fixture-only-key-b',
+      endpoints: [{ key: 'default', baseUrl: 'https://api-b.example.com/v1' }],
+    },
+  );
+  const connA = randomUUID();
+  const connB = randomUUID();
+  const { data: favorite } = await app.postJson<{ data: ModelFavorite }>('/api/model-favorites', {
+    name: 'multi-provider',
+    connections: [
+      {
+        id: connA,
+        label: 'Provider A',
+        providerId: providerA.id,
+        endpointKey: 'default',
+        protocols: ['anthropic-messages', 'openai-responses'],
+        requestModelId: 'claude-sonnet-4-6',
+      },
+      {
+        id: connB,
+        label: 'Provider B',
+        providerId: providerB.id,
+        endpointKey: 'default',
+        protocols: ['anthropic-messages', 'openai-responses'],
+        requestModelId: 'gpt-5.4',
+      },
+    ],
+    defaultConnectionId: connA,
+    toolBindings: {
+      claude: { mode: 'default', modelIds: [connA, connB], defaultModelId: connA },
+      'claude-desktop': { modelIds: [connA, connB], defaultModelId: connA },
+      codex: { modelIds: [connA, connB], defaultModelId: connB },
+    },
+  });
+
+  // Plan and apply multi-provider for claude, claude-desktop, and codex
+  const { data: plan } = await app.postJson<{
+    data: {
+      id: string;
+      items: Array<{ harness: string; profile: string; nativeFiles: Array<{ key: string }> }>;
+    };
+  }>('/api/model-favorite-plans', {
+    favoriteId: favorite.id,
+    expectedRevision: favorite.revision,
+    items: [
+      { harness: 'claude', connectionId: connA, profile: 'multi · A', mode: 'activate' },
+      { harness: 'claude', connectionId: connB, profile: 'multi · B', mode: 'save' },
+      { harness: 'claude-desktop', connectionId: connA, profile: 'multi · A', mode: 'activate' },
+      { harness: 'claude-desktop', connectionId: connB, profile: 'multi · B', mode: 'save' },
+      { harness: 'codex', connectionId: connB, profile: 'multi · B', mode: 'activate' },
+      { harness: 'codex', connectionId: connA, profile: 'multi · A', mode: 'save' },
+    ],
+  });
+  expect(plan.items).toHaveLength(6);
+
+  const requestId = randomUUID();
+  const { data: applied } = await app.postJson<{
+    data: { items: Array<{ harness: string; profile: string; status: string }> };
+  }>(`/api/model-favorite-plans/${plan.id}/apply`, { requestId });
+  expect(applied.items).toHaveLength(6);
+  expect(applied.items.every((item) => item.status === 'applied')).toBe(true);
+
+  const files = app.services.get(IFileService);
+  // Codex config.toml retains both [model_providers.*] entries
+  const codexTargets = app.services.get(IAdapterRegistry).get('codex').targets();
+  const codexToml = parseTomlObject(
+    files.readOptional(codexTargets.find((entry) => entry.key === 'config')!.path)!,
+  );
+  expect(Object.keys(codexToml.model_providers as Record<string, unknown>)).toHaveLength(2);
+
+  // Claude Desktop configLibrary/_meta.json lists both entries and writes both JSON files
+  const desktopTargets = app.services.get(IAdapterRegistry).get('claude-desktop').targets();
+  const metaPath = desktopTargets.find((entry) => entry.key === 'libraryMeta')!.path;
+  const meta = JSON.parse(files.readOptional(metaPath)!) as {
+    appliedId: string;
+    entries: Array<{ id: string; name: string }>;
+  };
+  expect(meta.entries).toHaveLength(2);
+  expect(meta.entries.map((entry) => entry.name).toSorted()).toEqual(['multi · A', 'multi · B']);
+  for (const entry of meta.entries) {
+    const entryTarget = app.services
+      .get(IAdapterRegistry)
+      .get('claude-desktop')
+      .resolveTarget?.(`gatewayEntry:${entry.id}`);
+    expect(entryTarget).toBeDefined();
+    expect(files.readOptional(entryTarget!.path)).toBeDefined();
+  }
+});
+
+test('single openai-chat connection auto-adapts to sibling anthropic endpoint on the same provider', async () => {
+  const app = await createTestApp();
+  const { provider } = await app.postJson<{ provider: { id: string } }>('/api/providers', {
+    name: 'zhipu',
+    apiKey: 'fixture-only-zhipu',
+    endpoints: [
+      { key: 'openai', baseUrl: 'https://open.bigmodel.cn/api/paas/v4' },
+      { key: 'anthropic', baseUrl: 'https://open.bigmodel.cn/api/anthropic' },
+    ],
+  });
+  const connId = randomUUID();
+  const { data: favorite } = await app.postJson<{ data: ModelFavorite }>('/api/model-favorites', {
+    name: 'zhipu-auto',
+    connections: [
+      {
+        id: connId,
+        label: '智谱 GLM',
+        providerId: provider.id,
+        endpointKey: 'openai',
+        protocols: ['openai-chat'],
+        requestModelId: 'glm-5.4',
+      },
+    ],
+    defaultConnectionId: connId,
+  });
+
+  const { data: plan } = await app.postJson<{
+    data: {
+      id: string;
+      items: Array<{ harness: string; projection: { projection: { providerEndpoint: string } } }>;
+    };
+  }>('/api/model-favorite-plans', {
+    favoriteId: favorite.id,
+    expectedRevision: favorite.revision,
+    items: [{ harness: 'claude', connectionId: connId, profile: 'zhipu-claude', mode: 'activate' }],
+  });
+  expect(plan.items[0]!.projection.projection.providerEndpoint).toBe('anthropic');
+});

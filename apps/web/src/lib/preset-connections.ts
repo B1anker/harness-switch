@@ -1,5 +1,4 @@
 import {
-  type FavoriteConnection,
   type FavoriteProtocol,
   type HarnessId,
   type HarnessPreset,
@@ -8,6 +7,7 @@ import {
   type ProviderEndpoint,
   type ProviderPreset,
   type ProviderPublic,
+  presetProtocolForUrl,
 } from '@seaveyon/harness-switch-shared';
 
 const normalizedUrl = (url: string) => url.replace(/\/+$/, '');
@@ -53,11 +53,7 @@ export function preferredEndpointKey(harnessId: HarnessId, endpoints: ProviderEn
   );
 }
 
-export function presetProtocolForUrl(baseUrl: string): FavoriteConnection['protocol'] | undefined {
-  return PROVIDER_PRESETS.flatMap((preset) => preset.endpoints).find(
-    (endpoint) => normalizedUrl(endpoint.baseUrl) === normalizedUrl(baseUrl),
-  )?.protocol;
-}
+export { presetProtocolForUrl };
 
 /** Keep the chosen endpoint and its protocol together, including multiple saved accounts. */
 export function matchPresetConnections(providers: ProviderPublic[], preset: ProviderPreset) {

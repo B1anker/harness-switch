@@ -205,8 +205,10 @@ export class ClaudeDesktopAdapter extends BaseAdapter implements HarnessAdapter 
     },
   ];
 
-  targets(): AdapterTarget[] {
+  targets(profile?: AdapterProfile): AdapterTarget[] {
     const home = this.environment.harnessHomes.claudeDesktop;
+    const entryId = this.entryId(profile);
+    const entryKey = this.entryKey(entryId);
     return [
       {
         key: DESKTOP_CONFIG,
@@ -223,9 +225,9 @@ export class ClaudeDesktopAdapter extends BaseAdapter implements HarnessAdapter 
         optional: true,
       },
       {
-        key: GATEWAY_ENTRY,
-        label: `configLibrary/${CLAUDE_DESKTOP_ENTRY_ID}.json`,
-        path: join(home, 'configLibrary', `${CLAUDE_DESKTOP_ENTRY_ID}.json`),
+        key: entryKey,
+        label: `configLibrary/${entryId}.json`,
+        path: join(home, 'configLibrary', `${entryId}.json`),
         format: 'json',
         optional: true,
       },
@@ -246,6 +248,37 @@ export class ClaudeDesktopAdapter extends BaseAdapter implements HarnessAdapter 
         untracked: true,
       },
     ];
+  }
+
+  resolveTarget(key: string): AdapterTarget | undefined {
+    const match =
+      /^gatewayEntry:([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})$/i.exec(key);
+    if (!match) {
+      return undefined;
+    }
+    const id = match[1]!;
+    return {
+      key,
+      label: `configLibrary/${id}.json`,
+      path: join(this.environment.harnessHomes.claudeDesktop, 'configLibrary', `${id}.json`),
+      format: 'json',
+      optional: true,
+    };
+  }
+
+  private entryId(profile?: Pick<AdapterProfile, 'extras'>): string {
+    const candidate = profile?.extras.desktopEntryId?.trim();
+    if (
+      candidate &&
+      /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(candidate)
+    ) {
+      return candidate;
+    }
+    return CLAUDE_DESKTOP_ENTRY_ID;
+  }
+
+  private entryKey(entryId: string): string {
+    return entryId === CLAUDE_DESKTOP_ENTRY_ID ? GATEWAY_ENTRY : `${GATEWAY_ENTRY}:${entryId}`;
   }
 
   envVars(): Record<string, string> {
@@ -274,27 +307,27 @@ export class ClaudeDesktopAdapter extends BaseAdapter implements HarnessAdapter 
     }
     const routes = desktopGatewayModels(models);
 
+    const entryId = this.entryId(profile);
+    const entryKey = this.entryKey(entryId);
     const desktopConfig = this.readConfig(DESKTOP_CONFIG, current, jsonObjectSchema);
     desktopConfig.deploymentMode = '3p';
 
     const rawMeta = this.readConfig(LIBRARY_META, current, libraryMetaSchema);
     const existingEntries = rawMeta.entries ?? [];
-    const hasOwnEntry = existingEntries.some((entry) => entry.id === CLAUDE_DESKTOP_ENTRY_ID);
+    const hasOwnEntry = existingEntries.some((entry) => entry.id === entryId);
     const entries = hasOwnEntry
       ? existingEntries.map((entry) =>
-          entry.id === CLAUDE_DESKTOP_ENTRY_ID
-            ? { ...entry, id: CLAUDE_DESKTOP_ENTRY_ID, name: profile.name }
-            : entry,
+          entry.id === entryId ? { ...entry, id: entryId, name: profile.name } : entry,
         )
-      : [...existingEntries, { id: CLAUDE_DESKTOP_ENTRY_ID, name: profile.name }];
+      : [...existingEntries, { id: entryId, name: profile.name }];
     const meta: JsonObject = {
       ...rawMeta,
-      appliedId: CLAUDE_DESKTOP_ENTRY_ID,
+      appliedId: entryId,
       entries,
     };
     delete meta.hybridPointer;
 
-    const entry = this.readConfig(GATEWAY_ENTRY, current, jsonObjectSchema);
+    const entry = this.readConfig(entryKey, current, jsonObjectSchema);
     for (const stale of STALE_ENTRY_KEYS) {
       delete entry[stale];
     }
@@ -334,7 +367,7 @@ export class ClaudeDesktopAdapter extends BaseAdapter implements HarnessAdapter 
     entry.chatTabEnabled = profile.extras.chatTabEnabled !== 'false';
 
     return {
-      [GATEWAY_ENTRY]: stringifyJson(entry),
+      [entryKey]: stringifyJson(entry),
       [LIBRARY_META]: stringifyJson(meta),
       [DESKTOP_CONFIG]: stringifyJson(desktopConfig),
       ...(relay
@@ -356,6 +389,35 @@ export class ClaudeDesktopAdapter extends BaseAdapter implements HarnessAdapter 
   }
 
   /**
+   * Render an additional `configLibrary/<id>.json` entry for a non-active template provider
+   * and register it in `_meta.json` without changing `appliedId`.
+   */
+  mergeLibraryEntry(
+    baseMetaJson: string,
+    profile: AdapterProfile,
+    existingEntryJson: string | undefined,
+  ): { metaJson: string; key: string; entryJson: string } {
+    const entryId = this.entryId(profile);
+    const entryKey = this.entryKey(entryId);
+    const rendered = this.render(profile, {
+      ...(existingEntryJson === undefined ? {} : { [entryKey]: existingEntryJson }),
+      [LIBRARY_META]: baseMetaJson,
+    });
+    const baseMeta = libraryMetaSchema.parse(JSON.parse(baseMetaJson));
+    const existingEntries = baseMeta.entries ?? [];
+    const entries = existingEntries.some((item) => item.id === entryId)
+      ? existingEntries.map((item) =>
+          item.id === entryId ? { ...item, id: entryId, name: profile.name } : item,
+        )
+      : [...existingEntries, { id: entryId, name: profile.name }];
+    return {
+      metaJson: stringifyJson({ ...baseMeta, entries }),
+      key: entryKey,
+      entryJson: rendered[entryKey]!,
+    };
+  }
+
+  /**
    * Setting `deploymentMode: "1p"` in `Claude-3p/claude_desktop_config.json` makes Claude
    * Desktop's startup check (`Vm() === "1p"`) leave third-party mode for claude.ai sign-in
    * while keeping saved `configLibrary` entries intact for future switches.
@@ -367,7 +429,8 @@ export class ClaudeDesktopAdapter extends BaseAdapter implements HarnessAdapter 
   }
 
   backfill(profile: AdapterProfile, current: CurrentFiles): Partial<AdapterProfile> {
-    const entry = tryParseJsonObject(current[GATEWAY_ENTRY]);
+    const entryId = this.entryId(profile);
+    const entry = tryParseJsonObject(current[this.entryKey(entryId)]);
     if (
       !entry ||
       readString(entry, 'inferenceProvider') !== 'gateway' ||
@@ -377,7 +440,7 @@ export class ClaudeDesktopAdapter extends BaseAdapter implements HarnessAdapter 
     }
     if (profile.name) {
       const meta = libraryMetaSchema.safeParse(tryParseJsonObject(current[LIBRARY_META]));
-      const ownEntry = meta.data?.entries?.find(({ id }) => id === CLAUDE_DESKTOP_ENTRY_ID);
+      const ownEntry = meta.data?.entries?.find(({ id }) => id === entryId);
       if (ownEntry?.name !== profile.name) {
         return {};
       }

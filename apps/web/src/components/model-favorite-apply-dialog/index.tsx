@@ -1,4 +1,8 @@
-import { supportsToolModels } from '@seaveyon/harness-switch-shared';
+import {
+  favoriteProviderGroups,
+  resolveFavoriteForHarness,
+  supportsToolModels,
+} from '@seaveyon/harness-switch-shared';
 import { Check } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
 import {
@@ -10,6 +14,7 @@ import {
 } from '@/components/ui/dialog';
 import { useTranslation } from '@/lib/i18n';
 import { cn } from '@/lib/utils';
+import { useAppStore } from '@/stores/app-store';
 import { ApplyFooter } from './apply-footer';
 import { OperationResult } from './operation-result';
 import { PreviewTabs } from './preview-tabs';
@@ -19,8 +24,18 @@ import { ToolSelection } from './tool-selection';
 import { type ApplyDialogProps, useApplyWorkflow } from './use-apply-workflow';
 
 export function ModelFavoriteApplyDialog(props: ApplyDialogProps) {
+  const providers = useAppStore((state) => state.providers);
+  const multiProviderQuick =
+    Boolean(props.quickHarness) &&
+    !(
+      props.quickHarness?.id === 'claude' && props.favorite.toolBindings?.claude?.mode === 'tiers'
+    ) &&
+    favoriteProviderGroups(
+      resolveFavoriteForHarness(props.favorite, props.quickHarness!.id, providers ?? undefined),
+      props.quickHarness!.id,
+    ).length > 1;
   if (
-    (!props.quickHarness || supportsToolModels(props.quickHarness.id)) &&
+    (!props.quickHarness || supportsToolModels(props.quickHarness.id) || multiProviderQuick) &&
     (!props.initialItems?.length ||
       props.initialItems.every((item) => supportsToolModels(item.harness))) &&
     (props.favorite.defaultConnectionId ||

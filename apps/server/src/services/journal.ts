@@ -77,11 +77,11 @@ const receiptSchema = z.object({
       version: z.literal(1),
       requestId: z.uuid(),
       planId: z.uuid(),
-      item: z.number().int().min(0).max(4),
+      item: z.number().int().min(0).max(500),
       approvalHash: z.string().length(64),
       targets: z
         .array(z.object({ harness: harnessIdSchema, profile: z.string().max(120) }))
-        .max(5)
+        .max(500)
         .optional(),
     })
     .optional(),

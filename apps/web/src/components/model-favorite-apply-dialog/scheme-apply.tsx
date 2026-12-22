@@ -1,4 +1,9 @@
-import { type HarnessId, supportsToolModels } from '@seaveyon/harness-switch-shared';
+import {
+  favoriteProviderGroups,
+  type HarnessId,
+  resolveFavoriteForHarness,
+  supportsToolModels,
+} from '@seaveyon/harness-switch-shared';
 import { type ReactNode, useState } from 'react';
 import { Button } from '@/components/ui/button';
 import {
@@ -12,6 +17,7 @@ import { TabList, TabPanel } from '@/components/ui/tabs';
 import { useTranslation } from '@/lib/i18n';
 import { useAppStore } from '@/stores/app-store';
 import { CollectionApply } from './collection-apply';
+import { MultiProviderApply } from './multi-provider-apply';
 import type { ApplyDialogProps } from './use-apply-workflow';
 
 export function SchemeApply({
@@ -23,6 +29,7 @@ export function SchemeApply({
 }) {
   const { t } = useTranslation();
   const harnesses = useAppStore((state) => state.harnesses);
+  const providers = useAppStore((state) => state.providers);
   const [tool, setTool] = useState<HarnessId | ''>(
     props.quickHarness?.id ?? props.initialItems?.[0]?.harness ?? 'claude',
   );
@@ -38,6 +45,16 @@ export function SchemeApply({
     });
   }
   const collectionTool = supportsToolModels(tool) ? tool : undefined;
+  const multiProviderTool =
+    tool &&
+    !collectionTool &&
+    !(tool === 'claude' && props.favorite.toolBindings?.claude?.mode === 'tiers') &&
+    favoriteProviderGroups(
+      resolveFavoriteForHarness(props.favorite, tool, providers ?? undefined),
+      tool,
+    ).length > 1
+      ? tool
+      : undefined;
   return (
     <Dialog
       open
@@ -50,7 +67,7 @@ export function SchemeApply({
       <DialogContent
         className="flex max-h-[90dvh] max-w-3xl flex-col gap-0 overflow-hidden p-0"
         style={{
-          height: collectionTool ? 'min(760px,90dvh)' : undefined,
+          height: collectionTool || multiProviderTool ? 'min(760px,90dvh)' : undefined,
         }}
         onEscapeKeyDown={(event) => {
           if (busy) {
@@ -89,6 +106,13 @@ export function SchemeApply({
             <CollectionApply
               key={collectionTool}
               harness={collectionTool}
+              onBusyChange={setBusy}
+              {...props}
+            />
+          ) : multiProviderTool ? (
+            <MultiProviderApply
+              key={multiProviderTool}
+              harness={multiProviderTool}
               onBusyChange={setBusy}
               {...props}
             />

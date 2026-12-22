@@ -125,7 +125,7 @@ export class DriftService implements IDriftService {
       );
     }
 
-    const targets = adapter.targets();
+    const targets = adapter.targets(profile);
     const current = this.readCurrent(targets);
     // Fail closed: never adopt from files the tool itself could not parse back.
     for (const target of targets) {
