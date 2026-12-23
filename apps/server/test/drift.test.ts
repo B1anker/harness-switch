@@ -293,7 +293,7 @@ describe('drift adopt', () => {
       claudeSettings(),
       JSON.stringify({
         env: {
-          ANTHROPIC_BASE_URL: 'https://edited.example.com/v1',
+          ANTHROPIC_BASE_URL: 'https://edited.example.com',
           ANTHROPIC_AUTH_TOKEN: 'sk-test',
         },
       }),
@@ -303,7 +303,7 @@ describe('drift adopt', () => {
     expect(result.ok).toBe(true);
     expect(result.warnings).toEqual([]);
     // The profile record now carries the edited value while the live file is untouched.
-    expect(profiles().decrypt('claude', 'main').baseUrl).toBe('https://edited.example.com/v1');
+    expect(profiles().decrypt('claude', 'main').baseUrl).toBe('https://edited.example.com');
     expect(drift().inspect('claude').status).toBe('in-sync');
   });
 

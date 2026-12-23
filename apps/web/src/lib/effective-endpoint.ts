@@ -29,12 +29,8 @@ export function effectiveEndpointUrl(
   const originAndPath = `${parsed.origin}${parsed.pathname.replace(/\/+$/, '')}`;
   const versioned = VERSIONED_PATH.test(parsed.pathname.replace(/\/+$/, ''));
 
-  if (harnessId === 'claude') {
-    // Anthropic SDK appends `/v1/messages` verbatim to ANTHROPIC_BASE_URL.
-    return `${originAndPath}/v1/messages`;
-  }
-  if (harnessId === 'claude-desktop') {
-    // ClaudeDesktopAdapter strips a trailing `/v1` before writing inferenceGatewayBaseUrl.
+  if (harnessId === 'claude' || harnessId === 'claude-desktop') {
+    // Both adapters strip a trailing `/v1` before writing the base URL.
     return `${originAndPath.replace(/\/v1$/i, '')}/v1/messages`;
   }
   if (harnessId === 'codex') {

@@ -287,7 +287,7 @@ export class ClaudeAdapter extends BaseAdapter implements HarnessAdapter {
   }
 
   envVars(profile: AdapterProfile): Record<string, string> {
-    const vars: Record<string, string> = { [BASE_URL_VAR]: profile.baseUrl };
+    const vars: Record<string, string> = { [BASE_URL_VAR]: anthropicBaseUrl(profile.baseUrl) };
     vars[this.authVar(profile)] = profile.apiKey;
     if (isClaudeListMode(profile)) {
       const options = buildClaudePickerOptions(profile);
@@ -324,7 +324,7 @@ export class ClaudeAdapter extends BaseAdapter implements HarnessAdapter {
     const env = ensureObject(settings, 'env');
     const authVar = this.authVar(profile);
 
-    env[BASE_URL_VAR] = profile.baseUrl;
+    env[BASE_URL_VAR] = anthropicBaseUrl(profile.baseUrl);
     env[authVar] = profile.apiKey;
     // Leaving the other credential variable behind makes Claude Code pick the wrong one.
     for (const candidate of AUTH_VARS) {
@@ -496,6 +496,11 @@ export class ClaudeAdapter extends BaseAdapter implements HarnessAdapter {
     const configured = profile.extras.authVar;
     return AUTH_VARS.includes(configured as (typeof AUTH_VARS)[number]) ? configured : AUTH_VARS[0];
   }
+}
+
+// Anthropic SDK appends `/v1/messages` verbatim, so a trailing `/v1` would double it.
+function anthropicBaseUrl(value: string): string {
+  return value.trim().replace(/\/+$/, '').replace(/\/v1$/i, '');
 }
 
 function withOneM(value: string, enabled: string | undefined): string {
