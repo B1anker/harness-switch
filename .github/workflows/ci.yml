@@ -36,12 +36,15 @@ jobs:
 
   # The README promises macOS and Windows; the file-permission, ownership and daemon
   # code is where the platforms differ, so the test suite has to run on them too.
+  # Pin the Intel label: macos-latest now targets arm64, whose hosted pool drops
+  # jobs after a 15-minute queue ("not acquired by Runner"), while the Intel image
+  # still exercises the Darwin code paths reliably.
   test-platforms:
     name: test (${{ matrix.os }})
     strategy:
       fail-fast: false
       matrix:
-        os: [macos-latest, windows-latest]
+        os: [macos-15-intel, windows-latest]
     runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@v4
