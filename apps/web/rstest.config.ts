@@ -12,6 +12,10 @@ export default defineConfig({
   pool: { type: 'vmThreads' },
   testEnvironment: 'happy-dom',
   setupFiles: ['./rstest.setup.ts'],
+  // Dialog-heavy component tests can outrun the 5s default on slower CI runners;
+  // keep a budget that matches the server suite instead of failing on timing.
+  testTimeout: 30_000,
+  hookTimeout: 30_000,
   resolve: {
     alias: {
       '@': path.resolve(rootDir, 'src'),

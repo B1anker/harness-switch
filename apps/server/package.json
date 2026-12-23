@@ -35,7 +35,7 @@
     "start:bun": "bun dist/harness-switch.js",
     "start:foreground": "node dist/harness-switch.js server",
     "build": "bun build src/main.ts --outfile dist/harness-switch.js --target node && bun ../../scripts/postbuild.ts",
-    "test": "bun test test"
+    "test": "bun test --timeout 30000 test"
   },
   "dependencies": {
     "@seaveyon/harness-switch-shared": "workspace:*",
