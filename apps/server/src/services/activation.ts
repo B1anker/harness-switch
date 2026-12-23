@@ -192,8 +192,8 @@ export class ActivationService implements IActivationService {
     const adapter = this.adapters.get(harness);
     this.toolModels.assertCollectionScope(harness);
     adapter.validate?.(profile);
-    const targets = adapter.targets();
-    return this.toWrites(targets, adapter.render(profile, this.readCurrent(targets)));
+    const targets = adapter.targets(profile);
+    return this.toWrites(targets, adapter.render(profile, this.readCurrent(targets)), adapter);
   }
 
   commitFavorite(
@@ -380,11 +380,12 @@ export class ActivationService implements IActivationService {
       name,
       modelItemId,
     );
-    const targets = this.adapters.get(harness).targets();
+    const adapter = this.adapters.get(harness);
+    const targets = adapter.targets(profile);
     const current = this.readCurrent(targets);
     return this.expectedNamedWrites(harness, name, toolModelId, toolModelItemId).flatMap(
       ({ key, content }) => {
-        const target = this.requireTarget(targets, key);
+        const target = this.requireTarget(targets, key, adapter);
         if (target.untracked) {
           return [];
         }
@@ -701,7 +702,7 @@ export class ActivationService implements IActivationService {
     const adapter = this.adapters.get(harness);
     this.toolModels.assertCollectionScope(harness);
     const { profile, toolModelItemId } = this.execution(harness, name, modelItemId, bindingId);
-    const targets = adapter.targets();
+    const targets = adapter.targets(profile);
     let current = this.readCurrent(targets);
     if (harness === 'pi' && adapter.renderToolModels) {
       // Every applied model is re-merged so a launch of one item never drops its siblings,
@@ -793,15 +794,24 @@ export class ActivationService implements IActivationService {
     }
   }
 
-  private toWrites(targets: AdapterTarget[], rendered: Record<string, string>): PlannedWrite[] {
+  private toWrites(
+    targets: AdapterTarget[],
+    rendered: Record<string, string>,
+    adapter?: HarnessAdapter,
+  ): PlannedWrite[] {
     return Object.entries(rendered).map(([key, content]) => {
-      const target = this.requireTarget(targets, key);
+      const target = this.requireTarget(targets, key, adapter);
       return { key: target.key, path: target.path, format: target.format, content };
     });
   }
 
-  private requireTarget(targets: AdapterTarget[], key: string): AdapterTarget {
-    const target = targets.find((candidate) => candidate.key === key);
+  private requireTarget(
+    targets: AdapterTarget[],
+    key: string,
+    adapter?: HarnessAdapter,
+  ): AdapterTarget {
+    const target =
+      targets.find((candidate) => candidate.key === key) ?? adapter?.resolveTarget?.(key);
     if (!target) {
       throw new HttpError(500, `adapter produced unknown target ${key}`, {
         code: ERROR_CODES.adapterUnknownTarget,

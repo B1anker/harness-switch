@@ -535,7 +535,7 @@ test('references prevent deleting unused provider endpoints and linked favorites
   );
   await expectResponseError(
     await app.patch(`/api/providers/${provider.id}`, {
-      endpoints: [{ key: 'other', baseUrl: 'https://example.com' }],
+      endpoints: [{ key: 'other', baseUrl: 'https://other.example.com' }],
     }),
     ERROR_CODES.favoriteEndpointMissing,
   );
@@ -549,6 +549,15 @@ test('references prevent deleting unused provider endpoints and linked favorites
     }),
     ERROR_CODES.favoriteInUse,
   );
+  // Renaming an endpoint key while keeping its baseUrl automatically migrates template references.
+  const renamed = await app.patch(`/api/providers/${provider.id}`, {
+    endpoints: [{ key: 'renamed', baseUrl: 'https://example.com' }],
+  });
+  expect(renamed.status).toBe(200);
+  const migratedFavorite = (
+    await app.json<{ data: ModelFavorite[] }>('/api/model-favorites')
+  ).data.find((entry) => entry.id === favorite.id)!;
+  expect(migratedFavorite.connections[0]!.endpointKey).toBe('renamed');
 });
 
 test('detaching an active profile preserves its configuration and activation, then allows template deletion', async () => {

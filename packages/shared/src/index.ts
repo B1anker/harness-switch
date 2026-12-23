@@ -39,12 +39,16 @@ export {
   type Language,
 } from './locales';
 export * from './model-favorites';
-export type { HarnessPreset, ProviderPreset } from './provider-presets';
+export type { HarnessPreset, ProviderEndpointLike, ProviderPreset } from './provider-presets';
 export {
+  effectiveConnectionProtocols,
   harnessPresets,
   PROVIDER_PRESETS,
+  presetProtocolForUrl,
   providerPresetById,
   providerPresetSchema,
+  resolveConnectionForHarness,
+  resolveFavoriteForHarness,
 } from './provider-presets';
 export * from './run';
 export type {

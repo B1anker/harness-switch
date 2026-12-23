@@ -1,17 +1,17 @@
 import {
-  connectionProtocols,
   type FavoriteInput,
   favoriteEffortSchema,
   HARNESS_EFFORT_RULES,
   type HarnessId,
+  resolveConnectionForHarness,
   resolveFavorite,
-  supportsToolModels,
 } from '@seaveyon/harness-switch-shared';
 import { type Dispatch, type SetStateAction, useState } from 'react';
 import { Button } from '@/components/ui/button';
 import { RadioGroup, RadioGroupItem } from '@/components/ui/radio-group';
 import { TabList, TabPanel } from '@/components/ui/tabs';
 import { useTranslation } from '@/lib/i18n';
+import { useAppStore } from '@/stores/app-store';
 import { FavoriteSelect } from '../fields';
 import { modelGroups } from './model-groups';
 import { ModelSelectionGroups } from './model-selection-groups';
@@ -25,9 +25,11 @@ export function ToolBindings({
   setDraft: Dispatch<SetStateAction<FavoriteInput>>;
 }) {
   const { t } = useTranslation();
+  const providers = useAppStore((state) => state.providers);
   const [tool, setTool] = useState<HarnessId>('claude');
   const binding = draft.toolBindings?.[tool] ?? {};
-  const multi = supportsToolModels(tool);
+  const claudeTiers = tool === 'claude' && binding.mode === 'tiers';
+  const multi = !claudeTiers;
   const requiredProtocol =
     tool === 'claude' || tool === 'claude-desktop'
       ? 'anthropic-messages'
@@ -37,7 +39,14 @@ export function ToolBindings({
   const groups = modelGroups(draft.connections).filter(
     ([connection]) =>
       connection &&
-      (multi || (requiredProtocol && connectionProtocols(connection).includes(requiredProtocol))),
+      (!requiredProtocol ||
+        Boolean(
+          resolveConnectionForHarness(
+            connection,
+            tool,
+            providers?.find((provider) => provider.id === connection.providerId),
+          ).protocol,
+        )),
   );
   const templateDefault = draft.connections.find(
     (connection) => connection.id === draft.defaultConnectionId,
@@ -51,7 +60,10 @@ export function ToolBindings({
   const candidates = (multi ? groups.flat() : group).filter((entry) => entry.requestModelId);
   const options = candidates.map((entry) => ({
     value: entry.id,
-    label: multi ? `${entry.label} / ${entry.requestModelId}` : entry.requestModelId,
+    label:
+      multi && groups.length > 1
+        ? `${entry.label} / ${entry.requestModelId}`
+        : entry.requestModelId,
   }));
   const defaultId = binding.defaultModelId ?? draft.defaultConnectionId;
   const defaultModel = candidates.find((entry) => entry.id === defaultId);
@@ -59,13 +71,16 @@ export function ToolBindings({
   const supportedEfforts =
     facts?.reasoningSupported === false ? [] : facts?.supportedReasoningEfforts;
   const selectedIds = binding.modelIds ?? candidates.map((entry) => entry.id);
-  const claudeTiers = tool === 'claude' && binding.mode === 'tiers';
   const change = (patch: Partial<typeof binding>) =>
     setDraft((current) => ({
       ...current,
       toolBindings: {
         ...current.toolBindings,
-        [tool]: { ...current.toolBindings?.[tool], ...patch },
+        [tool]: {
+          ...current.toolBindings?.[tool],
+          ...(multi ? { connectionId: undefined } : {}),
+          ...patch,
+        },
       },
     }));
   return (
@@ -88,7 +103,7 @@ export function ToolBindings({
         {(item) => t(`favorites.scheme.tools.${item.id}`)}
       </TabList>
       <TabPanel idPrefix="template-tools" value={tool} className="space-y-5">
-        {!multi ? (
+        {!multi || (!groups.length && requiredProtocol) ? (
           <ToolConnectionPicker
             draft={draft}
             setDraft={setDraft}
@@ -120,7 +135,21 @@ export function ToolBindings({
               <>
                 <RadioGroup
                   value={binding.mode ?? 'default'}
-                  onValueChange={(mode) => change({ mode: mode === 'tiers' ? 'tiers' : 'default' })}
+                  onValueChange={(mode) => {
+                    if (mode === 'tiers') {
+                      const fallbackGroup =
+                        groups.find((entry) => entry.some((item) => item.id === defaultId)) ??
+                        groups[0];
+                      const nextConnectionId =
+                        fallbackGroup?.[0]?.groupId ?? fallbackGroup?.[0]?.id;
+                      change({
+                        mode: 'tiers',
+                        connectionId: nextConnectionId,
+                      });
+                    } else {
+                      change({ mode: 'default', connectionId: undefined, tiers: undefined });
+                    }
+                  }}
                 >
                   {(['default', 'tiers'] as const).map((mode) => (
                     <label key={mode} className="flex items-center gap-3 text-sm">

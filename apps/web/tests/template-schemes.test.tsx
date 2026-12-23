@@ -136,7 +136,8 @@ test('Codex explains incompatible routes and can enable Responses on the same co
   expect(screen.getByText(/Codex 需要 openai-responses 协议/)).toBeVisible();
   expect(screen.queryByRole('combobox', { name: '使用连接' })).toBeNull();
   fireEvent.click(screen.getByRole('button', { name: '在 route 上启用 openai-responses' }));
-  expect(screen.getByRole('combobox', { name: '使用连接' })).toHaveTextContent('route');
+  expect(screen.getByRole('combobox', { name: '启动默认模型' })).toHaveTextContent('vendor/main');
+  expect(screen.queryByRole('combobox', { name: '使用连接' })).toBeNull();
   fireEvent.click(screen.getByRole('button', { name: '保存模板' }));
   await waitFor(() => expect(actions.saveFavorite).toHaveLength(1));
   const saved = actions.saveFavorite[0]![0] as FavoriteInput;
@@ -333,4 +334,35 @@ test('Pi template adaptation selects multiple models and an independent default'
   const saved = actions.saveFavorite[0]![0] as FavoriteInput;
   expect(saved.toolBindings?.pi?.defaultModelId).toBe(saved.connections[1]!.id);
   expect(saved.toolBindings?.pi?.modelIds).toBeUndefined();
+});
+
+test('Claude Code, Claude Desktop, and Codex select models across multiple providers in template editor', async () => {
+  const favorite = favoriteFixture('daily', 'vendor/main');
+  favorite.connections[0]!.label = 'Provider A';
+  favorite.connections[0]!.protocols = ['anthropic-messages', 'openai-responses'];
+  favorite.connections.push({
+    ...favorite.connections[0]!,
+    id: '00000000-0000-4000-8000-0000000000ee',
+    groupId: '00000000-0000-4000-8000-0000000000ef',
+    providerId: 'provider-b',
+    label: 'Provider B',
+    requestModelId: 'vendor/second',
+    protocols: ['anthropic-messages', 'openai-responses'],
+  });
+  const actions = stubStoreActions(['saveFavorite', 'loadFavoriteCatalog']);
+  renderWithI18n(<FavoriteEditor favorite={favorite} onClose={() => undefined} />);
+
+  for (const tabName of ['Claude Code', 'Claude Desktop', 'Codex']) {
+    fireEvent.click(screen.getByRole('tab', { name: tabName }));
+    const panel = screen.getByRole('tabpanel', { name: tabName });
+    expect(screen.queryByRole('combobox', { name: '使用连接' })).toBeNull();
+    expect(panel.querySelectorAll('button[role="checkbox"]').length).toBeGreaterThanOrEqual(2);
+  }
+
+  fireEvent.click(screen.getByRole('combobox', { name: '启动默认模型' }));
+  fireEvent.click(await screen.findByRole('option', { name: 'Provider B / vendor/second' }));
+  fireEvent.click(screen.getByRole('button', { name: '保存模板' }));
+  await waitFor(() => expect(actions.saveFavorite).toHaveLength(1));
+  const saved = actions.saveFavorite[0]![0] as FavoriteInput;
+  expect(saved.toolBindings?.codex?.defaultModelId).toBe('00000000-0000-4000-8000-0000000000ee');
 });

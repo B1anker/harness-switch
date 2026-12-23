@@ -1,6 +1,16 @@
 import { z } from 'zod';
 import type { HarnessId } from './harnesses';
-import { type FavoriteProtocol, favoriteProtocolSchema, modelFactsSchema } from './model-favorites';
+import {
+  connectionProtocols,
+  FAVORITE_PROTOCOL_SUPPORT,
+  type FavoriteConnection,
+  type FavoriteInput,
+  type FavoriteProtocol,
+  favoriteProtocolSchema,
+  modelFactsSchema,
+  pickProtocolForHarness,
+  syncConnectionProtocols,
+} from './model-favorites';
 
 /**
  * Curated provider presets for the favorite editor (spec: favorite-editor-ux §6.1).
@@ -213,6 +223,98 @@ export const PROVIDER_PRESETS: ProviderPreset[] = z.array(providerPresetSchema).
 
 export function providerPresetById(id: string): ProviderPreset | undefined {
   return PROVIDER_PRESETS.find((preset) => preset.id === id);
+}
+
+export function presetProtocolForUrl(baseUrl: string): FavoriteProtocol | undefined {
+  const target = baseUrl.replace(/\/+$/, '');
+  return PROVIDER_PRESETS.flatMap((preset) => preset.endpoints).find(
+    (endpoint) => endpoint.baseUrl.replace(/\/+$/, '') === target,
+  )?.protocol;
+}
+
+export type ProviderEndpointLike = {
+  id: string;
+  endpoints: ReadonlyArray<{ key: string; baseUrl: string }>;
+};
+
+function endpointInferredProtocol(endpoint: {
+  key: string;
+  baseUrl: string;
+}): FavoriteProtocol | undefined {
+  return (
+    presetProtocolForUrl(endpoint.baseUrl) ??
+    (endpoint.key === 'anthropic' ? 'anthropic-messages' : undefined)
+  );
+}
+
+/**
+ * All protocols a template connection can speak, including sibling endpoints on the same
+ * vault provider (e.g. Zhipu/DeepSeek/Kimi having separate OpenAI and Anthropic URLs).
+ */
+export function effectiveConnectionProtocols(
+  connection: Pick<FavoriteConnection, 'protocol' | 'protocols'>,
+  provider?: ProviderEndpointLike,
+): FavoriteProtocol[] {
+  const protocols = new Set<FavoriteProtocol>(connectionProtocols(connection));
+  for (const endpoint of provider?.endpoints ?? []) {
+    const inferred = endpointInferredProtocol(endpoint);
+    if (inferred) {
+      protocols.add(inferred);
+    }
+  }
+  return [...protocols];
+}
+
+/**
+ * Resolve the protocol and vault endpoint key for a specific harness, falling back to a
+ * compatible sibling endpoint on the same provider when the provider splits protocols by URL.
+ */
+export function resolveConnectionForHarness(
+  connection: Pick<FavoriteConnection, 'endpointKey' | 'protocol' | 'protocols'>,
+  harness: HarnessId,
+  provider?: ProviderEndpointLike,
+): { protocol: FavoriteProtocol | undefined; endpointKey: string } {
+  const direct = pickProtocolForHarness(connection, harness);
+  if (direct) {
+    return { protocol: direct, endpointKey: connection.endpointKey };
+  }
+  const supported = FAVORITE_PROTOCOL_SUPPORT[harness];
+  for (const endpoint of provider?.endpoints ?? []) {
+    const inferred = endpointInferredProtocol(endpoint);
+    if (inferred && (supported as readonly FavoriteProtocol[]).includes(inferred)) {
+      return { protocol: inferred, endpointKey: endpoint.key };
+    }
+  }
+  return { protocol: undefined, endpointKey: connection.endpointKey };
+}
+
+/**
+ * Return a view of `favorite` whose connections have their `endpointKey` and `protocols`
+ * resolved for `harness` using sibling endpoints on the same vault provider when needed.
+ */
+export function resolveFavoriteForHarness<T extends FavoriteInput>(
+  favorite: T,
+  harness: HarnessId,
+  providers?: ReadonlyArray<ProviderEndpointLike>,
+): T {
+  if (!providers?.length) {
+    return favorite;
+  }
+  let changed = false;
+  const connections = favorite.connections.map((entry) => {
+    const provider = providers.find((candidate) => candidate.id === entry.providerId);
+    const resolved = resolveConnectionForHarness(entry, harness, provider);
+    if (!resolved.protocol || resolved.endpointKey === entry.endpointKey) {
+      return entry;
+    }
+    changed = true;
+    return {
+      ...entry,
+      endpointKey: resolved.endpointKey,
+      ...syncConnectionProtocols([resolved.protocol]),
+    };
+  });
+  return changed ? { ...favorite, connections } : favorite;
 }
 
 export type HarnessPreset = {

@@ -83,27 +83,70 @@ export class ProviderService implements IProviderService {
   ) {}
 
   update(id: string, input: UpdateProviderRequest): ProviderMutationResponse {
-    const references = this.favorites
+    const previous = this.vault.get(id);
+    const remapped = new Map<string, string>();
+    const referencingFavorites = this.favorites
       .list()
-      .flatMap((favorite) =>
-        favorite.connections.filter((connection) => connection.providerId === id),
+      .filter((favorite) =>
+        favorite.connections.some((connection) => connection.providerId === id),
       );
-    if (
-      input.endpoints &&
-      references.some(
-        (connection) =>
-          !input.endpoints!.some((endpoint) => endpoint.key === connection.endpointKey),
-      )
-    ) {
-      throw new HttpError(409, ERROR_CODES.favoriteEndpointMissing, {
-        code: ERROR_CODES.favoriteEndpointMissing,
-      });
+    if (input.endpoints) {
+      const nextKeys = new Set(input.endpoints.map((endpoint) => endpoint.key));
+      const missingKeys = new Set(
+        referencingFavorites
+          .flatMap((favorite) => favorite.connections)
+          .filter(
+            (connection) => connection.providerId === id && !nextKeys.has(connection.endpointKey),
+          )
+          .map((connection) => connection.endpointKey),
+      );
+      for (const oldKey of missingKeys) {
+        const oldEndpoint = previous.endpoints.find((endpoint) => endpoint.key === oldKey);
+        const byUrl = oldEndpoint
+          ? input.endpoints.filter((endpoint) => endpoint.baseUrl === oldEndpoint.baseUrl)
+          : [];
+        if (byUrl.length === 1) {
+          remapped.set(oldKey, byUrl[0]!.key);
+        } else {
+          throw new HttpError(409, ERROR_CODES.favoriteEndpointMissing, {
+            code: ERROR_CODES.favoriteEndpointMissing,
+          });
+        }
+      }
     }
     const { provider, affected } = this.vault.update(id, input);
 
+    if (remapped.size > 0) {
+      for (const favorite of referencingFavorites) {
+        const changed = favorite.connections.some(
+          (connection) => connection.providerId === id && remapped.has(connection.endpointKey),
+        );
+        if (!changed) {
+          continue;
+        }
+        this.favorites.update(
+          favorite.id,
+          {
+            ...favorite,
+            connections: favorite.connections.map((connection) =>
+              connection.providerId === id && remapped.has(connection.endpointKey)
+                ? { ...connection, endpointKey: remapped.get(connection.endpointKey)! }
+                : connection,
+            ),
+          },
+          favorite.revision,
+        );
+      }
+    }
+
     // Refresh the cached credential/base URL of every referencing profile so the
     // store stays a faithful mirror of the vault (single write for all of them).
-    this.profiles.sweepVaultCache(id, this.vault.decrypt(id), provider.endpoints);
+    this.profiles.sweepVaultCache(
+      id,
+      this.vault.decrypt(id),
+      provider.endpoints,
+      remapped.size > 0 ? remapped : undefined,
+    );
 
     // Re-apply every ACTIVE profile that references this provider so the live files
     // reflect the rotation/endpoint change immediately. Failures are reported, never

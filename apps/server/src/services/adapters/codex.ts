@@ -187,6 +187,41 @@ export class CodexAdapter extends BaseAdapter implements HarnessAdapter {
       delete config.model_reasoning_effort;
     }
 
+    this.mergeProviderEntry(config, profile);
+
+    const rendered: RenderedFiles = {};
+    const catalogPath = join(this.environment.harnessHomes.codex, 'harness-switch-models.json');
+    if (profile.extras.modelCatalog) {
+      rendered[CATALOG] = stringifyJson(codexCatalog(profile.extras.modelCatalog));
+      config.model_catalog_json = catalogPath;
+    } else if (config.model_catalog_json === catalogPath) {
+      delete config.model_catalog_json;
+    }
+    rendered[CONFIG] = rewriteToml(current[CONFIG], config);
+    if (mode === 'openai_auth') {
+      const auth = parseJsonObject(current[AUTH]);
+      auth[DEFAULT_ENV_KEY] = profile.apiKey;
+      rendered[AUTH] = stringifyJson(auth);
+    }
+    return rendered;
+  }
+
+  /** Merge additional `[model_providers.*]` entries without changing the active `model_provider`. */
+  renderAdditionalProviders(
+    baseConfigToml: string,
+    currentConfigToml: string | undefined,
+    profiles: AdapterProfile[],
+  ): string {
+    const config = parseTomlObject(baseConfigToml);
+    for (const profile of profiles) {
+      this.mergeProviderEntry(config, profile);
+    }
+    return rewriteToml(currentConfigToml, config);
+  }
+
+  private mergeProviderEntry(config: ReturnType<typeof parseTomlObject>, profile: AdapterProfile) {
+    const providerId = this.providerId(profile);
+    const mode = this.authMode(profile);
     const providers = ensureObject(config, 'model_providers');
     const provider = ensureObject(providers, providerId);
     provider.name = profile.name;
@@ -207,22 +242,6 @@ export class CodexAdapter extends BaseAdapter implements HarnessAdapter {
     } else {
       provider.requires_openai_auth = true;
     }
-
-    const rendered: RenderedFiles = {};
-    const catalogPath = join(this.environment.harnessHomes.codex, 'harness-switch-models.json');
-    if (profile.extras.modelCatalog) {
-      rendered[CATALOG] = stringifyJson(codexCatalog(profile.extras.modelCatalog));
-      config.model_catalog_json = catalogPath;
-    } else if (config.model_catalog_json === catalogPath) {
-      delete config.model_catalog_json;
-    }
-    rendered[CONFIG] = rewriteToml(current[CONFIG], config);
-    if (mode === 'openai_auth') {
-      const auth = parseJsonObject(current[AUTH]);
-      auth[DEFAULT_ENV_KEY] = profile.apiKey;
-      rendered[AUTH] = stringifyJson(auth);
-    }
-    return rendered;
   }
 
   renderOfficial(_profile: AdapterProfile | undefined, current: CurrentFiles): RenderedFiles {

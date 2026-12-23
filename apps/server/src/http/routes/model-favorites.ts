@@ -10,6 +10,7 @@ import {
   HARNESS_IDS,
   harnessIdSchema,
   overwritePreviewRequestSchema,
+  resolveFavoriteForHarness,
   updateFavoriteRequestSchema,
 } from '@seaveyon/harness-switch-shared';
 import { Hono } from 'hono';
@@ -23,6 +24,7 @@ import { IModelFavoriteApplyService } from '../../services/model-favorite-apply'
 import { IModelFavoriteStore } from '../../services/model-favorite-store';
 import { IProfileService } from '../../services/profiles';
 import { IToolModelsService } from '../../services/tool-models';
+import { IVaultService } from '../../services/vault';
 import { param } from '../params';
 import { readJsonBody, readOptionalJsonBody } from '../validate';
 
@@ -33,6 +35,7 @@ export function createModelFavoriteRoutes(services: InstantiationService): Hono 
   const apply = services.get(IModelFavoriteApplyService);
   const adapters = services.get(IAdapterRegistry);
   const profiles = services.get(IProfileService);
+  const vault = services.get(IVaultService);
   const toolModels = services.get(IToolModelsService);
   const backups = services.get(IFavoriteBackupService);
   const environment = services.get(IEnvironmentService);
@@ -135,16 +138,20 @@ export function createModelFavoriteRoutes(services: InstantiationService): Hono 
   });
   app.get('/:id/targets', (c) => {
     const favorite = store.get(param(c, 'id'));
+    const providers = vault.list();
     return c.json({
       code: FAVORITE_CODES.result,
-      data: HARNESS_IDS.map((harness) => ({
-        harness,
-        protocols: adapters.get(harness).favoriteSupport,
-        connections: favorite.connections.map((connection) => ({
-          id: connection.id,
-          projection: adapters.get(harness).projectFavorite(favorite, connection),
-        })),
-      })),
+      data: HARNESS_IDS.map((harness) => {
+        const resolved = resolveFavoriteForHarness(favorite, harness, providers);
+        return {
+          harness,
+          protocols: adapters.get(harness).favoriteSupport,
+          connections: resolved.connections.map((connection) => ({
+            id: connection.id,
+            projection: adapters.get(harness).projectFavorite(resolved, connection),
+          })),
+        };
+      }),
     });
   });
   return app;
