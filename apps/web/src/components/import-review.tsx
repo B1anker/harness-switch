@@ -30,7 +30,7 @@ import {
   SelectValue,
 } from '@/components/ui/select';
 import { useTranslation } from '@/lib/i18n';
-import { type MessageLine, messageLine } from '@/lib/messages';
+import { lineText, type MessageLine, messageLine } from '@/lib/messages';
 
 type ImportReviewProps = {
   preview: TransferPreview;
@@ -132,6 +132,19 @@ export function ImportReview({
         </div>
       ) : null}
 
+      {preview.brokenFavoriteLinks?.length ? (
+        <div className="space-y-1 rounded-xl bg-amber-500/10 px-3 py-2 text-xs leading-relaxed text-amber-700 dark:text-amber-300">
+          <p>{t('transfer.brokenFavoriteLinks', { count: preview.brokenFavoriteLinks.length })}</p>
+          <ul className="list-disc space-y-0.5 pl-5">
+            {preview.brokenFavoriteLinks.map((item) => (
+              <li key={`${item.harness}/${item.profile}/${item.code}`}>
+                {lineText(t, messageLine({ code: item.code, data: item.data }))}
+              </li>
+            ))}
+          </ul>
+        </div>
+      ) : null}
+
       {activationEffect ? (
         <div className="rounded-xl border border-amber-500/30 bg-amber-500/5 px-3 py-2 text-xs leading-relaxed text-amber-700 dark:text-amber-300">
           {activationEffect}
@@ -207,6 +220,32 @@ export function ImportReview({
           </AlertDialogFooter>
         </AlertDialogContent>
       </AlertDialog>
+    </div>
+  );
+}
+
+/**
+ * Offered when the preview was rejected only because some profiles reference template
+ * data missing from the backup. The person chooses whether to keep those profiles as
+ * independent profiles; nothing is dropped implicitly.
+ */
+export function RepairBrokenLinksPrompt({
+  pending,
+  onRepair,
+}: {
+  pending: boolean;
+  onRepair: () => void;
+}) {
+  const { t } = useTranslation();
+  return (
+    <div className="space-y-2 rounded-lg border border-amber-500/40 bg-amber-500/10 p-3 text-sm">
+      <p className="leading-relaxed text-amber-700 dark:text-amber-300">
+        {t('transfer.importIndependentHint')}
+      </p>
+      <Button type="button" variant="outline" disabled={pending} onClick={onRepair}>
+        <Upload />
+        {t('transfer.importIndependent')}
+      </Button>
     </div>
   );
 }

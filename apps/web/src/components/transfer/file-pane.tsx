@@ -1,7 +1,11 @@
 import type { TransferEnvelope, TransferPreview } from '@seaveyon/harness-switch-shared';
 import { Download, FileLock2, Upload } from 'lucide-react';
 import { useRef, useState } from 'react';
-import { buildImportNotice, ImportReview } from '@/components/import-review';
+import {
+  buildImportNotice,
+  ImportReview,
+  RepairBrokenLinksPrompt,
+} from '@/components/import-review';
 import { Button } from '@/components/ui/button';
 import { Checkbox } from '@/components/ui/checkbox';
 import { Input } from '@/components/ui/input';
@@ -44,7 +48,13 @@ export function FilePane({ onDone }: { onDone: () => void }) {
     fetchPreview: (options) =>
       api<TransferPreview>(transferPath.preview, {
         method: 'POST',
-        body: JSON.stringify({ envelope, passphrase: importPassphrase, ...options }),
+        body: JSON.stringify({
+          envelope,
+          passphrase: importPassphrase,
+          conflictPolicy: options.conflictPolicy,
+          restoreActive: options.restoreActive,
+          ...(options.dropBrokenFavoriteLinks ? { dropBrokenFavoriteLinks: true } : {}),
+        }),
       }),
     runImport: (options) =>
       api(transferPath.import, {
@@ -52,8 +62,10 @@ export function FilePane({ onDone }: { onDone: () => void }) {
         body: JSON.stringify({
           envelope,
           passphrase: importPassphrase,
-          ...options,
+          conflictPolicy: options.conflictPolicy,
+          restoreActive: options.restoreActive,
           migrateCodexLoginCache: true,
+          ...(options.dropBrokenFavoriteLinks ? { dropBrokenFavoriteLinks: true } : {}),
         }),
       }),
     onImported: async (result) => {
@@ -258,6 +270,12 @@ export function FilePane({ onDone }: { onDone: () => void }) {
 
       {message ? <p className="text-sm text-emerald-600 dark:text-emerald-400">{message}</p> : null}
       {error ? <p className="text-sm text-destructive">{lineText(t, error)}</p> : null}
+      {transfer.repairableError ? (
+        <RepairBrokenLinksPrompt
+          pending={transfer.pending !== null}
+          onRepair={() => void transfer.importIndependently()}
+        />
+      ) : null}
     </div>
   );
 }

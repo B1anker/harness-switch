@@ -184,6 +184,7 @@ export type {
   TargetFilesResponse,
   TargetSpec,
   ToolModelOption,
+  TransferBrokenFavoriteLink,
   TransferConflict,
   TransferConflictPolicy,
   TransferEnvelope,

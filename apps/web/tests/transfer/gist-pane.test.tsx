@@ -272,6 +272,114 @@ test('shows specific favorite validation details and can retry the check', async
   expect(attempts).toBe(2);
 });
 
+test('offers importing independent profiles when favorite links are broken', async () => {
+  let previews = 0;
+  let pullBody: Record<string, unknown> | undefined;
+  const { handler, requests } = recordRequests(
+    routes({
+      '/api/github/status': { connected: true, username: 'octocat', gistId: 'gist_1234567890' },
+      '/api/github/pull/preview': (_url: string, init: RequestInit) => {
+        previews += 1;
+        const request = JSON.parse(String(init.body ?? '{}')) as {
+          conflictPolicy?: 'skip' | 'overwrite';
+          restoreActive?: boolean;
+          dropBrokenFavoriteLinks?: boolean;
+        };
+        if (!request.dropBrokenFavoriteLinks) {
+          return status(400, {
+            code: ERROR_CODES.transferFavoriteConnectionMissing,
+            data: {
+              profile: 'dsh/cpa-agent-router',
+              favorite: 'cpa',
+              connection: 'd971ac94-33ac-48f7-9aef-8160f4369c39',
+            },
+          });
+        }
+        return {
+          gistUpdatedAt: '2026-08-28T12:00:00Z',
+          preview: {
+            exportedAt: '2026-08-28T11:59:00Z',
+            profileCount: 1,
+            providerCount: 1,
+            harnesses: [{ harness: 'dsh', profiles: 1 }],
+            conflicts: [],
+            activeCount: 0,
+            conflictPolicy: request.conflictPolicy ?? 'skip',
+            restoreActive: request.restoreActive === true,
+            dropBrokenFavoriteLinks: true,
+            brokenFavoriteLinks: [
+              {
+                harness: 'dsh',
+                profile: 'cpa-agent-router',
+                code: ERROR_CODES.transferFavoriteConnectionMissing,
+                data: {
+                  profile: 'dsh/cpa-agent-router',
+                  favorite: 'cpa',
+                  connection: 'd971ac94-33ac-48f7-9aef-8160f4369c39',
+                },
+              },
+            ],
+            codexActivationAuthEffect: 'none',
+            codexLoginCache: { available: false, targetExists: false, migrationNeeded: false },
+          },
+        };
+      },
+      '/api/github/pull': (_url: string, init: RequestInit) => {
+        pullBody = JSON.parse(String(init.body ?? '{}'));
+        return {
+          ok: true,
+          imported: 1,
+          overwritten: 0,
+          skipped: 0,
+          providersCopied: 1,
+          activeRestored: 0,
+          codexLoginCacheMigrated: false,
+          warnings: [],
+        };
+      },
+    }),
+  );
+  stubFetch(handler);
+
+  render(<GistPane onDone={() => {}} />);
+  fireEvent.click(await screen.findByText('从云端拉取'));
+  fireEvent.change(screen.getByPlaceholderText('上传时设置的同步主密码'), {
+    target: { value: 'my-sync-secret' },
+  });
+  fireEvent.click(screen.getByRole('button', { name: /检查云端备份/ }));
+
+  expect(
+    await screen.findByText(
+      /配置 dsh\/cpa-agent-router 关联的模板《cpa》缺少连接 d971ac94-33ac-48f7-9aef-8160f4369c39/,
+    ),
+  ).toBeInTheDocument();
+  expect(screen.queryByText('云端备份检查结果')).toBeNull();
+
+  fireEvent.click(screen.getByRole('button', { name: '仅导入独立配置' }));
+
+  expect(await screen.findByText('云端备份检查结果')).toBeInTheDocument();
+  expect(previews).toBe(2);
+  expect(
+    screen.getByText('将丢弃 1 个损坏的模板关联，以下配置会作为独立配置导入：'),
+  ).toBeInTheDocument();
+  const previewRequests = requests.filter((r) => r.path === '/api/github/pull/preview');
+  expect(JSON.parse(String(previewRequests[1]?.body ?? '{}'))).toMatchObject({
+    dropBrokenFavoriteLinks: true,
+  });
+
+  fireEvent.click(screen.getByRole('button', { name: '确认导入' }));
+  fireEvent.click(await screen.findByRole('button', { name: '安全导入' }));
+
+  await waitFor(() => expect(requests.some((r) => r.path === '/api/github/pull')).toBe(true));
+  expect(pullBody).toMatchObject({
+    passphrase: 'my-sync-secret',
+    conflictPolicy: 'skip',
+    restoreActive: true,
+    migrateCodexLoginCache: true,
+    dropBrokenFavoriteLinks: true,
+  });
+});
+
 test('changing the conflict policy keeps the preview and asks for a re-check', async () => {
   stubFetch(
     routes({
