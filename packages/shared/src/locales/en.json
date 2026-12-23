@@ -780,7 +780,16 @@
       "duplicateActive": "The export file contains a duplicate active profile",
       "activeProfileMissing": "An active profile in the export file references a profile that does not exist",
       "officialActiveInvalid": "The official-login state in the export file is invalid",
-      "codexCacheInvalid": "The Codex login cache in the export file is invalid"
+      "codexCacheInvalid": "The Codex login cache in the export file is invalid",
+      "favoriteVersionConflict": "The backup is version 1 but contains {{count}} favorite/template link(s) (for example {{sample}}); re-export it with a newer version",
+      "duplicateFavorite": "Favorite \"{{favorite}}\" ({{id}}) appears more than once in the backup",
+      "favoriteEndpointMissing": "Favorite \"{{favorite}}\" references provider endpoint {{provider}} / {{endpoint}}, which is missing from the backup",
+      "favoriteMissing": "Profile {{profile}} references favorite {{favorite}}, which is missing from the backup",
+      "favoriteConnectionMissing": "Profile {{profile}} references connection {{connection}} in favorite \"{{favorite}}\", but that connection is missing",
+      "favoriteBaselineProviderMissing": "Profile {{profile}} uses favorite \"{{favorite}}\", whose baseline provider {{provider}} is missing from the backup",
+      "favoriteHarnessMismatch": "Profile {{profile}} ({{harness}}) is linked to a favorite belonging to {{baselineHarness}}",
+      "favoriteProfileProviderMissing": "Profile {{profile}} is linked to favorite \"{{favorite}}\" but has no provider reference",
+      "favoriteProfileProviderUnknown": "Profile {{profile}} references provider {{provider}}, which is missing from the backup"
     },
     "sync": {
       "sourceCodexLoginCacheMissing": "The source user has no usable Codex official login cache",

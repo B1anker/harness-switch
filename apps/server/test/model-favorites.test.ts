@@ -5,6 +5,7 @@ import {
   ERROR_CODES,
   type FavoritePlan,
   type ModelFavorite,
+  type TransferEnvelope,
 } from '@seaveyon/harness-switch-shared';
 import { IActivationService } from '../src/services/activation';
 import { IAdapterRegistry } from '../src/services/adapters';
@@ -688,6 +689,168 @@ test('undo refuses to discard profiles created after a favorite operation', asyn
     );
   expect(() => journal.undo(operation.id)).toThrow();
   expect(app.services.get(IProfileService).get('pi', 'later')).toBeDefined();
+});
+
+type BackupPayload = {
+  version: number;
+  favorites: Array<{
+    id: string;
+    name: string;
+    connections: Array<{ id: string; providerId: string; endpointKey: string }>;
+  }>;
+  providers: Array<{ id: string }>;
+  profiles: Array<{
+    harness: string;
+    name: string;
+    providerId?: string;
+    modelFavorite?: {
+      favoriteId: string;
+      connectionId: string;
+      baseline: { harness: string; providerId: string };
+    };
+  }>;
+};
+
+function rewrapBackup(
+  app: Awaited<ReturnType<typeof createTestApp>>,
+  mutate: (payload: BackupPayload) => void,
+): TransferEnvelope {
+  const transfer = app.services.get(ITransferService);
+  const crypto = app.services.get(ICryptoService);
+  const envelope = transfer.exportAll('test-passphrase', false);
+  const payload = JSON.parse(
+    crypto.open({ salt: envelope.kdf.salt, ...envelope.cipher }, 'test-passphrase'),
+  ) as BackupPayload;
+  mutate(payload);
+  const sealed = crypto.seal(JSON.stringify(payload), 'test-passphrase');
+  return {
+    format: 'harness-switch-encrypted-export',
+    version: 1,
+    kdf: { name: 'scrypt', salt: sealed.salt },
+    cipher: { name: 'aes-256-gcm', iv: sealed.iv, tag: sealed.tag, data: sealed.data },
+  };
+}
+
+test('preview names the exact broken favorite reference in a backup', async () => {
+  const { app, plan, favorite, provider } = await setup();
+  const prepared = await plan();
+  await app.postJson(`/api/model-favorite-plans/${prepared.id}/apply`, {
+    requestId: randomUUID(),
+  });
+  const profileLabel = 'pi/daily';
+  const original = rewrapBackup(app, () => {});
+  const crypto = app.services.get(ICryptoService);
+  const originalPayload = JSON.parse(
+    crypto.open({ salt: original.kdf.salt, ...original.cipher }, 'test-passphrase'),
+  ) as BackupPayload;
+  const link = originalPayload.profiles[0]!.modelFavorite!;
+  const connectionId = link.connectionId;
+  const missingProviderId = randomUUID();
+  const cases: Array<{
+    label: string;
+    code: string;
+    mutate: (payload: BackupPayload) => void;
+    params: Record<string, string | number>;
+  }> = [
+    {
+      label: 'old payload version',
+      code: ERROR_CODES.transferFavoriteVersionConflict,
+      mutate: (payload) => {
+        payload.version = 1;
+      },
+      params: { count: 2, sample: favorite.name },
+    },
+    {
+      label: 'duplicate favorite',
+      code: ERROR_CODES.transferDuplicateFavorite,
+      mutate: (payload) => {
+        payload.favorites.push(structuredClone(payload.favorites[0]!));
+      },
+      params: { favorite: favorite.name, id: favorite.id },
+    },
+    {
+      label: 'missing favorite endpoint',
+      code: ERROR_CODES.transferFavoriteEndpointMissing,
+      mutate: (payload) => {
+        payload.providers = [];
+      },
+      params: { favorite: favorite.name, provider: provider.id, endpoint: 'api' },
+    },
+    {
+      label: 'missing favorite for profile',
+      code: ERROR_CODES.transferFavoriteMissing,
+      mutate: (payload) => {
+        payload.favorites = [];
+      },
+      params: { profile: profileLabel, favorite: link.favoriteId },
+    },
+    {
+      label: 'missing favorite connection',
+      code: ERROR_CODES.transferFavoriteConnectionMissing,
+      mutate: (payload) => {
+        payload.favorites[0]!.connections[0]!.id = randomUUID();
+      },
+      params: { profile: profileLabel, favorite: favorite.name, connection: connectionId },
+    },
+    {
+      label: 'missing baseline provider',
+      code: ERROR_CODES.transferFavoriteBaselineProviderMissing,
+      mutate: (payload) => {
+        payload.profiles[0]!.modelFavorite!.baseline.providerId = missingProviderId;
+      },
+      params: { profile: profileLabel, favorite: favorite.name, provider: missingProviderId },
+    },
+    {
+      label: 'favorite harness mismatch',
+      code: ERROR_CODES.transferFavoriteHarnessMismatch,
+      mutate: (payload) => {
+        payload.profiles[0]!.modelFavorite!.baseline.harness = 'claude';
+      },
+      params: { profile: profileLabel, harness: 'pi', baselineHarness: 'claude' },
+    },
+    {
+      label: 'missing profile provider',
+      code: ERROR_CODES.transferFavoriteProfileProviderMissing,
+      mutate: (payload) => {
+        delete payload.profiles[0]!.providerId;
+      },
+      params: { profile: profileLabel, favorite: favorite.name },
+    },
+    {
+      label: 'unknown profile provider',
+      code: ERROR_CODES.transferFavoriteProfileProviderUnknown,
+      mutate: (payload) => {
+        payload.profiles[0]!.providerId = missingProviderId;
+      },
+      params: { profile: profileLabel, provider: missingProviderId },
+    },
+  ];
+
+  for (const item of cases) {
+    const envelope = rewrapBackup(app, (payload) => {
+      item.mutate(payload);
+    });
+    const response = await app.post('/api/transfer/preview', {
+      envelope,
+      passphrase: 'test-passphrase',
+    });
+    expect(response.status, item.label).toBe(400);
+    const body = (await response.json()) as {
+      code: string;
+      data: Record<string, string | number>;
+      msg: string;
+    };
+    expect(body.code, item.label).toBe(item.code);
+    expect(body.data, item.label).toEqual(item.params);
+    expect(body.msg, item.label).toContain(String(Object.values(item.params)[0]));
+  }
+
+  // The original backup still previews after the failed validation attempts.
+  const retry = await app.post('/api/transfer/preview', {
+    envelope: original,
+    passphrase: 'test-passphrase',
+  });
+  expect(retry.status).toBe(200);
 });
 
 test('v2 preserves remapped relationships, skip keeps target links, and legacy export omits favorites', async () => {

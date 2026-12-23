@@ -234,6 +234,44 @@ test('shows why inspecting the cloud backup failed', async () => {
   expect(screen.queryByText('云端备份检查结果')).toBeNull();
 });
 
+test('shows specific favorite validation details and can retry the check', async () => {
+  let attempts = 0;
+  stubFetch(
+    routes({
+      '/api/github/status': { connected: true, username: 'octocat', gistId: 'gist_1234567890' },
+      '/api/github/pull/preview': () => {
+        attempts += 1;
+        return attempts === 1
+          ? status(400, {
+              code: ERROR_CODES.transferFavoriteVersionConflict,
+              data: { count: 2, sample: 'daily-template' },
+            })
+          : status(400, {
+              code: ERROR_CODES.transferFavoriteMissing,
+              data: { profile: 'pi/daily', favorite: 'favorite-id-123' },
+            });
+      },
+    }),
+  );
+
+  render(<GistPane onDone={() => {}} />);
+  fireEvent.click(await screen.findByText('从云端拉取'));
+  fireEvent.change(screen.getByPlaceholderText('上传时设置的同步主密码'), {
+    target: { value: 'wrong-password' },
+  });
+  fireEvent.click(screen.getByRole('button', { name: /检查云端备份/ }));
+
+  expect(await screen.findByText(/2 项模板收藏.*daily-template/)).toBeInTheDocument();
+  expect(screen.queryByText('云端备份检查结果')).toBeNull();
+
+  fireEvent.click(screen.getByRole('button', { name: /检查云端备份/ }));
+  expect(
+    await screen.findByText(/配置 pi\/daily 关联的模板收藏 favorite-id-123 不在备份中/),
+  ).toBeInTheDocument();
+  expect(screen.queryByText(/2 项模板收藏/)).toBeNull();
+  expect(attempts).toBe(2);
+});
+
 test('changing the conflict policy keeps the preview and asks for a re-check', async () => {
   stubFetch(
     routes({
