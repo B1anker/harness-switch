@@ -1,8 +1,9 @@
 import { beforeEach, expect, test } from '@rstest/core';
+import { ERROR_CODES } from '@seaveyon/harness-switch-shared';
 import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { GistPane } from '@/components/transfer/gist-pane';
 import { useAppStore } from '@/stores/app-store';
-import { recordRequests, routes, setStoreState, stubFetch } from '../support';
+import { recordRequests, routes, setStoreState, status, stubFetch } from '../support';
 
 beforeEach(() => {
   setStoreState({ loadHarnesses: async () => {} });
@@ -212,6 +213,25 @@ test('pulling reviews the cloud backup with the shared import step', async () =>
   expect(notice[0]?.key).toBe('transfer.importedSummary');
   expect(String(notice[0]?.params?.parts)).toContain('新增 3 项');
   expect(String(notice[0]?.params?.parts)).toContain('覆盖 1 项');
+});
+
+test('shows why inspecting the cloud backup failed', async () => {
+  stubFetch(
+    routes({
+      '/api/github/status': { connected: true, username: 'octocat', gistId: 'gist_1234567890' },
+      '/api/github/pull/preview': status(400, { code: ERROR_CODES.transferDecryptFailed }),
+    }),
+  );
+
+  render(<GistPane onDone={() => {}} />);
+  fireEvent.click(await screen.findByText('从云端拉取'));
+  fireEvent.change(screen.getByPlaceholderText('上传时设置的同步主密码'), {
+    target: { value: 'wrong-password' },
+  });
+  fireEvent.click(screen.getByRole('button', { name: /检查云端备份/ }));
+
+  expect(await screen.findByText('迁移密码错误或导出文件已损坏')).toBeInTheDocument();
+  expect(screen.queryByText('云端备份检查结果')).toBeNull();
 });
 
 test('changing the conflict policy keeps the preview and asks for a re-check', async () => {

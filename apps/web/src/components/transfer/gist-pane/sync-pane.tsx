@@ -11,7 +11,7 @@ import { Label } from '@/components/ui/label';
 import { SegmentedControl } from '@/components/ui/tabs';
 import { api, githubPath } from '@/lib/api';
 import { useI18n, useTranslation } from '@/lib/i18n';
-import { errorLine, type MessageLine } from '@/lib/messages';
+import { errorLine, lineText, type MessageLine } from '@/lib/messages';
 import { useTransferImport } from '@/lib/use-transfer-import';
 import { cn } from '@/lib/utils';
 import { useAppStore } from '@/stores/app-store';
@@ -137,6 +137,7 @@ export function SyncPane({
               onChange={(value) => {
                 setPullPassphrase(value);
                 transfer.invalidate();
+                transfer.setError(null);
               }}
             />
             <Button
@@ -150,6 +151,15 @@ export function SyncPane({
               {transfer.pending === 'preview' ? t('transfer.inspecting') : t('githubSync.inspect')}
             </Button>
           </div>
+
+          {transfer.error ? (
+            <p
+              role="alert"
+              className="rounded-lg border border-destructive/40 bg-destructive/10 p-3 text-sm text-destructive"
+            >
+              {lineText(t, transfer.error)}
+            </p>
+          ) : null}
 
           {transfer.preview ? (
             <ImportReview
