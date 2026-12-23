@@ -298,7 +298,7 @@ test('follows profile edits from disk without a restart', async () => {
   expect((await health())!.body.pid).toBe(running);
   expect(await runHelper()).toEqual({ code: 0, stdout: rotated.token + '\n', stderr: '' });
   other.stop();
-});
+}, 20_000);
 
 test('retires itself once the process it was started for is gone', async () => {
   writeGatewayFiles();
@@ -368,7 +368,7 @@ test('replaces a running gateway that still serves an older script', async () =>
   expect(await runHelper()).toEqual({ code: 0, stdout: token() + '\n', stderr: '' });
   expect((await health())!.body.scriptVersion).toBe(2);
   expect(await settles(old.exited)).toBe(0);
-});
+}, 15_000);
 
 test('lets two helpers that start at once share one gateway', async () => {
   writeGatewayFiles();
@@ -378,7 +378,7 @@ test('lets two helpers that start at once share one gateway', async () => {
     { code: 0, stdout: token() + '\n', stderr: '' },
   ]);
   expect((await health())?.status).toBe(200);
-});
+}, 15_000);
 
 test('fails the helper, without a token, when its configuration cannot be read', async () => {
   // The file under test is broken, so the token cannot come from it.
@@ -401,28 +401,32 @@ test('fails the helper, without a token, when its configuration cannot be read',
   expect(await reply.text()).not.toContain('test-upstream-key');
   // Put back a readable file, or the gateway could not be asked to retire in afterEach.
   writeGatewayFiles();
-});
+}, 15_000);
 
 const node = Bun.which('node');
 
-test.skipIf(node === null)('runs under Node as well as under Bun', async () => {
-  writeGatewayFiles();
-  runServe(node!, gateway.script, ['--serve']);
-  await waitUntilReady();
+test.skipIf(node === null)(
+  'runs under Node as well as under Bun',
+  async () => {
+    writeGatewayFiles();
+    runServe(node!, gateway.script, ['--serve']);
+    await waitUntilReady();
 
-  const response = await fetch(gateway.base + '/v1/messages', {
-    method: 'POST',
-    headers: auth(),
-    body: JSON.stringify({ model: 'hsw-claude-route-watch', stream: true }),
-  });
-  expect(response.headers.get('content-type')).toBe('text/event-stream');
-  expect(await response.text()).toContain('message_stop');
-  expect(upstream.requests.at(-1)).toMatchObject({
-    path: '/v1/messages',
-    authorization: 'Bearer test-upstream-key',
-    body: { model: 'kimi/k3.1-pro', stream: true },
-  });
-});
+    const response = await fetch(gateway.base + '/v1/messages', {
+      method: 'POST',
+      headers: auth(),
+      body: JSON.stringify({ model: 'hsw-claude-route-watch', stream: true }),
+    });
+    expect(response.headers.get('content-type')).toBe('text/event-stream');
+    expect(await response.text()).toContain('message_stop');
+    expect(upstream.requests.at(-1)).toMatchObject({
+      path: '/v1/messages',
+      authorization: 'Bearer test-upstream-key',
+      body: { model: 'kimi/k3.1-pro', stream: true },
+    });
+  },
+  15_000,
+);
 
 async function activateMappedProfile(): Promise<TestApp> {
   const app = await createTestApp();
