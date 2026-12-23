@@ -348,19 +348,29 @@ export class TransferService implements ITransferService {
   }
 
   private validatePayload(payload: PortablePayload): void {
-    if (
-      payload.version === 1 &&
-      (payload.favorites?.length || payload.profiles.some((profile) => profile.modelFavorite))
-    ) {
-      throw new HttpError(400, ERROR_CODES.favoriteStoreInvalid, {
-        code: ERROR_CODES.favoriteStoreInvalid,
-      });
+    if (payload.version === 1) {
+      const linkedProfiles = payload.profiles.filter((profile) => profile.modelFavorite);
+      const favoriteCount = payload.favorites?.length ?? 0;
+      if (favoriteCount > 0 || linkedProfiles.length > 0) {
+        const sample =
+          payload.favorites?.[0]?.name ??
+          `${linkedProfiles[0]!.harness}/${linkedProfiles[0]!.name}`;
+        throw new HttpError(400, 'favorites require payload version 2', {
+          code: ERROR_CODES.transferFavoriteVersionConflict,
+          params: { count: favoriteCount + linkedProfiles.length, sample },
+        });
+      }
     }
     const favorites = payload.favorites ?? [];
-    if (new Set(favorites.map((favorite) => favorite.id)).size !== favorites.length) {
-      throw new HttpError(400, ERROR_CODES.favoriteStoreInvalid, {
-        code: ERROR_CODES.favoriteStoreInvalid,
-      });
+    const favoriteIds = new Set<string>();
+    for (const favorite of favorites) {
+      if (favoriteIds.has(favorite.id)) {
+        throw new HttpError(400, `duplicate favorite id: ${favorite.id}`, {
+          code: ERROR_CODES.transferDuplicateFavorite,
+          params: { favorite: favorite.name, id: favorite.id },
+        });
+      }
+      favoriteIds.add(favorite.id);
     }
     for (const favorite of favorites) {
       for (const connection of favorite.connections) {
@@ -371,8 +381,13 @@ export class TransferService implements ITransferService {
               provider.endpoints.some((endpoint) => endpoint.key === connection.endpointKey),
           )
         ) {
-          throw new HttpError(400, ERROR_CODES.favoriteEndpointMissing, {
-            code: ERROR_CODES.favoriteEndpointMissing,
+          throw new HttpError(400, 'favorite endpoint missing', {
+            code: ERROR_CODES.transferFavoriteEndpointMissing,
+            params: {
+              favorite: favorite.name,
+              provider: connection.providerId,
+              endpoint: connection.endpointKey,
+            },
           });
         }
       }
@@ -382,17 +397,47 @@ export class TransferService implements ITransferService {
       if (!link) {
         continue;
       }
+      const target = `${profile.harness}/${profile.name}`;
       const favorite = favorites.find((item) => item.id === link.favoriteId);
-      const connection = favorite?.connections.find((item) => item.id === link.connectionId);
-      if (
-        !connection ||
-        !payload.providers?.some((provider) => provider.id === link.baseline.providerId) ||
-        link.baseline.harness !== profile.harness ||
-        !profile.providerId ||
-        !payload.providers?.some((provider) => provider.id === profile.providerId)
-      ) {
-        throw new HttpError(400, ERROR_CODES.favoriteStoreInvalid, {
-          code: ERROR_CODES.favoriteStoreInvalid,
+      if (!favorite) {
+        throw new HttpError(400, 'favorite missing for profile', {
+          code: ERROR_CODES.transferFavoriteMissing,
+          params: { profile: target, favorite: link.favoriteId },
+        });
+      }
+      const connection = favorite.connections.find((item) => item.id === link.connectionId);
+      if (!connection) {
+        throw new HttpError(400, 'favorite connection missing for profile', {
+          code: ERROR_CODES.transferFavoriteConnectionMissing,
+          params: { profile: target, favorite: favorite.name, connection: link.connectionId },
+        });
+      }
+      if (!payload.providers?.some((provider) => provider.id === link.baseline.providerId)) {
+        throw new HttpError(400, 'favorite baseline provider missing', {
+          code: ERROR_CODES.transferFavoriteBaselineProviderMissing,
+          params: { profile: target, favorite: favorite.name, provider: link.baseline.providerId },
+        });
+      }
+      if (link.baseline.harness !== profile.harness) {
+        throw new HttpError(400, 'favorite harness mismatch', {
+          code: ERROR_CODES.transferFavoriteHarnessMismatch,
+          params: {
+            profile: target,
+            harness: profile.harness,
+            baselineHarness: link.baseline.harness,
+          },
+        });
+      }
+      if (!profile.providerId) {
+        throw new HttpError(400, 'favorite profile provider missing', {
+          code: ERROR_CODES.transferFavoriteProfileProviderMissing,
+          params: { profile: target, favorite: favorite.name },
+        });
+      }
+      if (!payload.providers?.some((provider) => provider.id === profile.providerId)) {
+        throw new HttpError(400, 'favorite profile provider unavailable', {
+          code: ERROR_CODES.transferFavoriteProfileProviderUnknown,
+          params: { profile: target, provider: profile.providerId },
         });
       }
     }

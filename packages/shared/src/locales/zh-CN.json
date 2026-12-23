@@ -780,7 +780,16 @@
       "duplicateActive": "导出文件包含重复的激活状态",
       "activeProfileMissing": "导出文件中的激活状态引用了不存在的配置",
       "officialActiveInvalid": "导出文件中的官方登录状态无效",
-      "codexCacheInvalid": "导出文件中的 Codex 登录缓存无效"
+      "codexCacheInvalid": "导出文件中的 Codex 登录缓存无效",
+      "favoriteVersionConflict": "备份版本为 v1，却包含 {{count}} 项模板收藏/关联（例如 {{sample}}），无法导入",
+      "duplicateFavorite": "备份中模板《{{favorite}}》（{{id}}）的 ID 重复",
+      "favoriteEndpointMissing": "模板《{{favorite}}》引用的供应商端点 {{provider}} / {{endpoint}} 不在备份中",
+      "favoriteMissing": "配置 {{profile}} 关联的模板收藏 {{favorite}} 不在备份中",
+      "favoriteConnectionMissing": "配置 {{profile}} 关联的模板《{{favorite}}》缺少连接 {{connection}}",
+      "favoriteBaselineProviderMissing": "配置 {{profile}} 关联的模板《{{favorite}}》所依赖的基准供应商 {{provider}} 不在备份中",
+      "favoriteHarnessMismatch": "配置 {{profile}}（{{harness}}）关联的模板属于 {{baselineHarness}}，工具不一致",
+      "favoriteProfileProviderMissing": "配置 {{profile}} 关联了模板《{{favorite}}》，但没有供应商引用",
+      "favoriteProfileProviderUnknown": "配置 {{profile}} 引用的供应商 {{provider}} 不在备份中"
     },
     "sync": {
       "sourceCodexLoginCacheMissing": "源用户没有可用的 Codex 官方登录缓存",
