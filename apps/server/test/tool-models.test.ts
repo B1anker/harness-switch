@@ -1856,6 +1856,7 @@ test("pi: a rename refused before any native write leaves the user's own provide
     native: current(),
     active: files.readOptional(environment.files.active),
     env: files.readOptional(environment.files.env),
+    envPs: process.platform === 'win32' ? files.readOptional(environment.files.envPs) : undefined,
     profile: files.readOptional(environment.files.profiles),
   };
 
@@ -1869,6 +1870,9 @@ test("pi: a rename refused before any native write leaves the user's own provide
   expect(current()).toEqual(before.native);
   expect(files.readOptional(environment.files.active)).toBe(before.active);
   expect(files.readOptional(environment.files.env)).toBe(before.env);
+  if (process.platform === 'win32') {
+    expect(files.readOptional(environment.files.envPs)).toBe(before.envPs);
+  }
   expect(files.readOptional(environment.files.profiles)).toBe(before.profile);
   expect(profiles.get('pi', 'primary')?.model).toBe('primary-model');
   expect(profiles.get('pi', 'manual-station')).toBeUndefined();
@@ -1910,6 +1914,7 @@ test('pi: a rename that failed after its first native write restores both provid
     native: current(),
     active: files.readOptional(environment.files.active),
     env: files.readOptional(environment.files.env),
+    envPs: process.platform === 'win32' ? files.readOptional(environment.files.envPs) : undefined,
   };
 
   // The rename's revoke commits; the activation under the new name loses its first
@@ -1956,6 +1961,9 @@ test('pi: a rename that failed after its first native write restores both provid
   expect(store.get('pi')?.tool_model_item_id).toBeUndefined();
   expect(files.readOptional(environment.files.active)).toBe(before.active);
   expect(files.readOptional(environment.files.env)).toBe(before.env);
+  if (process.platform === 'win32') {
+    expect(files.readOptional(environment.files.envPs)).toBe(before.envPs);
+  }
 });
 
 test('pi: a template with an applied item stays undeletable while that item can no longer be rebuilt', async () => {

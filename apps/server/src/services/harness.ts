@@ -73,6 +73,7 @@ export class HarnessService implements IHarnessService {
   overview(): HarnessesResponse {
     return {
       envFile: this.environment.files.env,
+      ...(process.platform === 'win32' ? { envPsFile: this.environment.files.envPs } : {}),
       items: this.harnesses.list().map((item) => this.summary(item.id)),
     };
   }

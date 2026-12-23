@@ -132,6 +132,7 @@ export function createHarnessRoutes(services: InstantiationService): Hono {
     return c.json({
       ok: true,
       envFile: result.envFile,
+      ...(result.envPsFile ? { envPsFile: result.envPsFile } : {}),
       operationId: result.operationId,
       warnings: result.warnings,
     });
@@ -144,6 +145,7 @@ export function createHarnessRoutes(services: InstantiationService): Hono {
     return c.json({
       ok: true,
       envFile: result.envFile,
+      ...(result.envPsFile ? { envPsFile: result.envPsFile } : {}),
       operationId: result.operationId,
       warnings: result.warnings,
     });

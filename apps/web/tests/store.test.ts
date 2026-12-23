@@ -19,6 +19,7 @@ beforeEach(() => {
 function harnessResponse() {
   return {
     envFile: '/home/tester/.harness-switch/env.sh',
+    envPsFile: '/home/tester/.harness-switch/env.ps1',
     items: [{ id: 'claude', label: 'Claude Code', mode: 'replace', profiles: [] }],
   };
 }
@@ -56,6 +57,7 @@ test('loading harnesses stores the collection and the env file path', async () =
 
   expect(useAppStore.getState().harnesses).toHaveLength(1);
   expect(useAppStore.getState().envFile).toBe('/home/tester/.harness-switch/env.sh');
+  expect(useAppStore.getState().envPsFile).toBe('/home/tester/.harness-switch/env.ps1');
   expect(useAppStore.getState().loading).toBe(false);
 });
 
@@ -269,6 +271,7 @@ test('logging out clears everything the session loaded', async () => {
     operations: [{ id: 'op-1' }],
     audit: [{ at: '2026-08-13T00:00:00Z', event: 'auth.logout', user: 'root' }],
     envFile: '/env.sh',
+    envPsFile: '/env.ps1',
     providers: [providersResponse().items[0]!],
     doctor: doctorResponse().items,
     drift: driftResponse().items,
@@ -282,6 +285,7 @@ test('logging out clears everything the session loaded', async () => {
   expect(state.operations).toBeNull();
   expect(state.audit).toBeNull();
   expect(state.envFile).toBe('');
+  expect(state.envPsFile).toBe('');
   expect(state.providers).toBeNull();
   expect(state.doctor).toBeNull();
   expect(state.drift).toBeNull();

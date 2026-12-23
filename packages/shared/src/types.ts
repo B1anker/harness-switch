@@ -154,6 +154,8 @@ export type HarnessSummary = {
 
 export type HarnessesResponse = {
   envFile: string;
+  /** PowerShell env file written on Windows beside env.sh. */
+  envPsFile?: string;
   items: HarnessSummary[];
 };
 
@@ -247,6 +249,8 @@ export type TargetFilesResponse = {
 export type ActivateResponse = {
   ok: true;
   envFile: string;
+  /** Present on Windows, where env.ps1 is written beside env.sh. */
+  envPsFile?: string;
   operationId?: string;
   /** Non-fatal problems from steps that ran after the switch already committed. */
   warnings: LocalizedMessage[];

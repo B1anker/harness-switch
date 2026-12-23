@@ -1,5 +1,5 @@
 import { accessSync, constants, statSync } from 'node:fs';
-import { delimiter, join } from 'node:path';
+import { join } from 'node:path';
 import {
   DOCTOR_CODES,
   type DoctorCheck,
@@ -12,6 +12,7 @@ import {
   type ProbeCompletion,
   type ShellNamesReport,
 } from '@seaveyon/harness-switch-shared';
+import { commandOnPath } from '../common/executable';
 import { createDecorator, inject } from '../di';
 import { IActivationService } from './activation';
 import { IAdapterRegistry } from './adapters';
@@ -192,12 +193,14 @@ export class DoctorService implements IDoctorService {
         );
         continue;
       }
-      // A config file holds credentials; group/other readability is a warning.
+      // A config file holds credentials; group/other readability is a warning. Windows
+      // has no POSIX mode bits — stat reports every file as permissive there, while the
+      // profile's ACL is what actually guards it — so the mode check is POSIX-only.
       const mode = this.modeOf(path);
       if (mode === undefined) {
         // The file vanished between the checks above and this one.
         checks.push(warn(`${harness}.files.${target.key}`, DOCTOR_CODES.fileMissing, fileParams));
-      } else if ((mode & 0o077) !== 0) {
+      } else if (process.platform !== 'win32' && (mode & 0o077) !== 0) {
         checks.push(
           warn(
             `${harness}.files.${target.key}`,
@@ -485,36 +488,4 @@ function completionCheck(
 
 function octal(mode: number): string {
   return mode.toString(8).padStart(4, '0');
-}
-
-/** What cmd.exe treats as runnable when `PATHEXT` is unset. */
-const DEFAULT_PATHEXT = '.COM;.EXE;.BAT;.CMD';
-
-/**
- * Whether `bin` resolves on the current `PATH`. Walked here instead of asking
- * `sh -c 'command -v'`: there is no `/bin/sh` on Windows, and the shell was only ever
- * answering this question. Windows marks an executable by suffix, POSIX by mode bit.
- */
-function commandOnPath(bin: string): boolean {
-  const names =
-    process.platform === 'win32'
-      ? [bin, ...(process.env.PATHEXT ?? DEFAULT_PATHEXT).split(';').map((ext) => bin + ext)]
-      : [bin];
-  for (const dir of (process.env.PATH ?? '').split(delimiter)) {
-    if (dir === '') {
-      continue;
-    }
-    for (const name of names) {
-      const candidate = join(dir, name);
-      try {
-        if (statSync(candidate).isFile()) {
-          accessSync(candidate, constants.X_OK);
-          return true;
-        }
-      } catch {
-        // Absent, or present without the execute bit: keep looking.
-      }
-    }
-  }
-  return false;
 }

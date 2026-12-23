@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, spyOn, test } from 'bun:test';
 import { createCipheriv, randomBytes, scryptSync } from 'node:crypto';
+import { existsSync } from 'node:fs';
 import { chmod, mkdir, readFile, rm, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import type {
@@ -724,7 +725,46 @@ describe('rest api', () => {
 
     const env = await readFile(sandbox.data('env.sh'), 'utf8');
     expect(env).toContain("export ANTHROPIC_AUTH_TOKEN='sk-test'");
+    if (process.platform === 'win32') {
+      const envPs = await readFile(sandbox.data('env.ps1'), 'utf8');
+      expect(envPs.startsWith('\uFEFF')).toBe(true);
+      expect(envPs).toContain("$env:ANTHROPIC_AUTH_TOKEN = 'sk-test'");
+    } else {
+      expect(existsSync(sandbox.data('env.ps1'))).toBe(false);
+    }
   });
+
+  test('reports the PowerShell env file only on Windows', async () => {
+    const context = await createTestApp();
+    const overview = await context.json<{ envFile: string; envPsFile?: string }>('/api/harnesses');
+    expect(overview.envFile).toBe(sandbox.data('env.sh'));
+    if (process.platform === 'win32') {
+      expect(overview.envPsFile).toBe(sandbox.data('env.ps1'));
+    } else {
+      expect(overview.envPsFile).toBeUndefined();
+    }
+  });
+
+  test.skipIf(POSIX)(
+    'Windows writes env.ps1 with escaped single quotes and reports its path',
+    async () => {
+      const context = await createTestApp();
+      await createProfile(context, 'claude', {
+        name: 'quoted',
+        baseUrl: 'https://api.example.com/v1',
+        apiKey: "sk-o'hare",
+        model: 'claude-sonnet-4-5',
+      });
+      const activated = await activate(context, 'claude', 'quoted');
+      expect(activated.status).toBe(200);
+      expect(await activated.json()).toMatchObject({ envPsFile: sandbox.data('env.ps1') });
+
+      const envPs = await readFile(sandbox.data('env.ps1'), 'utf8');
+      expect(envPs).toContain("$env:ANTHROPIC_AUTH_TOKEN = 'sk-o''hare'");
+      const envSh = await readFile(sandbox.data('env.sh'), 'utf8');
+      expect(envSh).toContain(`export ANTHROPIC_AUTH_TOKEN='sk-o'"'"'hare'`);
+    },
+  );
 
   test('copies a profile through the API without sending its credential back to the client', async () => {
     const context = await createTestApp();
@@ -1072,6 +1112,7 @@ describe('rest api', () => {
     const pointerBefore = {
       active: files.readOptional(environment.files.active),
       env: files.readOptional(environment.files.env),
+      envPs: process.platform === 'win32' ? files.readOptional(environment.files.envPs) : undefined,
     };
     expect(pointerBefore.active).toContain('before');
     expect(pointerBefore.env).toContain('before');
@@ -1120,6 +1161,9 @@ describe('rest api', () => {
     expect(liveAfter.credentials).not.toContain('AFTER_API_KEY');
     expect(files.readOptional(environment.files.active)).toBe(pointerBefore.active);
     expect(files.readOptional(environment.files.env)).toBe(pointerBefore.env);
+    if (process.platform === 'win32') {
+      expect(files.readOptional(environment.files.envPs)).toBe(pointerBefore.envPs);
+    }
   });
 
   test('a failed edit that rendered byte-identical native files still puts the active pointer back', async () => {
@@ -1157,6 +1201,7 @@ describe('rest api', () => {
       native: live(),
       active: files.readOptional(environment.files.active),
       env: files.readOptional(environment.files.env),
+      envPs: process.platform === 'win32' ? files.readOptional(environment.files.envPs) : undefined,
     };
     expect(before.active).toContain('before');
 
@@ -1190,6 +1235,9 @@ describe('rest api', () => {
     });
     expect(files.readOptional(environment.files.active)).toBe(before.active);
     expect(files.readOptional(environment.files.env)).toBe(before.env);
+    if (process.platform === 'win32') {
+      expect(files.readOptional(environment.files.envPs)).toBe(before.envPs);
+    }
   });
 
   // Mode 000 has no effect on Windows.
@@ -1464,6 +1512,11 @@ describe('rest api', () => {
     expect(env).toContain("export MY_KEY='sk-or'");
     // Kimi Code never reads the shell, so exporting a key would be a lie.
     expect(env).not.toContain('sk-kimi');
+    if (process.platform === 'win32') {
+      const envPs = await readFile(sandbox.data('env.ps1'), 'utf8');
+      expect(envPs).toContain("$env:MY_KEY = 'sk-or'");
+      expect(envPs).not.toContain('sk-kimi');
+    }
 
     const config = await readFile(sandbox.home('.codex', 'config.toml'), 'utf8');
     expect(config).toContain('env_key = "MY_KEY"');

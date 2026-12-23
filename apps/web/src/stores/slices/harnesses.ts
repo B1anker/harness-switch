@@ -30,6 +30,8 @@ import type { Slice } from '../types';
 
 export type HarnessSlice = {
   envFile: string;
+  /** Present on Windows: the PowerShell env file written beside env.sh. */
+  envPsFile: string;
   harnesses: HarnessSummary[];
   loadHarnesses: () => Promise<void>;
   createProfile: (harnessId: HarnessId, input: CreateProfileRequest) => Promise<void>;
@@ -66,13 +68,19 @@ export const createHarnessSlice: Slice<HarnessSlice> = (set, get) => {
 
   return {
     envFile: '',
+    envPsFile: '',
     harnesses: [],
 
     loadHarnesses: async () => {
       set({ loading: true, error: null });
       try {
         const data = await api<HarnessesResponse>(harnessesPath());
-        set({ harnesses: data.items, envFile: data.envFile, loading: false });
+        set({
+          harnesses: data.items,
+          envFile: data.envFile,
+          envPsFile: data.envPsFile ?? '',
+          loading: false,
+        });
         // Drift depends on the active profile, so refresh it whenever the harness
         // list changes. A drift failure must never block the harness load.
         await get().loadDrift();

@@ -256,7 +256,12 @@ describe('live write', () => {
   test('refuses a target whose directory is a symlink out of the home', () => {
     const live = services.get(ILiveWriteService);
     const outside = mkdtempSync(join(tmpdir(), 'hsw-outside-'));
-    symlinkSync(outside, sandbox.home('.claude'));
+    // Windows needs no privilege only for a directory junction, its symlink equivalent.
+    symlinkSync(
+      outside,
+      sandbox.home('.claude'),
+      process.platform === 'win32' ? 'junction' : 'dir',
+    );
 
     try {
       expect(() =>
@@ -465,6 +470,19 @@ describe('tampered backups', () => {
     const manifest = JSON.parse(readFileSync(join(dir, 'manifest.json'), 'utf8'));
     const payload = join(dir, manifest.files[0].stored);
     rmSync(payload);
+    if (process.platform === 'win32') {
+      // An unprivileged account cannot create a file symlink; a directory junction is
+      // the reparse point it can create, and it must be refused as non-regular too.
+      const outside = mkdtempSync(join(tmpdir(), 'hsw-backup-outside-'));
+      try {
+        symlinkSync(outside, payload, 'junction');
+        const id = readdirSync(sandbox.data('backups'))[0]!;
+        expect(() => backups.detail(id)).toThrow(/不是普通文件/);
+      } finally {
+        rmSync(outside, { recursive: true, force: true });
+      }
+      return;
+    }
     symlinkSync(secret, payload);
 
     const id = readdirSync(sandbox.data('backups'))[0]!;

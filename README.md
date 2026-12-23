@@ -59,6 +59,12 @@ Use `harness-switch status` to see the URL, log, data directory, and password-fi
 cat ~/.harness-switch/web_password
 ```
 
+On Windows, it is `%USERPROFILE%\.harness-switch\web_password`; in PowerShell:
+
+```powershell
+Get-Content "$env:USERPROFILE\.harness-switch\web_password"
+```
+
 ### Accessing a remote machine
 
 SSH is optional. When harness-switch runs on a remote or headless host, keep it bound to loopback and forward the port:
@@ -104,6 +110,14 @@ Notes on individual harnesses:
 ```bash
 source ~/.harness-switch/env.sh
 ```
+
+On Windows, activation also writes `~/.harness-switch/env.ps1` for PowerShell:
+
+```powershell
+. "$env:USERPROFILE\.harness-switch\env.ps1"
+```
+
+`env.sh` stays available there for Git Bash and WSL. Neither file changes an already-running shell.
 
 Keep in mind:
 
@@ -167,7 +181,7 @@ Keep the migration password separately from the bundle. It cannot be recovered f
 
 The **Provider Vault** stores an API key once under a named entry with one or more named endpoints (each a base URL), encrypted with the same AES-256-GCM key that protects `profiles.json`. A profile can reference a vault entry instead of carrying its own key:
 
-- The vault owns the credential; the profile keeps a materialized cache so existing readers (transfer export, `active.json`, `env.sh`) keep working unchanged.
+- The vault owns the credential; the profile keeps a materialized cache so existing readers (transfer export, `active.json`, the env files) keep working unchanged.
 - Rotating the vault key or an endpoint re-applies every **active** profile that references the entry, so the live files follow immediately. Failures are reported as warnings.
 - An entry that is referenced by any profile cannot be deleted (HTTP `409`).
 - Detach a profile by switching **Connection type** to **Inline for this profile only** in the profile form and saving; the cached key stays as the profile's own inline key.
@@ -260,7 +274,7 @@ JSON failures retain the HTTP status and stable server error code when available
 
 The service defaults to loopback only. Do **not** expose the management port directly to the public Internet. Use SSH port forwarding or a TLS-enabled reverse proxy with additional access control.
 
-API keys are encrypted with AES-256-GCM in `~/.harness-switch/profiles.json`; the local encryption key lives in `~/.harness-switch/aes-256-gcm.key`. Those files, the generated password, and `env.sh` are stored with permissions set to `0600` on POSIX systems. When writing a harness's own configuration file, existing permissions are preserved and newly created files start at `0600`.
+API keys are encrypted with AES-256-GCM in `~/.harness-switch/profiles.json`; the local encryption key lives in `~/.harness-switch/aes-256-gcm.key`. Those files, the generated password, and `env.sh` are stored with permissions set to `0600` on POSIX systems. Windows has no POSIX permission bits, `env.ps1` included: these files inherit the ACL of the user profile directory, so keep that profile directory private to your account. When writing a harness's own configuration file, existing permissions are preserved and newly created files start at `0600`.
 
 Web sessions live in `~/.harness-switch/sessions.json` (also `0600`) so restarting the service does not log you out. A session expires after an idle window — `HSW_SESSION_TTL_HOURS`, 48 hours by default — of no signed-in requests; each authenticated request extends it again. Only a SHA-256 digest of each session token is stored, so the file cannot be replayed as a cookie, and the table is tied to a fingerprint of the password that issued it: replacing `web_password` invalidates every existing session.
 

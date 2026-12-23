@@ -59,6 +59,12 @@ harness-switch
 cat ~/.harness-switch/web_password
 ```
 
+Windows 上默认位于 `%USERPROFILE%\.harness-switch\web_password`，在 PowerShell 中读取：
+
+```powershell
+Get-Content "$env:USERPROFILE\.harness-switch\web_password"
+```
+
 ### 访问远程机器
 
 SSH 只是可选访问方式。当 harness-switch 运行在远程或无图形界面主机时，请保持回环绑定，再转发端口：
@@ -104,6 +110,14 @@ Web 界面支持简体中文和英语。可以通过登录页或 Dashboard 顶�
 ```bash
 source ~/.harness-switch/env.sh
 ```
+
+Windows 上激活时还会生成供 PowerShell 使用的 `~/.harness-switch/env.ps1`：
+
+```powershell
+. "$env:USERPROFILE\.harness-switch\env.ps1"
+```
+
+`env.sh` 在 Windows 上仍保留给 Git Bash 与 WSL 使用。两个文件都无法改写已经运行的 shell。
 
 请注意：
 
@@ -167,7 +181,7 @@ Codex 官方登录缓存（`$CODEX_HOME/auth.json`）可能包含在导出包内
 
 **供应商库**（顶栏的「供应商与密钥」）让一个 API Key 只保存一次，并挂在一个具名条目下，条目下可含多个具名 endpoint（每个一个 Base URL），使用与 `profiles.json` 相同的 AES-256-GCM 密钥加密。某个配置可以引用供应商库条目，而不再自带密钥：
 
-- 供应商库拥有凭据；配置里保留一份物化缓存，因此现有读取方（迁移导出、`active.json`、`env.sh`）无需改动仍能工作。
+- 供应商库拥有凭据；配置里保留一份物化缓存，因此现有读取方（迁移导出、`active.json`、环境变量文件）无需改动仍能工作。
 - 轮换供应商库密钥或 endpoint 时，所有**已激活**且引用该条目的配置会被重新应用，live 文件立即跟上；失败以 warnings 报告。
 - 仍被配置引用的条目无法删除（HTTP `409`）。
 - 在配置表单里把「连接方式」切到「仅此配置独立填写」并保存即可解除引用；缓存的密钥会作为该配置自己的内联密钥保留。
@@ -259,7 +273,7 @@ JSON 错误会尽可能保留 HTTP 状态码和稳定的服务端错误码。每
 
 服务默认仅监听回环地址。请 **不要** 把管理端口直接暴露到公网。请使用 SSH 端口转发，或配合额外访问控制的 TLS 反向代理。
 
-API Key 以 AES-256-GCM 加密保存在 `~/.harness-switch/profiles.json` 中；本机加密密钥位于 `~/.harness-switch/aes-256-gcm.key`。在 POSIX 系统上，这些文件、生成的密码以及 `env.sh` 的权限均为 `0600`。写入 Harness 自身的配置文件时会保留其原有权限，新建文件则以 `0600` 起始。
+API Key 以 AES-256-GCM 加密保存在 `~/.harness-switch/profiles.json` 中；本机加密密钥位于 `~/.harness-switch/aes-256-gcm.key`。在 POSIX 系统上，这些文件、生成的密码以及 `env.sh` 的权限均为 `0600`。Windows 没有 POSIX 权限位（`env.ps1` 同样如此），这些文件继承用户配置目录的 ACL，请确保该目录只对你的账户开放。写入 Harness 自身的配置文件时会保留其原有权限，新建文件则以 `0600` 起始。
 
 Web 会话保存在 `~/.harness-switch/sessions.json`（同样是 `0600`），因此重启服务不会让你退出登录。会话按空闲窗口过期（`HSW_SESSION_TTL_HOURS`，默认 48 小时）：连续 48 小时没有已登录的请求才失效，期间任何已登录请求都会把有效期再次延长。文件中只保存每个会话 token 的 SHA-256 摘要，所以它无法被当作 cookie 重放；同时整张会话表绑定了签发它的那个密码的指纹：替换 `web_password` 会使所有既有会话失效。
 

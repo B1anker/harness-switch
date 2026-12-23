@@ -171,13 +171,13 @@
         }
       },
       "codex": {
-        "envNote": "仅「环境变量」认证模式需要 env.sh，其余模式的凭据自包含在 config.toml 里。",
+        "envNote": "仅「环境变量」认证模式需要环境变量文件，其余模式的凭据自包含在 config.toml 里。",
         "authMode": {
           "label": "认证方式",
           "help": "auth.json 就是 Codex 的登录缓存，覆盖它会丢失 ChatGPT 登录态，所以默认不碰它。",
           "option": {
             "bearerToken": "写入 config.toml（推荐，保留官方登录）",
-            "envKey": "环境变量（需要 source env.sh）",
+            "envKey": "环境变量（需要加载 env.sh / env.ps1）",
             "openaiAuth": "写入 auth.json（会覆盖 ChatGPT 登录缓存）"
           }
         },
@@ -199,7 +199,7 @@
         }
       },
       "kimi": {
-        "envNote": "Kimi Code 不从 shell 读取凭据，env.sh 对它无效。",
+        "envNote": "Kimi Code 不从 shell 读取凭据，环境变量文件对它无效。",
         "providerType": {
           "label": "Provider 类型",
           "help": "决定 Kimi Code 使用哪套协议实现。",
@@ -509,7 +509,8 @@
   "env": {
     "title": "环境变量文件兼容性",
     "intro": "切换本身不需要它。只有 Codex 选择「环境变量」认证方式时才需要在对应 shell 执行：",
-    "note": "文件里只会写入对应工具确实认识的变量。Kimi Code 与 Pi 不从 shell 读取凭据，所以它们只有一行注释。"
+    "note": "文件里只会写入对应工具确实认识的变量。Kimi Code 与 Pi 不从 shell 读取凭据，所以它们只有一行注释。",
+    "powershellNote": "Git Bash / WSL 仍可使用 env.sh。"
   },
   "backup": {
     "latest": "最近备份",
@@ -633,7 +634,7 @@
       "shellEnvMatches": "当前 shell 中的 {{name}} 与生效配置 {{profile}} 写入的值一致",
       "shellEnvDiffers": "当前 shell 导出的 {{name}} 与生效配置 {{profile}} 写入的值不同，终端里导出的变量可能让切换不生效；请取消导出，或换一个没有该变量的终端启动工具",
       "shellEnvUnmanaged": "当前 shell 导出了 {{name}}，而当前生效的配置并不管理它；工具会在当前生效的配置之上读到这个值",
-      "shellEnvMissing": "当前 shell 没有导出 {{name}}，而配置 {{profile}} 的凭据取自这个变量；请先 source env.sh 或手动导出，再启动工具"
+      "shellEnvMissing": "当前 shell 没有导出 {{name}}，而配置 {{profile}} 的凭据取自这个变量；请先加载环境变量文件或手动导出，再启动工具"
     }
   },
   "notice": {
@@ -880,8 +881,8 @@
   },
   "warning": {
     "activation": {
-      "envRebuildFailed": "原生配置已写入，但重建 env.sh 失败",
-      "officialEnvRebuildFailed": "已恢复官方登录，但重建 env.sh 失败",
+      "envRebuildFailed": "原生配置已写入，但重建环境变量文件失败",
+      "officialEnvRebuildFailed": "已恢复官方登录，但重建环境变量文件失败",
       "backfillFailed": "未能把 {{profile}} 的现有配置回填保存"
     },
     "provider": {

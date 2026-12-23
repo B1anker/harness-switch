@@ -43,6 +43,7 @@ const USER_SCOPED: Partial<AppState> = {
   operations: null,
   audit: null,
   envFile: '',
+  envPsFile: '',
   providers: null,
   doctor: null,
   doctorUpdatedAvailable: false,

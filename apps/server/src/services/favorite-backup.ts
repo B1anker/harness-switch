@@ -182,6 +182,9 @@ export class FavoriteBackupService implements IFavoriteBackupService {
         key: `store/${key}`,
         path: this.environment.files[key],
       })),
+      ...(process.platform === 'win32'
+        ? [{ key: 'store/envPs', path: this.environment.files.envPs }]
+        : []),
       ...this.adapters.all().flatMap((adapter) =>
         adapter.targets().map((target) => ({
           key: `${adapter.id}/${target.key}`,

@@ -19,6 +19,8 @@ type EnvironmentFiles = {
   password: string;
   key: string;
   env: string;
+  /** PowerShell counterpart generated on Windows beside env.sh. */
+  envPs: string;
   sessions: string;
   vault: string;
   favorites: string;
@@ -124,6 +126,7 @@ export class EnvironmentService implements IEnvironmentService {
       password: join(dataDir, 'web_password'),
       key: join(dataDir, 'aes-256-gcm.key'),
       env: join(dataDir, 'env.sh'),
+      envPs: join(dataDir, 'env.ps1'),
       sessions: join(dataDir, 'sessions.json'),
       vault: join(dataDir, 'vault.json'),
       favorites: join(dataDir, 'model-favorites.json'),

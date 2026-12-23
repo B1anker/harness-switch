@@ -77,6 +77,7 @@ export function Workspace({
 function ToolDetails({ harness }: { harness: HarnessSummary }) {
   const { t } = useTranslation();
   const envFile = useAppStore((state) => state.envFile);
+  const envPsFile = useAppStore((state) => state.envPsFile);
   const [previewTargetKey, setPreviewTargetKey] = useState<string | null>(null);
 
   return (
@@ -133,9 +134,20 @@ function ToolDetails({ harness }: { harness: HarnessSummary }) {
           <div>
             <h4 className="font-mono text-[13px] font-semibold">{t('env.title')}</h4>
             <p className="mt-2.5 leading-relaxed text-muted-foreground">{t('env.intro')}</p>
-            <code className="mt-2.5 block rounded-lg border bg-muted/50 px-3.5 py-2.5 font-mono text-xs">
-              source {envFile || '~/.harness-switch/env.sh'}
-            </code>
+            {envPsFile ? (
+              <>
+                <code className="mt-2.5 block rounded-lg border bg-muted/50 px-3.5 py-2.5 font-mono text-xs">
+                  . "{envPsFile}"
+                </code>
+                <p className="mt-2 text-xs leading-relaxed text-muted-foreground">
+                  {t('env.powershellNote')}
+                </p>
+              </>
+            ) : (
+              <code className="mt-2.5 block rounded-lg border bg-muted/50 px-3.5 py-2.5 font-mono text-xs">
+                source {envFile || '~/.harness-switch/env.sh'}
+              </code>
+            )}
             <p className="mt-2.5 leading-relaxed text-muted-foreground">{t('env.note')}</p>
             {harness.envNoteCode ? (
               <p className="mt-2.5 leading-relaxed text-muted-foreground">

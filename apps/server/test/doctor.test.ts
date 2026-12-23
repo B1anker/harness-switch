@@ -151,15 +151,23 @@ describe('doctor', () => {
     expect(checksOf(report, 'codex', 'codex.files.modelCatalog')).toEqual([]);
     expect(checksOf(report, 'codex', 'codex.files.auth')).toEqual([]);
 
-    // Once an optional file exists it goes through the ordinary checks again. The
-    // exact verdict differs by platform (Windows has no 0600, so it reads permissive):
-    // what must hold everywhere is that the file is checked and not called missing.
+    // Once an optional file exists it goes through the ordinary checks again.
+    // What must hold everywhere is that the file is checked and not called missing.
     mkdirSync(sandbox.home('.codex'), { recursive: true });
     writeFileSync(sandbox.home('.codex', 'harness-switch-models.json'), '{}', { mode: 0o600 });
     const withCatalog = await doctor().run({ harness: 'codex' });
     const existing = checksOf(withCatalog, 'codex', 'codex.files.modelCatalog')[0];
     expect(existing).toBeDefined();
     expect(existing?.code).not.toBe(DOCTOR_CODES.fileMissing);
+  });
+
+  test.skipIf(POSIX)('does not flag synthetic Windows mode bits as permissive', async () => {
+    fakeBin('claude');
+    activateClaude();
+    const report = await doctor().run({ harness: 'claude' });
+    const check = checksOf(report, 'claude', 'claude.files.settings')[0];
+    expect(check?.status).toBe('ok');
+    expect(check?.code).toBe(DOCTOR_CODES.fileOk);
   });
 
   test.skipIf(!POSIX)(
