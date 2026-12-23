@@ -113,9 +113,15 @@ describe('cli', () => {
     expect(code).toBe(0);
     const payload = JSON.parse(logs.join('\n')) as {
       envFile: string;
+      envPsFile?: string;
       items: Array<{ id: string; profiles: unknown[] }>;
     };
     expect(typeof payload.envFile).toBe('string');
+    if (process.platform === 'win32') {
+      expect(typeof payload.envPsFile).toBe('string');
+    } else {
+      expect(payload.envPsFile).toBeUndefined();
+    }
     expect(payload.items.map((item) => item.id)).toEqual([
       'claude',
       'claude-desktop',

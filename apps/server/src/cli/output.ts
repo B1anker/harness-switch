@@ -19,6 +19,9 @@ export function printJson(value: unknown): void {
 
 export function printListHuman(payload: HarnessesResponse): void {
   console.log(`env file: ${payload.envFile}`);
+  if (payload.envPsFile) {
+    console.log(`powershell env file: ${payload.envPsFile}`);
+  }
   for (const item of payload.items) {
     const active = item.active
       ? item.active.official
@@ -108,10 +111,13 @@ export function printPlanHuman(harness: string, profile: string, targets: Previe
 export function printActivateHuman(
   harness: string,
   profile: string,
-  result: { envFile: string; warnings: LocalizedMessage[] },
+  result: { envFile: string; envPsFile?: string; warnings: LocalizedMessage[] },
 ): void {
   console.log(cliText('cli.output.activated', { harness, profile }));
   console.log(`env: ${result.envFile}`);
+  if (result.envPsFile) {
+    console.log(`powershell env: ${result.envPsFile}`);
+  }
   for (const warning of result.warnings) {
     console.log(`warning: ${warningText(warning)}`);
   }

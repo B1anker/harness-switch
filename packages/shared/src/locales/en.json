@@ -171,13 +171,13 @@
         }
       },
       "codex": {
-        "envNote": "Only the environment-variable auth mode needs env.sh; the other modes keep their credential inside config.toml.",
+        "envNote": "Only the environment-variable auth mode needs the env file; the other modes keep their credential inside config.toml.",
         "authMode": {
           "label": "Authentication mode",
           "help": "auth.json is Codex's own login cache. Overwriting it loses the ChatGPT session, so it is left alone by default.",
           "option": {
             "bearerToken": "Write to config.toml (recommended, keeps official login)",
-            "envKey": "Environment variable (requires sourcing env.sh)",
+            "envKey": "Environment variable (requires loading env.sh / env.ps1)",
             "openaiAuth": "Write to auth.json (overwrites the ChatGPT login cache)"
           }
         },
@@ -199,7 +199,7 @@
         }
       },
       "kimi": {
-        "envNote": "Kimi Code does not read credentials from the shell, so env.sh has no effect on it.",
+        "envNote": "Kimi Code does not read credentials from the shell, so the env file has no effect on it.",
         "providerType": {
           "label": "Provider type",
           "help": "Decides which protocol implementation Kimi Code uses.",
@@ -509,7 +509,8 @@
   "env": {
     "title": "Environment file compatibility",
     "intro": "Switching does not require it. Run this in the relevant shell only when Codex uses environment-variable authentication:",
-    "note": "The file contains only variables recognized by each tool. Kimi Code and Pi do not read credentials from the shell, so their sections contain only a comment."
+    "note": "The file contains only variables recognized by each tool. Kimi Code and Pi do not read credentials from the shell, so their sections contain only a comment.",
+    "powershellNote": "Git Bash / WSL can still use env.sh."
   },
   "backup": {
     "latest": "Latest backup",
@@ -633,7 +634,7 @@
       "shellEnvMatches": "{{name}} in this shell carries what the active profile {{profile}} wrote",
       "shellEnvDiffers": "{{name}} is exported in this shell with another value than the active profile {{profile}} wrote; a variable exported here can keep the switch from taking effect. Unset it, or start the tool from a shell without it",
       "shellEnvUnmanaged": "{{name}} is exported in this shell and nothing in the active configuration manages it; the tool reads that value on top of whatever is active",
-      "shellEnvMissing": "{{name}} is not exported in this shell, and profile {{profile}} takes its credential from there; source env.sh or export it before starting the tool"
+      "shellEnvMissing": "{{name}} is not exported in this shell, and profile {{profile}} takes its credential from there; load the env file or export it before starting the tool"
     }
   },
   "notice": {
@@ -880,8 +881,8 @@
   },
   "warning": {
     "activation": {
-      "envRebuildFailed": "The native configuration was written, but rebuilding env.sh failed",
-      "officialEnvRebuildFailed": "The official login was restored, but rebuilding env.sh failed",
+      "envRebuildFailed": "The native configuration was written, but rebuilding the env file failed",
+      "officialEnvRebuildFailed": "The official login was restored, but rebuilding the env file failed",
       "backfillFailed": "Could not save {{profile}}'s existing configuration back into the profile"
     },
     "provider": {

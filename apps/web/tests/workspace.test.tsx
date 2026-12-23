@@ -39,6 +39,64 @@ test('identical routes render all edges immediately on every mount without measu
   }
 });
 
+test('workspace shows the PowerShell env.ps1 command on Windows and keeps the env.sh hint', () => {
+  setStoreState({
+    envFile: 'C:\\Users\\Ada\\.harness-switch\\env.sh',
+    envPsFile: 'C:\\Users\\Ada\\.harness-switch\\env.ps1',
+    favorites: [],
+    providers: [],
+    drift: [],
+    doctor: [],
+    operations: [],
+    harnesses: [harnessFixture({ id: 'claude', label: 'Claude Code' })],
+  });
+  stubStoreActions(['loadDoctor', 'loadDrift', 'loadOperations']);
+  renderWithI18n(
+    <Workspace
+      selectedHarnessId="claude"
+      onSelectHarness={() => {}}
+      onNewProfile={() => {}}
+      onEditProfile={() => {}}
+      onCopyProfile={() => {}}
+      onOpenTemplate={() => {}}
+      onManageTemplates={() => {}}
+      onCreateTemplate={() => {}}
+    />,
+  );
+  fireEvent.click(screen.getByRole('button', { name: /详情/ }));
+  expect(screen.getByText('. "C:\\Users\\Ada\\.harness-switch\\env.ps1"')).toBeInTheDocument();
+  expect(screen.getByText('Git Bash / WSL 仍可使用 env.sh。')).toBeInTheDocument();
+});
+
+test('workspace keeps the POSIX source command when no PowerShell env file exists', () => {
+  setStoreState({
+    envFile: '/home/ada/.harness-switch/env.sh',
+    envPsFile: '',
+    favorites: [],
+    providers: [],
+    drift: [],
+    doctor: [],
+    operations: [],
+    harnesses: [harnessFixture({ id: 'claude', label: 'Claude Code' })],
+  });
+  stubStoreActions(['loadDoctor', 'loadDrift', 'loadOperations']);
+  renderWithI18n(
+    <Workspace
+      selectedHarnessId="claude"
+      onSelectHarness={() => {}}
+      onNewProfile={() => {}}
+      onEditProfile={() => {}}
+      onCopyProfile={() => {}}
+      onOpenTemplate={() => {}}
+      onManageTemplates={() => {}}
+      onCreateTemplate={() => {}}
+    />,
+  );
+  fireEvent.click(screen.getByRole('button', { name: /详情/ }));
+  expect(screen.getByText('source /home/ada/.harness-switch/env.sh')).toBeInTheDocument();
+  expect(screen.queryByText('Git Bash / WSL 仍可使用 env.sh。')).toBeNull();
+});
+
 test('workspace displays both the live route strip and the configuration switcher directly', () => {
   const profile = profileFixture({ harness: 'pi', name: 'current-profile' });
   setStoreState({

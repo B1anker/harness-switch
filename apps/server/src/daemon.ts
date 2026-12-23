@@ -179,6 +179,8 @@ export async function daemonize(options: { quiet?: boolean } = {}): Promise<numb
 
   const child = spawn(process.execPath, [entry, 'server'], {
     detached: true,
+    // No console window may flash on Windows when the daemon starts in the background.
+    windowsHide: true,
     stdio: ['ignore', logFd, logFd],
     env: { ...process.env, HSW_DAEMON_TOKEN: token },
   });

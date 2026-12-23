@@ -3,11 +3,16 @@ import { basename, dirname, join, resolve, sep } from 'node:path';
 
 /** Purely lexical, so callers that care about symlinks resolve with `realPath` first. */
 export function isInside(root: string, target: string): boolean {
-  const normalizedRoot = resolve(root);
-  const normalizedTarget = resolve(target);
+  const normalizedRoot = normalize(resolve(root));
+  const normalizedTarget = normalize(resolve(target));
   return (
     normalizedTarget === normalizedRoot || normalizedTarget.startsWith(`${normalizedRoot}${sep}`)
   );
+}
+
+/** Windows paths compare case-insensitively, so recursion checks must too. */
+function normalize(path: string): string {
+  return process.platform === 'win32' ? path.toLowerCase() : path;
 }
 
 /**

@@ -2,12 +2,13 @@ import { spawn } from 'node:child_process';
 import {
   chmodSync,
   existsSync,
+  linkSync,
   lstatSync,
   mkdirSync,
   mkdtempSync,
   readlinkSync,
-  renameSync,
   rmSync,
+  statSync,
   symlinkSync,
   writeFileSync,
 } from 'node:fs';
@@ -18,6 +19,8 @@ import {
   type RunPlan,
   type RunPlanLink,
 } from '@seaveyon/harness-switch-shared';
+import { commandInvocation } from '../common/executable';
+import { renameReplacing } from '../common/rename';
 import { daemonDataDir } from '../daemon';
 import { CliError } from './args';
 import { cliText } from './i18n';
@@ -46,10 +49,12 @@ export async function executeRunPlan(
       delete env[name];
     }
     Object.assign(env, active.env);
-    const child = spawnProcess(active.command, [...active.args, ...childArgs], {
+    const invocation = commandInvocation(active.command, [...active.args, ...childArgs]);
+    const child = spawnProcess(invocation.file, invocation.args, {
       cwd: process.cwd(),
       env,
       stdio: 'inherit',
+      ...(invocation.verbatim ? { windowsVerbatimArguments: true } : {}),
     });
     return await new Promise<number>((resolveExit, reject) => {
       child.once('error', (error) => {
@@ -84,7 +89,7 @@ export function materializeRunPlan(plan: RunPlan): MaterializedRunPlan {
       const destination = join(directory, file.relativePath);
       const temporary = `${destination}.${process.pid}.tmp`;
       writeFileSync(temporary, file.content, { encoding: 'utf8', mode: 0o600 });
-      renameSync(temporary, destination);
+      renameReplacing(temporary, destination);
       try {
         chmodSync(destination, 0o600);
       } catch {
@@ -124,20 +129,87 @@ function materializeLink(directory: string, link: RunPlanLink): void {
     mkdirSync(dirname(link.target), { recursive: true, mode: 0o700 });
   }
   const destination = join(directory, link.relativePath);
-  if (!existsSync(destination) && !isSymlink(destination)) {
-    symlinkSync(link.target, destination, link.kind === 'directory' ? 'junction' : 'file');
+  if (linkExists(destination)) {
+    if (pointsAt(destination, link)) {
+      return;
+    }
+    // Never replace a real session directory or file: its contents are not ours to delete.
+    throw new CliError(cliText('cli.error.launchEntryConflict', { path: destination }));
+  }
+  if (link.kind === 'directory') {
+    // Junctions need no elevation on Windows; POSIX ignores the type hint.
+    symlinkSync(link.target, destination, process.platform === 'win32' ? 'junction' : 'dir');
     return;
   }
+  linkFile(link.target, destination);
+}
 
-  const stat = lstatSync(destination);
-  if (
-    stat.isSymbolicLink() &&
-    resolve(dirname(destination), readlinkSync(destination)) === resolve(link.target)
-  ) {
+function linkExists(path: string): boolean {
+  return existsSync(path) || isSymlink(path);
+}
+
+/** Whether an entry already at `destination` is our link to the planned target. */
+function pointsAt(destination: string, link: RunPlanLink): boolean {
+  if (isSymlink(destination)) {
+    const target = resolve(dirname(destination), readlinkSync(destination));
+    return samePath(target, resolve(link.target));
+  }
+  if (process.platform !== 'win32' || link.kind !== 'file') {
+    return false;
+  }
+  // The unprivileged Windows fallback is a hard link: same file, different name.
+  try {
+    const found = statSync(destination, { bigint: true });
+    const target = statSync(link.target, { bigint: true });
+    return (
+      found.isFile() && target.isFile() && found.dev === target.dev && found.ino === target.ino
+    );
+  } catch {
+    return false;
+  }
+}
+
+function samePath(left: string, right: string): boolean {
+  return process.platform === 'win32' ? left.toLowerCase() === right.toLowerCase() : left === right;
+}
+
+/**
+ * Links a file in the private launch home to its native counterpart. POSIX and
+ * privileged Windows use a symlink, which may dangle until the tool writes through it.
+ * An unprivileged Windows account cannot create file symlinks, so it gets a hard link:
+ * same file, written in place by SQLite and the session indexes. A target that does not
+ * exist yet is created empty first, since a hard link cannot dangle.
+ */
+function linkFile(target: string, destination: string): void {
+  if (process.platform !== 'win32') {
+    symlinkSync(target, destination, 'file');
     return;
   }
-  // Never replace a real session directory or file: its contents are not ours to delete.
-  throw new CliError(cliText('cli.error.launchEntryConflict', { path: destination }));
+  try {
+    symlinkSync(target, destination, 'file');
+    return;
+  } catch (error) {
+    const code = (error as NodeJS.ErrnoException).code;
+    if (code !== 'EPERM' && code !== 'EACCES' && code !== 'ENOSYS') {
+      throw error;
+    }
+  }
+  ensurePlaceholder(target);
+  linkSync(target, destination);
+}
+
+function ensurePlaceholder(target: string): void {
+  if (existsSync(target)) {
+    return;
+  }
+  mkdirSync(dirname(target), { recursive: true, mode: 0o700 });
+  try {
+    writeFileSync(target, '', { flag: 'wx', mode: 0o600 });
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code !== 'EEXIST') {
+      throw error;
+    }
+  }
 }
 
 function isSymlink(path: string): boolean {

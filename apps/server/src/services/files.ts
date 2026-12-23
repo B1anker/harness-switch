@@ -8,7 +8,6 @@ import {
   mkdirSync,
   readdirSync,
   readFileSync,
-  renameSync,
   rmSync,
   statSync,
   writeFileSync,
@@ -18,6 +17,7 @@ import { ERROR_CODES } from '@seaveyon/harness-switch-shared';
 import type { z } from 'zod';
 import { HttpError } from '../common/errors';
 import { isInside, realPath } from '../common/paths';
+import { renameReplacing } from '../common/rename';
 import { createDecorator, inject } from '../di';
 import { IEnvironmentService } from './environment';
 
@@ -187,7 +187,7 @@ export class FileService implements IFileService {
     } catch {
       const quarantine = `${file}.corrupt-${Date.now()}`;
       try {
-        renameSync(file, quarantine);
+        renameReplacing(file, quarantine);
       } catch {
         throw new HttpError(500, `数据存储损坏且无法隔离：${file}`, {
           code: ERROR_CODES.storageQuarantineFailed,
@@ -308,7 +308,7 @@ export class FileService implements IFileService {
     const tmp = `${file}.${process.pid}.${randomBytes(4).toString('hex')}.tmp`;
     writeFileSync(tmp, text, { encoding: 'utf8', mode });
     this.applyOwner(tmp, owner.uid, owner.gid);
-    renameSync(tmp, file);
+    renameReplacing(tmp, file);
     try {
       chmodSync(file, mode);
     } catch {

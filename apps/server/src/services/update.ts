@@ -1,7 +1,8 @@
 import { spawn } from 'node:child_process';
-import { mkdirSync, openSync } from 'node:fs';
+import { closeSync, mkdirSync, openSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { join } from 'node:path';
+import { commandInvocation } from '../common/executable';
 import { createDecorator, inject } from '../di';
 import { IHttpClient } from './http-client';
 import { IVersionService } from './version';
@@ -162,15 +163,22 @@ export class UpdateService implements IUpdateService {
     const logFd = openSync(join(dataDir, 'update.log'), 'w');
 
     const usingBun = Boolean(process.versions.bun);
-    const child = spawn(
+    const invocation = commandInvocation(
       usingBun ? 'bun' : 'npx',
       usingBun ? ['x', `${name}@latest`] : ['-y', `${name}@latest`],
-      {
-        detached: true,
-        stdio: ['ignore', logFd, logFd],
-        env: process.env,
-      },
     );
+    const child = spawn(invocation.file, invocation.args, {
+      detached: true,
+      stdio: ['ignore', logFd, logFd],
+      env: process.env,
+      windowsHide: true,
+      ...(invocation.verbatim ? { windowsVerbatimArguments: true } : {}),
+    });
+    // The child holds its own duplicate of the log handle; keeping ours open would pin
+    // update.log in this process until it is replaced.
+    closeSync(logFd);
+    // A missing runner must not become an unhandled 'error' event in the server.
+    child.on('error', () => {});
     child.unref();
   }
 

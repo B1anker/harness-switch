@@ -313,7 +313,7 @@ describe('file service', () => {
     files.writeUserFile(join(dir, 'a.json'), '{}');
 
     expect(files.listDirectories(sandbox.homeDir)).toContain('writes');
-    expect(Bun.spawnSync(['ls', dir]).stdout.toString().trim()).toBe('a.json');
+    expect(readdirSync(dir)).toEqual(['a.json']);
   });
 
   test('removing is idempotent and works on directories', () => {

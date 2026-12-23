@@ -1,4 +1,6 @@
 import { afterEach, beforeEach, describe, expect, test } from 'bun:test';
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { join } from 'node:path';
 import type { InstantiationService } from '../src/di';
 import { compareVersions, IUpdateService } from '../src/services/update';
 import { IVersionService } from '../src/services/version';
@@ -93,6 +95,37 @@ describe('UpdateService.check', () => {
       updateAvailable: false,
     });
     expect(fetched).toBe(false);
+  });
+
+  test('trigger spawns the package runner with the latest package name', async () => {
+    const bin = sandbox.home('bin');
+    const marker = sandbox.home('spawned.txt');
+    mkdirSync(bin, { recursive: true });
+    const runner = process.versions.bun ? 'bun' : 'npx';
+    const args = process.versions.bun
+      ? `x @seaveyon/harness-switch@latest`
+      : `-y @seaveyon/harness-switch@latest`;
+    if (process.platform === 'win32') {
+      writeFileSync(join(bin, `${runner}.cmd`), `@echo off\r\necho %* > "${marker}"\r\n`);
+    } else {
+      writeFileSync(join(bin, runner), `#!/bin/sh\necho "$@" > '${marker}'\n`, { mode: 0o755 });
+    }
+    sandbox.setEnv('PATH', bin);
+    sandbox.setEnv('HSW_UPDATE_SPAWN', '1');
+
+    await services.get(IUpdateService).trigger();
+    const deadline = Date.now() + 5_000;
+    let spawned = '';
+    while (Date.now() < deadline && spawned === '') {
+      if (existsSync(marker)) {
+        spawned = readFileSync(marker, 'utf8').trim();
+      }
+      if (spawned === '') {
+        await new Promise((resolve) => setTimeout(resolve, 25));
+      }
+    }
+    // cmd-shim forwarding keeps its own quoting around each argument.
+    expect(spawned.replaceAll('"', '')).toBe(args);
   });
 });
 

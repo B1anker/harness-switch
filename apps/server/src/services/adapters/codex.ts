@@ -62,7 +62,8 @@ export class CodexAdapter extends BaseAdapter implements HarnessAdapter {
   readonly envVarNames = [DEFAULT_ENV_KEY];
   /** ChatGPT OAuth lives in auth.json, which codex CLI owns; gone means logged out. */
   readonly officialCredentialKey = AUTH;
-  readonly envNote = '仅「环境变量」认证模式需要 env.sh，其余模式的凭据自包含在 config.toml 里。';
+  readonly envNote =
+    '仅「环境变量」认证模式需要环境变量文件，其余模式的凭据自包含在 config.toml 里。';
   readonly envNoteCode = 'harness.field.codex.envNote';
 
   official(_current: CurrentFiles): OfficialCapability {

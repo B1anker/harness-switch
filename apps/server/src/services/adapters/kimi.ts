@@ -39,7 +39,7 @@ export class KimiAdapter extends BaseAdapter implements HarnessAdapter {
   readonly mode: HarnessMode = 'additive';
   readonly modelRequired = true;
   readonly envVarNames: string[] = [];
-  readonly envNote = 'Kimi Code 不从 shell 读取凭据，env.sh 对它无效。';
+  readonly envNote = 'Kimi Code 不从 shell 读取凭据，环境变量文件对它无效。';
   readonly envNoteCode = 'harness.field.kimi.envNote';
   protected readonly requires = ['model'] as const;
 

@@ -1,7 +1,15 @@
 import { Database } from 'bun:sqlite';
 import { afterEach, beforeEach, describe, expect, test } from 'bun:test';
 import { EventEmitter } from 'node:events';
-import { existsSync, mkdirSync, readFileSync, readlinkSync, writeFileSync } from 'node:fs';
+import {
+  existsSync,
+  lstatSync,
+  mkdirSync,
+  readFileSync,
+  readlinkSync,
+  statSync,
+  writeFileSync,
+} from 'node:fs';
 import { dirname, join } from 'node:path';
 import { RUN_DIRECTORY_TOKEN, type RunPlan } from '@seaveyon/harness-switch-shared';
 import { CliError } from '../src/cli/args';
@@ -15,7 +23,12 @@ let context: TestApp;
 
 beforeEach(async () => {
   sandbox = createSandbox('hsw-run', {
-    env: (home) => ({ CODEX_HOME: home('.codex'), CODEX_SQLITE_HOME: home('.codex') }),
+    // No real CLI on PATH: the fake spawn must see the bare command name either way.
+    env: (home) => ({
+      CODEX_HOME: home('.codex'),
+      CODEX_SQLITE_HOME: home('.codex'),
+      PATH: home('empty-bin'),
+    }),
   });
   context = await createTestApp();
 });
@@ -48,6 +61,18 @@ function createProfile(
 
 function materialized(plan: RunPlan): RunPlan {
   return materializeRunPlan(plan).plan;
+}
+
+/** A platform's shared link: a symlink on POSIX and privileged Windows, a hard link otherwise. */
+function expectLinked(destination: string, target: string): void {
+  if (process.platform === 'win32' && !lstatSync(destination).isSymbolicLink()) {
+    const found = statSync(destination, { bigint: true });
+    const native = statSync(target, { bigint: true });
+    expect(found.dev).toBe(native.dev);
+    expect(found.ino).toBe(native.ino);
+    return;
+  }
+  expect(readlinkSync(destination)).toBe(target);
 }
 
 function exitingChild(onSpawn: (options: { env: NodeJS.ProcessEnv }) => void = () => {}) {
@@ -139,8 +164,8 @@ describe('isolated run plans', () => {
     );
     expect(alpha.env.CODEX_SQLITE_HOME).toBe(sandbox.home('.codex'));
     expect(beta.env.CODEX_SQLITE_HOME).toBe(sandbox.home('.codex'));
-    expect(readlinkSync(join(alpha.directory, 'state_5.sqlite'))).toBe(nativeDatabase);
-    expect(readlinkSync(join(beta.directory, 'state_5.sqlite'))).toBe(nativeDatabase);
+    expectLinked(join(alpha.directory, 'state_5.sqlite'), nativeDatabase);
+    expectLinked(join(beta.directory, 'state_5.sqlite'), nativeDatabase);
 
     const first = new Database(join(alpha.directory, 'state_5.sqlite'));
     first.exec(`PRAGMA journal_mode = ${process.platform === 'win32' ? 'DELETE' : 'WAL'}`);
