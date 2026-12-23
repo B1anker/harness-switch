@@ -10,6 +10,7 @@ import {
   type ModelFavorite,
   portablePayloadSchema,
   remapFavoriteConnections,
+  type TransferBrokenFavoriteLink,
   type TransferConflictPolicy,
   type TransferEnvelope,
   type TransferExportPreview,
@@ -72,6 +73,7 @@ export interface ITransferService {
     passphrase: string,
     conflictPolicy: TransferConflictPolicy,
     restoreActive: boolean,
+    dropBrokenFavoriteLinks?: boolean,
   ): TransferPreview;
   importAll(
     envelope: TransferEnvelope,
@@ -79,6 +81,7 @@ export interface ITransferService {
     conflictPolicy: TransferConflictPolicy,
     restoreActive: boolean,
     migrateCodexLoginCache?: boolean,
+    dropBrokenFavoriteLinks?: boolean,
   ): TransferImportResponse;
 }
 
@@ -162,19 +165,20 @@ export class TransferService implements ITransferService {
           ]
         : [];
     });
-    return this.seal(
-      {
-        format: 'harness-switch-portable-config',
-        version: legacy ? 1 : 2,
-        ...(!legacy ? { favorites: this.favorites.list() } : {}),
-        exportedAt: new Date().toISOString(),
-        profiles,
-        providers,
-        active,
-        codexLoginCache,
-      },
-      passphrase,
-    );
+    const payload: PortablePayload = {
+      format: 'harness-switch-portable-config',
+      version: legacy ? 1 : 2,
+      ...(!legacy ? { favorites: this.favorites.list() } : {}),
+      exportedAt: new Date().toISOString(),
+      profiles,
+      providers,
+      active,
+      ...(codexLoginCache !== undefined ? { codexLoginCache } : {}),
+    };
+    // A backup with a profile naming a deleted favorite channel cannot be imported
+    // anywhere; catch it here instead of pushing a broken package that fails on pull.
+    this.validateFavoriteReferences(payload);
+    return this.seal(payload, passphrase);
   }
 
   preview(
@@ -182,9 +186,14 @@ export class TransferService implements ITransferService {
     passphrase: string,
     conflictPolicy: TransferConflictPolicy,
     restoreActive: boolean,
+    dropBrokenFavoriteLinks = false,
   ): TransferPreview {
     this.assertConflictPolicy(conflictPolicy);
-    const payload = this.decrypt(envelope, passphrase);
+    const { payload, brokenFavoriteLinks } = this.decrypt(
+      envelope,
+      passphrase,
+      dropBrokenFavoriteLinks,
+    );
     const existing = this.readStore();
     const plan = this.planImport(
       payload,
@@ -220,6 +229,8 @@ export class TransferService implements ITransferService {
       activeCount: payload.active.length,
       conflictPolicy,
       restoreActive,
+      ...(dropBrokenFavoriteLinks ? { dropBrokenFavoriteLinks: true } : {}),
+      ...(brokenFavoriteLinks.length ? { brokenFavoriteLinks } : {}),
       codexActivationAuthEffect: plan.codexActivationAuthEffect,
       codexLoginCache: {
         available: payload.codexLoginCache !== undefined,
@@ -237,9 +248,10 @@ export class TransferService implements ITransferService {
     conflictPolicy: TransferConflictPolicy,
     restoreActive: boolean,
     migrateCodexLoginCache = true,
+    dropBrokenFavoriteLinks = false,
   ): TransferImportResponse {
     this.assertConflictPolicy(conflictPolicy);
-    const payload = this.decrypt(envelope, passphrase);
+    const { payload } = this.decrypt(envelope, passphrase, dropBrokenFavoriteLinks);
     const cacheWrite: PlannedWrite[] =
       migrateCodexLoginCache &&
       payload.codexLoginCache !== undefined &&
@@ -323,7 +335,11 @@ export class TransferService implements ITransferService {
     };
   }
 
-  private decrypt(envelope: TransferEnvelope, passphrase: string): PortablePayload {
+  private decrypt(
+    envelope: TransferEnvelope,
+    passphrase: string,
+    dropBrokenFavoriteLinks = false,
+  ): { payload: PortablePayload; brokenFavoriteLinks: TransferBrokenFavoriteLink[] } {
     this.assertPassphrase(passphrase);
     const parsed = portablePayloadSchema.safeParse(this.open(envelope, passphrase));
     if (!parsed.success) {
@@ -335,8 +351,7 @@ export class TransferService implements ITransferService {
     if (payload.codexLoginCache !== undefined) {
       this.codexLoginCache.validate(payload.codexLoginCache);
     }
-    this.validatePayload(payload);
-    return payload;
+    return this.validatePayload(payload, dropBrokenFavoriteLinks);
   }
 
   private assertConflictPolicy(conflictPolicy: TransferConflictPolicy): void {
@@ -347,7 +362,15 @@ export class TransferService implements ITransferService {
     }
   }
 
-  private validatePayload(payload: PortablePayload): void {
+  /**
+   * Validate the template relationship in a backup. With `dropBrokenFavoriteLinks`,
+   * a profile whose favorite reference cannot be resolved is returned without that
+   * link so it can still be imported as an independent profile.
+   */
+  private validateFavoriteReferences(
+    payload: PortablePayload,
+    dropBrokenFavoriteLinks = false,
+  ): { payload: PortablePayload; brokenFavoriteLinks: TransferBrokenFavoriteLink[] } {
     if (payload.version === 1) {
       const linkedProfiles = payload.profiles.filter((profile) => profile.modelFavorite);
       const favoriteCount = payload.favorites?.length ?? 0;
@@ -392,55 +415,116 @@ export class TransferService implements ITransferService {
         }
       }
     }
-    for (const profile of payload.profiles) {
+    const brokenFavoriteLinks: TransferBrokenFavoriteLink[] = [];
+    const dropped = new Set<number>();
+    for (const [index, profile] of payload.profiles.entries()) {
       const link = profile.modelFavorite;
       if (!link) {
         continue;
       }
       const target = `${profile.harness}/${profile.name}`;
       const favorite = favorites.find((item) => item.id === link.favoriteId);
+      let issue: { code: string; params: Record<string, string> } | undefined;
       if (!favorite) {
-        throw new HttpError(400, 'favorite missing for profile', {
+        issue = {
           code: ERROR_CODES.transferFavoriteMissing,
           params: { profile: target, favorite: link.favoriteId },
-        });
+        };
+      } else {
+        const connection = favorite.connections.find((item) => item.id === link.connectionId);
+        if (!connection) {
+          issue = {
+            code: ERROR_CODES.transferFavoriteConnectionMissing,
+            params: { profile: target, favorite: favorite.name, connection: link.connectionId },
+          };
+        } else if (
+          !payload.providers?.some((provider) => provider.id === link.baseline.providerId)
+        ) {
+          issue = {
+            code: ERROR_CODES.transferFavoriteBaselineProviderMissing,
+            params: {
+              profile: target,
+              favorite: favorite.name,
+              provider: link.baseline.providerId,
+            },
+          };
+        } else if (link.baseline.harness !== profile.harness) {
+          issue = {
+            code: ERROR_CODES.transferFavoriteHarnessMismatch,
+            params: {
+              profile: target,
+              harness: profile.harness,
+              baselineHarness: link.baseline.harness,
+            },
+          };
+        } else if (!profile.providerId) {
+          issue = {
+            code: ERROR_CODES.transferFavoriteProfileProviderMissing,
+            params: { profile: target, favorite: favorite.name },
+          };
+        } else if (!payload.providers?.some((provider) => provider.id === profile.providerId)) {
+          issue = {
+            code: ERROR_CODES.transferFavoriteProfileProviderUnknown,
+            params: { profile: target, provider: profile.providerId },
+          };
+        }
       }
-      const connection = favorite.connections.find((item) => item.id === link.connectionId);
-      if (!connection) {
-        throw new HttpError(400, 'favorite connection missing for profile', {
-          code: ERROR_CODES.transferFavoriteConnectionMissing,
-          params: { profile: target, favorite: favorite.name, connection: link.connectionId },
-        });
+      if (!issue) {
+        continue;
       }
-      if (!payload.providers?.some((provider) => provider.id === link.baseline.providerId)) {
-        throw new HttpError(400, 'favorite baseline provider missing', {
-          code: ERROR_CODES.transferFavoriteBaselineProviderMissing,
-          params: { profile: target, favorite: favorite.name, provider: link.baseline.providerId },
+      // An unknown provider is a broken profile on its own; dropping the link would not
+      // make it importable, so that check always stays a hard failure.
+      if (
+        dropBrokenFavoriteLinks &&
+        issue.code !== ERROR_CODES.transferFavoriteProfileProviderUnknown
+      ) {
+        dropped.add(index);
+        brokenFavoriteLinks.push({
+          harness: profile.harness,
+          profile: profile.name,
+          code: issue.code,
+          data: issue.params,
         });
+        continue;
       }
-      if (link.baseline.harness !== profile.harness) {
-        throw new HttpError(400, 'favorite harness mismatch', {
-          code: ERROR_CODES.transferFavoriteHarnessMismatch,
-          params: {
-            profile: target,
-            harness: profile.harness,
-            baselineHarness: link.baseline.harness,
-          },
-        });
-      }
-      if (!profile.providerId) {
-        throw new HttpError(400, 'favorite profile provider missing', {
-          code: ERROR_CODES.transferFavoriteProfileProviderMissing,
-          params: { profile: target, favorite: favorite.name },
-        });
-      }
-      if (!payload.providers?.some((provider) => provider.id === profile.providerId)) {
-        throw new HttpError(400, 'favorite profile provider unavailable', {
-          code: ERROR_CODES.transferFavoriteProfileProviderUnknown,
-          params: { profile: target, provider: profile.providerId },
-        });
-      }
+      const reasons: Record<string, string> = {
+        [ERROR_CODES.transferFavoriteMissing]: 'favorite missing for profile',
+        [ERROR_CODES.transferFavoriteConnectionMissing]: 'favorite connection missing for profile',
+        [ERROR_CODES.transferFavoriteBaselineProviderMissing]: 'favorite baseline provider missing',
+        [ERROR_CODES.transferFavoriteHarnessMismatch]: 'favorite harness mismatch',
+        [ERROR_CODES.transferFavoriteProfileProviderMissing]: 'favorite profile provider missing',
+        [ERROR_CODES.transferFavoriteProfileProviderUnknown]:
+          'favorite profile provider unavailable',
+      };
+      throw new HttpError(400, reasons[issue.code] ?? 'invalid favorite reference', {
+        code: issue.code as ErrorCode,
+        params: issue.params,
+      });
     }
+    if (!dropped.size) {
+      return { payload, brokenFavoriteLinks };
+    }
+    return {
+      payload: {
+        ...payload,
+        profiles: payload.profiles.map((profile, index) => {
+          if (!dropped.has(index)) {
+            return profile;
+          }
+          const { modelFavorite: _dropped, ...independent } = profile;
+          return independent;
+        }),
+      },
+      brokenFavoriteLinks,
+    };
+  }
+
+  private validatePayload(
+    payload: PortablePayload,
+    dropBrokenFavoriteLinks = false,
+  ): { payload: PortablePayload; brokenFavoriteLinks: TransferBrokenFavoriteLink[] } {
+    const validated = this.validateFavoriteReferences(payload, dropBrokenFavoriteLinks);
+    const clean = validated.payload;
     const profileIds = new Set<string>();
     const providerIds = new Set<string>();
     for (const provider of payload.providers ?? []) {
@@ -451,7 +535,7 @@ export class TransferService implements ITransferService {
       }
       providerIds.add(provider.id);
     }
-    for (const profile of payload.profiles) {
+    for (const profile of clean.profiles) {
       this.validateProfile(profile);
       const id = profileId(profile.harness, profile.name);
       if (profileIds.has(id)) {
@@ -488,6 +572,7 @@ export class TransferService implements ITransferService {
         });
       }
     }
+    return validated;
   }
 
   private planImport(

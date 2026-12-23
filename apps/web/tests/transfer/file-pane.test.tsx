@@ -1,8 +1,9 @@
 import { afterEach, beforeEach, expect, test } from '@rstest/core';
+import { ERROR_CODES } from '@seaveyon/harness-switch-shared';
 import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { FilePane } from '@/components/transfer/file-pane';
 import { useAppStore } from '@/stores/app-store';
-import { recordRequests, setStoreState, stubFetch } from '../support';
+import { recordRequests, setStoreState, status, stubFetch } from '../support';
 
 const envelope = {
   format: 'harness-switch-encrypted-export' as const,
@@ -214,6 +215,82 @@ test('reports the result in the toast and lets the dialog get out of the way', a
   expect(String(notice[0]?.params?.parts)).toContain('新增 2 项');
   expect(String(notice[0]?.params?.parts)).toContain('跳过 1 项');
   expect(screen.queryByText(/导入完成：/)).toBeNull();
+});
+
+test('offers importing independent profiles when a file has broken favorite links', async () => {
+  const { handler, requests } = recordRequests((url, init) => {
+    if (url === '/api/transfer/preview') {
+      const request = JSON.parse(String(init.body ?? '{}')) as {
+        conflictPolicy?: 'skip' | 'overwrite';
+        restoreActive?: boolean;
+        dropBrokenFavoriteLinks?: boolean;
+      };
+      if (!request.dropBrokenFavoriteLinks) {
+        return status(400, {
+          code: ERROR_CODES.transferFavoriteConnectionMissing,
+          data: { profile: 'pi/daily', favorite: 'daily', connection: 'missing-connection-id' },
+        });
+      }
+      return {
+        exportedAt: '2026-08-18T00:00:00.000Z',
+        profileCount: 1,
+        providerCount: 1,
+        harnesses: [{ harness: 'pi', profiles: 1 }],
+        conflicts: [],
+        activeCount: 0,
+        conflictPolicy: request.conflictPolicy ?? 'skip',
+        restoreActive: request.restoreActive === true,
+        dropBrokenFavoriteLinks: true,
+        brokenFavoriteLinks: [
+          {
+            harness: 'pi',
+            profile: 'daily',
+            code: ERROR_CODES.transferFavoriteConnectionMissing,
+            data: { profile: 'pi/daily', favorite: 'daily', connection: 'missing-connection-id' },
+          },
+        ],
+        codexActivationAuthEffect: 'none',
+        codexLoginCache: { available: false, targetExists: false, migrationNeeded: false },
+      };
+    }
+    return {
+      ok: true,
+      imported: 1,
+      overwritten: 0,
+      skipped: 0,
+      providersCopied: 1,
+      activeRestored: 0,
+      codexLoginCacheMigrated: false,
+      warnings: [],
+    };
+  });
+  stubFetch(handler);
+
+  render(<FilePane onDone={() => {}} />);
+  await pickEnvelope();
+  fireEvent.change(screen.getByLabelText('迁移密码', { selector: '#import-passphrase' }), {
+    target: { value: 'portable-secret' },
+  });
+  fireEvent.click(screen.getByRole('button', { name: '检查导入内容' }));
+  expect(
+    await screen.findByText(/配置 pi\/daily 关联的模板《daily》缺少连接 missing-connection-id/),
+  ).toBeInTheDocument();
+
+  fireEvent.click(screen.getByRole('button', { name: '仅导入独立配置' }));
+  expect(
+    await screen.findByText('将丢弃 1 个损坏的模板关联，以下配置会作为独立配置导入：'),
+  ).toBeInTheDocument();
+
+  fireEvent.click(screen.getByRole('button', { name: '确认导入' }));
+  fireEvent.click(await screen.findByRole('button', { name: '安全导入' }));
+  await waitFor(() =>
+    expect(requests.some((request) => request.path === '/api/transfer/import')).toBe(true),
+  );
+  const importRequest = requests.find((item) => item.path === '/api/transfer/import');
+  expect(JSON.parse(importRequest?.body ?? '{}')).toMatchObject({
+    dropBrokenFavoriteLinks: true,
+    migrateCodexLoginCache: true,
+  });
 });
 
 test('rejects a file that is not a harness-switch export', async () => {

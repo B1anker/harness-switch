@@ -853,6 +853,112 @@ test('preview names the exact broken favorite reference in a backup', async () =
   expect(retry.status).toBe(200);
 });
 
+test('export and GitHub push reject a broken favorite reference before sealing', async () => {
+  const { app, plan, favorite } = await setup();
+  const prepared = await plan();
+  await app.postJson(`/api/model-favorite-plans/${prepared.id}/apply`, {
+    requestId: randomUUID(),
+  });
+  const connectionId = favorite.connections[0]!.id;
+  const files = app.services.get(IEnvironmentService).files;
+  const stored = JSON.parse(readFileSync(files.favorites, 'utf8')) as {
+    favorites: Array<{ connections: Array<{ id: string }> }>;
+  };
+  stored.favorites[0]!.connections[0]!.id = randomUUID();
+  writeFileSync(files.favorites, JSON.stringify(stored));
+
+  const exportResponse = await app.post('/api/transfer/export', {
+    passphrase: 'test-passphrase',
+    includeCodexLoginCache: false,
+  });
+  expect(exportResponse.status).toBe(400);
+  expect(await exportResponse.json()).toMatchObject({
+    code: ERROR_CODES.transferFavoriteConnectionMissing,
+    data: { profile: 'pi/daily', favorite: favorite.name, connection: connectionId },
+  });
+
+  sandbox.stubFetch((url) => {
+    if (url.includes('/user')) {
+      return Response.json({ login: 'octocat', avatar_url: '' });
+    }
+    if (url.includes('/gists')) {
+      return Response.json([]);
+    }
+    return new Response('Not found', { status: 404 });
+  });
+  const auth = await app.post('/api/github/token', { token: 'ghp_fake_token_12345' });
+  expect(auth.status).toBe(200);
+  const pushResponse = await app.post('/api/github/push', {
+    passphrase: 'test-passphrase',
+    includeCodexLoginCache: false,
+  });
+  expect(pushResponse.status).toBe(400);
+  expect(await pushResponse.json()).toMatchObject({
+    code: ERROR_CODES.transferFavoriteConnectionMissing,
+    data: { profile: 'pi/daily', favorite: favorite.name, connection: connectionId },
+  });
+});
+
+test('broken favorite links can be dropped to import profiles as independent profiles', async () => {
+  const { app, plan, favorite } = await setup();
+  const prepared = await plan();
+  await app.postJson(`/api/model-favorite-plans/${prepared.id}/apply`, {
+    requestId: randomUUID(),
+  });
+  const connectionId = favorite.connections[0]!.id;
+  const broken = rewrapBackup(app, (payload) => {
+    payload.favorites[0]!.connections[0]!.id = randomUUID();
+  });
+
+  const rejected = await app.post('/api/transfer/import', {
+    envelope: broken,
+    passphrase: 'test-passphrase',
+    conflictPolicy: 'overwrite',
+  });
+  expect(rejected.status).toBe(400);
+  expect(await rejected.json()).toMatchObject({
+    code: ERROR_CODES.transferFavoriteConnectionMissing,
+  });
+
+  const previewResponse = await app.post('/api/transfer/preview', {
+    envelope: broken,
+    passphrase: 'test-passphrase',
+    dropBrokenFavoriteLinks: true,
+  });
+  expect(previewResponse.status).toBe(200);
+  const preview = (await previewResponse.json()) as {
+    dropBrokenFavoriteLinks?: boolean;
+    brokenFavoriteLinks?: Array<{
+      harness: string;
+      profile: string;
+      code: string;
+      data: Record<string, string>;
+    }>;
+    unusedFavorites?: string[];
+  };
+  expect(preview.dropBrokenFavoriteLinks).toBe(true);
+  expect(preview.brokenFavoriteLinks).toMatchObject([
+    {
+      harness: 'pi',
+      profile: 'daily',
+      code: ERROR_CODES.transferFavoriteConnectionMissing,
+      data: { profile: 'pi/daily', favorite: favorite.name, connection: connectionId },
+    },
+  ]);
+  expect(preview.unusedFavorites).toContain(favorite.name);
+
+  const imported = await app.post('/api/transfer/import', {
+    envelope: broken,
+    passphrase: 'test-passphrase',
+    conflictPolicy: 'overwrite',
+    dropBrokenFavoriteLinks: true,
+  });
+  expect(imported.status).toBe(200);
+  const profile = app.services.get(IProfileService).get('pi', 'daily')!;
+  expect(profile.modelFavorite).toBeUndefined();
+  expect(profile.model).toBe('model');
+});
+
 test('v2 preserves remapped relationships, skip keeps target links, and legacy export omits favorites', async () => {
   const { app, plan, favorite } = await setup();
   const prepared = await plan();

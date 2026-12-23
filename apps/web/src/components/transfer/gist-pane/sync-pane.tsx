@@ -4,7 +4,11 @@ import type {
 } from '@seaveyon/harness-switch-shared';
 import { CloudDownload, CloudUpload, Lock, RefreshCw } from 'lucide-react';
 import { useState } from 'react';
-import { buildImportNotice, ImportReview } from '@/components/import-review';
+import {
+  buildImportNotice,
+  ImportReview,
+  RepairBrokenLinksPrompt,
+} from '@/components/import-review';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
@@ -47,7 +51,12 @@ export function SyncPane({
     fetchPreview: async (options) => {
       const res = await api<GitHubPullPreviewResponse>(githubPath.pullPreview, {
         method: 'POST',
-        body: JSON.stringify({ passphrase: pullPassphrase, ...options }),
+        body: JSON.stringify({
+          passphrase: pullPassphrase,
+          conflictPolicy: options.conflictPolicy,
+          restoreActive: options.restoreActive,
+          ...(options.dropBrokenFavoriteLinks ? { dropBrokenFavoriteLinks: true } : {}),
+        }),
       });
       setGistUpdatedAt(res.gistUpdatedAt);
       return res.preview;
@@ -57,8 +66,10 @@ export function SyncPane({
         method: 'POST',
         body: JSON.stringify({
           passphrase: pullPassphrase,
-          ...options,
+          conflictPolicy: options.conflictPolicy,
+          restoreActive: options.restoreActive,
           migrateCodexLoginCache: true,
+          ...(options.dropBrokenFavoriteLinks ? { dropBrokenFavoriteLinks: true } : {}),
         }),
       }),
     onImported: async (result) => {
@@ -159,6 +170,13 @@ export function SyncPane({
             >
               {lineText(t, transfer.error)}
             </p>
+          ) : null}
+
+          {transfer.repairableError ? (
+            <RepairBrokenLinksPrompt
+              pending={transfer.pending !== null}
+              onRepair={() => void transfer.importIndependently()}
+            />
           ) : null}
 
           {transfer.preview ? (

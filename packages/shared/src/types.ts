@@ -324,8 +324,20 @@ export type TransferExportPreview = {
 /** Secret-free description of how restoring an active Codex state may touch auth.json. */
 export type CodexAuthJsonEffect = 'none' | 'openai-api-key' | 'auth-override' | 'official-cleanup';
 
+/** One profile-to-template link discarded because the backup's favorite data is inconsistent. */
+export type TransferBrokenFavoriteLink = {
+  harness: HarnessId;
+  profile: string;
+  code: string;
+  data?: MessageParams;
+};
+
 export type TransferPreview = {
   payloadVersion?: 1 | 2;
+  /** True when the preview was computed with damaged favorite links dropped. */
+  dropBrokenFavoriteLinks?: boolean;
+  /** Links that will be dropped when importing as independent profiles. */
+  brokenFavoriteLinks?: TransferBrokenFavoriteLink[];
   favoriteCount?: number;
   unusedFavorites?: string[];
   exportedAt: string;
@@ -797,6 +809,7 @@ export type GitHubPullRequest = {
   conflictPolicy?: TransferConflictPolicy;
   restoreActive?: boolean;
   migrateCodexLoginCache?: boolean;
+  dropBrokenFavoriteLinks?: boolean;
 };
 
 export type GitHubTokenAuthRequest = {
