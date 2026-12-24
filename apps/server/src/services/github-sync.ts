@@ -96,14 +96,14 @@ export interface IGitHubSyncService {
     passphrase: string,
     conflictPolicy?: TransferConflictPolicy,
     restoreActive?: boolean,
-    dropBrokenFavoriteLinks?: boolean,
+    dropBrokenReferences?: boolean,
   ): Promise<GitHubPullPreviewResponse>;
   pull(
     passphrase: string,
     conflictPolicy?: TransferConflictPolicy,
     restoreActive?: boolean,
     migrateCodexLoginCache?: boolean,
-    dropBrokenFavoriteLinks?: boolean,
+    dropBrokenReferences?: boolean,
   ): Promise<TransferImportResponse>;
 }
 
@@ -602,7 +602,7 @@ export class GitHubSyncService implements IGitHubSyncService {
     passphrase: string,
     conflictPolicy: TransferConflictPolicy = 'skip',
     restoreActive = false,
-    dropBrokenFavoriteLinks = false,
+    dropBrokenReferences = false,
   ): Promise<GitHubPullPreviewResponse> {
     const token = this.requireToken();
     const { envelope, updatedAt } = await this.fetchGistEnvelope(token);
@@ -611,7 +611,7 @@ export class GitHubSyncService implements IGitHubSyncService {
       passphrase,
       conflictPolicy,
       restoreActive,
-      dropBrokenFavoriteLinks,
+      dropBrokenReferences,
     );
     return {
       gistUpdatedAt: updatedAt,
@@ -624,7 +624,7 @@ export class GitHubSyncService implements IGitHubSyncService {
     conflictPolicy: TransferConflictPolicy = 'skip',
     restoreActive = false,
     migrateCodexLoginCache = true,
-    dropBrokenFavoriteLinks = false,
+    dropBrokenReferences = false,
   ): Promise<TransferImportResponse> {
     const token = this.requireToken();
     const { envelope } = await this.fetchGistEnvelope(token);
@@ -634,7 +634,7 @@ export class GitHubSyncService implements IGitHubSyncService {
       conflictPolicy,
       restoreActive,
       migrateCodexLoginCache,
-      dropBrokenFavoriteLinks,
+      dropBrokenReferences,
     );
     const store = this.readStore();
     this.writeStore({ ...store, lastSyncedAt: new Date().toISOString() });

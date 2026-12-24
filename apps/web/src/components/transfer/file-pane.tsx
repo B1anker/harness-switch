@@ -53,7 +53,7 @@ export function FilePane({ onDone }: { onDone: () => void }) {
           passphrase: importPassphrase,
           conflictPolicy: options.conflictPolicy,
           restoreActive: options.restoreActive,
-          ...(options.dropBrokenFavoriteLinks ? { dropBrokenFavoriteLinks: true } : {}),
+          ...(options.dropBrokenReferences ? { dropBrokenReferences: true } : {}),
         }),
       }),
     runImport: (options) =>
@@ -65,7 +65,7 @@ export function FilePane({ onDone }: { onDone: () => void }) {
           conflictPolicy: options.conflictPolicy,
           restoreActive: options.restoreActive,
           migrateCodexLoginCache: true,
-          ...(options.dropBrokenFavoriteLinks ? { dropBrokenFavoriteLinks: true } : {}),
+          ...(options.dropBrokenReferences ? { dropBrokenReferences: true } : {}),
         }),
       }),
     onImported: async (result) => {
@@ -273,7 +273,7 @@ export function FilePane({ onDone }: { onDone: () => void }) {
       {transfer.repairableError ? (
         <RepairBrokenLinksPrompt
           pending={transfer.pending !== null}
-          onRepair={() => void transfer.importIndependently()}
+          onRepair={() => void transfer.importDroppingBrokenReferences()}
         />
       ) : null}
     </div>

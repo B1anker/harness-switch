@@ -709,6 +709,7 @@ type BackupPayload = {
       baseline: { harness: string; providerId: string };
     };
   }>;
+  active: Array<{ harness: string; name: string; official: boolean }>;
 };
 
 function rewrapBackup(
@@ -923,11 +924,11 @@ test('broken favorite links can be dropped to import profiles as independent pro
   const previewResponse = await app.post('/api/transfer/preview', {
     envelope: broken,
     passphrase: 'test-passphrase',
-    dropBrokenFavoriteLinks: true,
+    dropBrokenReferences: true,
   });
   expect(previewResponse.status).toBe(200);
   const preview = (await previewResponse.json()) as {
-    dropBrokenFavoriteLinks?: boolean;
+    dropBrokenReferences?: boolean;
     brokenFavoriteLinks?: Array<{
       harness: string;
       profile: string;
@@ -936,7 +937,7 @@ test('broken favorite links can be dropped to import profiles as independent pro
     }>;
     unusedFavorites?: string[];
   };
-  expect(preview.dropBrokenFavoriteLinks).toBe(true);
+  expect(preview.dropBrokenReferences).toBe(true);
   expect(preview.brokenFavoriteLinks).toMatchObject([
     {
       harness: 'pi',
@@ -951,12 +952,83 @@ test('broken favorite links can be dropped to import profiles as independent pro
     envelope: broken,
     passphrase: 'test-passphrase',
     conflictPolicy: 'overwrite',
-    dropBrokenFavoriteLinks: true,
+    dropBrokenReferences: true,
   });
   expect(imported.status).toBe(200);
   const profile = app.services.get(IProfileService).get('pi', 'daily')!;
   expect(profile.modelFavorite).toBeUndefined();
   expect(profile.model).toBe('model');
+});
+
+test('export rejects a broken active state before sealing', async () => {
+  const { app } = await setup();
+  const files = app.services.get(IEnvironmentService).files;
+  writeFileSync(
+    files.active,
+    JSON.stringify({
+      dsh: {
+        name: 'ghost',
+        base_url: 'https://api.example.com',
+        api_key: '',
+        model: 'model',
+      },
+    }),
+  );
+  const exportResponse = await app.post('/api/transfer/export', {
+    passphrase: 'test-passphrase',
+    includeCodexLoginCache: false,
+  });
+  expect(exportResponse.status).toBe(400);
+  expect(await exportResponse.json()).toMatchObject({
+    code: ERROR_CODES.transferActiveProfileMissing,
+    data: { harness: 'dsh', profile: 'ghost' },
+  });
+});
+
+test('broken active states can be skipped on import and preview lists them', async () => {
+  const { app, plan } = await setup();
+  const prepared = await plan();
+  await app.postJson(`/api/model-favorite-plans/${prepared.id}/apply`, {
+    requestId: randomUUID(),
+  });
+  const broken = rewrapBackup(app, (payload) => {
+    payload.active = [{ harness: 'pi', name: 'ghost', official: false }];
+  });
+
+  const rejected = await app.post('/api/transfer/preview', {
+    envelope: broken,
+    passphrase: 'test-passphrase',
+  });
+  expect(rejected.status).toBe(400);
+  expect(await rejected.json()).toMatchObject({
+    code: ERROR_CODES.transferActiveProfileMissing,
+    data: { harness: 'pi', profile: 'ghost' },
+  });
+
+  const previewResponse = await app.post('/api/transfer/preview', {
+    envelope: broken,
+    passphrase: 'test-passphrase',
+    dropBrokenReferences: true,
+  });
+  expect(previewResponse.status).toBe(200);
+  const preview = (await previewResponse.json()) as {
+    dropBrokenReferences?: boolean;
+    brokenActiveStates?: Array<{ harness: string; profile: string }>;
+    activeCount: number;
+  };
+  expect(preview.dropBrokenReferences).toBe(true);
+  expect(preview.brokenActiveStates).toEqual([{ harness: 'pi', profile: 'ghost' }]);
+  expect(preview.activeCount).toBe(0);
+
+  const imported = await app.post('/api/transfer/import', {
+    envelope: broken,
+    passphrase: 'test-passphrase',
+    conflictPolicy: 'overwrite',
+    restoreActive: true,
+    dropBrokenReferences: true,
+  });
+  expect(imported.status).toBe(200);
+  expect(app.services.get(IActivationService).getActive('pi')).toBeNull();
 });
 
 test('v2 preserves remapped relationships, skip keeps target links, and legacy export omits favorites', async () => {

@@ -272,7 +272,7 @@ test('shows specific favorite validation details and can retry the check', async
   expect(attempts).toBe(2);
 });
 
-test('offers importing independent profiles when favorite links are broken', async () => {
+test('offers dropping broken references when favorite links and active states are broken', async () => {
   let previews = 0;
   let pullBody: Record<string, unknown> | undefined;
   const { handler, requests } = recordRequests(
@@ -283,9 +283,9 @@ test('offers importing independent profiles when favorite links are broken', asy
         const request = JSON.parse(String(init.body ?? '{}')) as {
           conflictPolicy?: 'skip' | 'overwrite';
           restoreActive?: boolean;
-          dropBrokenFavoriteLinks?: boolean;
+          dropBrokenReferences?: boolean;
         };
-        if (!request.dropBrokenFavoriteLinks) {
+        if (!request.dropBrokenReferences) {
           return status(400, {
             code: ERROR_CODES.transferFavoriteConnectionMissing,
             data: {
@@ -306,7 +306,7 @@ test('offers importing independent profiles when favorite links are broken', asy
             activeCount: 0,
             conflictPolicy: request.conflictPolicy ?? 'skip',
             restoreActive: request.restoreActive === true,
-            dropBrokenFavoriteLinks: true,
+            dropBrokenReferences: true,
             brokenFavoriteLinks: [
               {
                 harness: 'dsh',
@@ -319,6 +319,7 @@ test('offers importing independent profiles when favorite links are broken', asy
                 },
               },
             ],
+            brokenActiveStates: [{ harness: 'dsh', profile: 'missing-router' }],
             codexActivationAuthEffect: 'none',
             codexLoginCache: { available: false, targetExists: false, migrationNeeded: false },
           },
@@ -355,16 +356,22 @@ test('offers importing independent profiles when favorite links are broken', asy
   ).toBeInTheDocument();
   expect(screen.queryByText('云端备份检查结果')).toBeNull();
 
-  fireEvent.click(screen.getByRole('button', { name: '仅导入独立配置' }));
+  fireEvent.click(screen.getByRole('button', { name: '丢弃损坏引用并继续导入' }));
 
   expect(await screen.findByText('云端备份检查结果')).toBeInTheDocument();
   expect(previews).toBe(2);
   expect(
     screen.getByText('将丢弃 1 个损坏的模板关联，以下配置会作为独立配置导入：'),
   ).toBeInTheDocument();
+  expect(
+    screen.getByText('将忽略 1 个无效的激活状态（引用的配置不在备份中）：'),
+  ).toBeInTheDocument();
+  expect(
+    screen.getByText('导出文件中的激活状态引用了不存在的配置 dsh / missing-router'),
+  ).toBeInTheDocument();
   const previewRequests = requests.filter((r) => r.path === '/api/github/pull/preview');
   expect(JSON.parse(String(previewRequests[1]?.body ?? '{}'))).toMatchObject({
-    dropBrokenFavoriteLinks: true,
+    dropBrokenReferences: true,
   });
 
   fireEvent.click(screen.getByRole('button', { name: '确认导入' }));
@@ -376,8 +383,60 @@ test('offers importing independent profiles when favorite links are broken', asy
     conflictPolicy: 'skip',
     restoreActive: true,
     migrateCodexLoginCache: true,
-    dropBrokenFavoriteLinks: true,
+    dropBrokenReferences: true,
   });
+});
+
+test('offers repair when the backup only fails on a missing active profile', async () => {
+  let previews = 0;
+  stubFetch(
+    routes({
+      '/api/github/status': { connected: true, username: 'octocat', gistId: 'gist_1234567890' },
+      '/api/github/pull/preview': (_url: string, init: RequestInit) => {
+        previews += 1;
+        const request = JSON.parse(String(init.body ?? '{}')) as {
+          dropBrokenReferences?: boolean;
+        };
+        if (!request.dropBrokenReferences) {
+          return status(400, {
+            code: ERROR_CODES.transferActiveProfileMissing,
+            data: { harness: 'dsh', profile: 'cpa-agent-router' },
+          });
+        }
+        return {
+          gistUpdatedAt: '2026-08-28T12:00:00Z',
+          preview: {
+            exportedAt: '2026-08-28T11:59:00Z',
+            profileCount: 1,
+            providerCount: 1,
+            harnesses: [{ harness: 'dsh', profiles: 1 }],
+            conflicts: [],
+            activeCount: 0,
+            conflictPolicy: 'skip',
+            restoreActive: true,
+            dropBrokenReferences: true,
+            brokenActiveStates: [{ harness: 'dsh', profile: 'cpa-agent-router' }],
+            codexActivationAuthEffect: 'none',
+            codexLoginCache: { available: false, targetExists: false, migrationNeeded: false },
+          },
+        };
+      },
+    }),
+  );
+
+  render(<GistPane onDone={() => {}} />);
+  fireEvent.click(await screen.findByText('从云端拉取'));
+  fireEvent.change(screen.getByPlaceholderText('上传时设置的同步主密码'), {
+    target: { value: 'my-sync-secret' },
+  });
+  fireEvent.click(screen.getByRole('button', { name: /检查云端备份/ }));
+
+  expect(
+    await screen.findByText(/导出文件中的激活状态引用了不存在的配置 dsh \/ cpa-agent-router/),
+  ).toBeInTheDocument();
+  fireEvent.click(screen.getByRole('button', { name: '丢弃损坏引用并继续导入' }));
+  expect(await screen.findByText('云端备份检查结果')).toBeInTheDocument();
+  expect(previews).toBe(2);
 });
 
 test('changing the conflict policy keeps the preview and asks for a re-check', async () => {

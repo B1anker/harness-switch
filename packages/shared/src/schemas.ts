@@ -295,6 +295,8 @@ export const transferImportRequestSchema = z.object({
   conflictPolicy: conflictPolicySchema.optional(),
   restoreActive: z.boolean().optional(),
   migrateCodexLoginCache: z.boolean().optional(),
+  dropBrokenReferences: z.boolean().optional(),
+  /** Legacy alias for dropBrokenReferences. */
   dropBrokenFavoriteLinks: z.boolean().optional(),
 });
 
@@ -403,6 +405,8 @@ export const gitHubPullPreviewRequestSchema = z.object({
   passphrase: optionalText(MAX_KEY),
   conflictPolicy: conflictPolicySchema.optional(),
   restoreActive: z.boolean().optional(),
+  dropBrokenReferences: z.boolean().optional(),
+  /** Legacy alias for dropBrokenReferences. */
   dropBrokenFavoriteLinks: z.boolean().optional(),
 });
 
@@ -411,6 +415,8 @@ export const gitHubPullRequestSchema = z.object({
   conflictPolicy: conflictPolicySchema.optional(),
   restoreActive: z.boolean().optional(),
   migrateCodexLoginCache: z.boolean().optional(),
+  dropBrokenReferences: z.boolean().optional(),
+  /** Legacy alias for dropBrokenReferences. */
   dropBrokenFavoriteLinks: z.boolean().optional(),
 });
 

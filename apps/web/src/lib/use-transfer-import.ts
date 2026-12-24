@@ -12,15 +12,16 @@ import { errorLine, type MessageLine } from '@/lib/messages';
 export type TransferImportOptions = {
   conflictPolicy: TransferConflictPolicy;
   restoreActive: boolean;
-  dropBrokenFavoriteLinks: boolean;
+  dropBrokenReferences: boolean;
 };
 
-const REPAIRABLE_LINK_CODES: ReadonlySet<string> = new Set([
+const REPAIRABLE_TRANSFER_CODES: ReadonlySet<string> = new Set([
   ERROR_CODES.transferFavoriteMissing,
   ERROR_CODES.transferFavoriteConnectionMissing,
   ERROR_CODES.transferFavoriteBaselineProviderMissing,
   ERROR_CODES.transferFavoriteHarnessMismatch,
   ERROR_CODES.transferFavoriteProfileProviderMissing,
+  ERROR_CODES.transferActiveProfileMissing,
 ]);
 
 type UseTransferImportArgs = {
@@ -42,7 +43,7 @@ export function useTransferImport({ fetchPreview, runImport, onImported }: UseTr
   const [stale, setStale] = useState(false);
   const [conflictPolicy, setConflictPolicy] = useState<TransferConflictPolicy>('skip');
   const [restoreActive, setRestoreActive] = useState(true);
-  const [dropBrokenFavoriteLinks, setDropBrokenFavoriteLinks] = useState(false);
+  const [dropBrokenReferences, setDropBrokenReferences] = useState(false);
   const [repairableError, setRepairableError] = useState(false);
   const [pending, setPending] = useState<'preview' | 'import' | null>(null);
   const [error, setError] = useState<MessageLine | null>(null);
@@ -51,7 +52,7 @@ export function useTransferImport({ fetchPreview, runImport, onImported }: UseTr
   const invalidate = useCallback(() => {
     setPreview(null);
     setStale(false);
-    setDropBrokenFavoriteLinks(false);
+    setDropBrokenReferences(false);
     setRepairableError(false);
   }, []);
 
@@ -62,16 +63,16 @@ export function useTransferImport({ fetchPreview, runImport, onImported }: UseTr
   }, [invalidate]);
 
   const inspect = useCallback(
-    async (overrides?: { dropBrokenFavoriteLinks?: boolean }) => {
-      const drop = overrides?.dropBrokenFavoriteLinks ?? dropBrokenFavoriteLinks;
-      setDropBrokenFavoriteLinks(drop);
+    async (overrides?: { dropBrokenReferences?: boolean }) => {
+      const drop = overrides?.dropBrokenReferences ?? dropBrokenReferences;
+      setDropBrokenReferences(drop);
       setPending('preview');
       setError(null);
       try {
         const result = await fetchPreview({
           conflictPolicy,
           restoreActive,
-          dropBrokenFavoriteLinks: drop,
+          dropBrokenReferences: drop,
         });
         setPreview(result);
         setStale(false);
@@ -80,13 +81,13 @@ export function useTransferImport({ fetchPreview, runImport, onImported }: UseTr
         setPreview(null);
         setError(errorLine(caught));
         setRepairableError(
-          caught instanceof ApiError && REPAIRABLE_LINK_CODES.has(caught.code ?? ''),
+          caught instanceof ApiError && REPAIRABLE_TRANSFER_CODES.has(caught.code ?? ''),
         );
       } finally {
         setPending(null);
       }
     },
-    [fetchPreview, conflictPolicy, restoreActive, dropBrokenFavoriteLinks],
+    [fetchPreview, conflictPolicy, restoreActive, dropBrokenReferences],
   );
 
   const confirm = useCallback(async () => {
@@ -96,11 +97,16 @@ export function useTransferImport({ fetchPreview, runImport, onImported }: UseTr
     setPending('import');
     setError(null);
     try {
-      const result = await runImport({ conflictPolicy, restoreActive, dropBrokenFavoriteLinks });
+      const result = await runImport({
+        conflictPolicy,
+        restoreActive,
+        dropBrokenReferences,
+      });
       invalidate();
       await onImported(result);
     } catch (caught) {
-      const repairable = caught instanceof ApiError && REPAIRABLE_LINK_CODES.has(caught.code ?? '');
+      const repairable =
+        caught instanceof ApiError && REPAIRABLE_TRANSFER_CODES.has(caught.code ?? '');
       setError(errorLine(caught));
       setRepairableError(repairable);
       if (repairable) {
@@ -113,7 +119,7 @@ export function useTransferImport({ fetchPreview, runImport, onImported }: UseTr
   }, [
     preview,
     stale,
-    dropBrokenFavoriteLinks,
+    dropBrokenReferences,
     runImport,
     conflictPolicy,
     restoreActive,
@@ -123,10 +129,12 @@ export function useTransferImport({ fetchPreview, runImport, onImported }: UseTr
 
   // The server echoes the options it used; a mismatch means this preview predates an
   // edit the request has not been re-run with.
+  const previewDrop =
+    preview?.dropBrokenReferences === true || preview?.dropBrokenFavoriteLinks === true;
   const previewMatchesOptions =
     preview?.conflictPolicy === conflictPolicy &&
     preview?.restoreActive === restoreActive &&
-    (preview?.dropBrokenFavoriteLinks === true) === dropBrokenFavoriteLinks;
+    previewDrop === dropBrokenReferences;
 
   return {
     preview,
@@ -135,7 +143,7 @@ export function useTransferImport({ fetchPreview, runImport, onImported }: UseTr
     pending,
     error,
     setError,
-    /** True when only dropping broken template links can let this backup import. */
+    /** True when only dropping broken references can let this backup import. */
     repairableError,
     /** True when the options moved on from the preview and it has to be re-checked. */
     stale: stale || (preview !== null && !previewMatchesOptions),
@@ -144,7 +152,10 @@ export function useTransferImport({ fetchPreview, runImport, onImported }: UseTr
     confirm,
     invalidate,
     reset,
-    importIndependently: useCallback(() => inspect({ dropBrokenFavoriteLinks: true }), [inspect]),
+    importDroppingBrokenReferences: useCallback(
+      () => inspect({ dropBrokenReferences: true }),
+      [inspect],
+    ),
     changePolicy: useCallback((next: TransferConflictPolicy) => {
       setConflictPolicy(next);
       setStale(true);

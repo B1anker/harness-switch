@@ -1,4 +1,5 @@
 import {
+  ERROR_CODES,
   HARNESS_LABELS,
   type TransferConflictPolicy,
   type TransferImportResponse,
@@ -139,6 +140,25 @@ export function ImportReview({
             {preview.brokenFavoriteLinks.map((item) => (
               <li key={`${item.harness}/${item.profile}/${item.code}`}>
                 {lineText(t, messageLine({ code: item.code, data: item.data }))}
+              </li>
+            ))}
+          </ul>
+        </div>
+      ) : null}
+
+      {preview.brokenActiveStates?.length ? (
+        <div className="space-y-1 rounded-xl bg-amber-500/10 px-3 py-2 text-xs leading-relaxed text-amber-700 dark:text-amber-300">
+          <p>{t('transfer.brokenActiveStates', { count: preview.brokenActiveStates.length })}</p>
+          <ul className="list-disc space-y-0.5 pl-5">
+            {preview.brokenActiveStates.map((item) => (
+              <li key={`${item.harness}/${item.profile}`}>
+                {lineText(
+                  t,
+                  messageLine({
+                    code: ERROR_CODES.transferActiveProfileMissing,
+                    data: { harness: item.harness, profile: item.profile },
+                  }),
+                )}
               </li>
             ))}
           </ul>
