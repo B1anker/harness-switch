@@ -51,7 +51,7 @@ export function createGitHubRoutes(services: InstantiationService): Hono {
         body.passphrase,
         body.conflictPolicy ?? 'skip',
         body.restoreActive === true,
-        body.dropBrokenFavoriteLinks === true,
+        body.dropBrokenReferences === true || body.dropBrokenFavoriteLinks === true,
       ),
     );
   });
@@ -64,7 +64,7 @@ export function createGitHubRoutes(services: InstantiationService): Hono {
         body.conflictPolicy ?? 'skip',
         body.restoreActive === true,
         body.migrateCodexLoginCache !== false,
-        body.dropBrokenFavoriteLinks === true,
+        body.dropBrokenReferences === true || body.dropBrokenFavoriteLinks === true,
       ),
     );
   });

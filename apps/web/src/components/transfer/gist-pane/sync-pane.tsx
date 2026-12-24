@@ -55,7 +55,7 @@ export function SyncPane({
           passphrase: pullPassphrase,
           conflictPolicy: options.conflictPolicy,
           restoreActive: options.restoreActive,
-          ...(options.dropBrokenFavoriteLinks ? { dropBrokenFavoriteLinks: true } : {}),
+          ...(options.dropBrokenReferences ? { dropBrokenReferences: true } : {}),
         }),
       });
       setGistUpdatedAt(res.gistUpdatedAt);
@@ -69,7 +69,7 @@ export function SyncPane({
           conflictPolicy: options.conflictPolicy,
           restoreActive: options.restoreActive,
           migrateCodexLoginCache: true,
-          ...(options.dropBrokenFavoriteLinks ? { dropBrokenFavoriteLinks: true } : {}),
+          ...(options.dropBrokenReferences ? { dropBrokenReferences: true } : {}),
         }),
       }),
     onImported: async (result) => {
@@ -175,7 +175,7 @@ export function SyncPane({
           {transfer.repairableError ? (
             <RepairBrokenLinksPrompt
               pending={transfer.pending !== null}
-              onRepair={() => void transfer.importIndependently()}
+              onRepair={() => void transfer.importDroppingBrokenReferences()}
             />
           ) : null}
 

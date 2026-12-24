@@ -10,6 +10,7 @@ import {
   type ModelFavorite,
   portablePayloadSchema,
   remapFavoriteConnections,
+  type TransferBrokenActiveState,
   type TransferBrokenFavoriteLink,
   type TransferConflictPolicy,
   type TransferEnvelope,
@@ -73,7 +74,7 @@ export interface ITransferService {
     passphrase: string,
     conflictPolicy: TransferConflictPolicy,
     restoreActive: boolean,
-    dropBrokenFavoriteLinks?: boolean,
+    dropBrokenReferences?: boolean,
   ): TransferPreview;
   importAll(
     envelope: TransferEnvelope,
@@ -81,7 +82,7 @@ export interface ITransferService {
     conflictPolicy: TransferConflictPolicy,
     restoreActive: boolean,
     migrateCodexLoginCache?: boolean,
-    dropBrokenFavoriteLinks?: boolean,
+    dropBrokenReferences?: boolean,
   ): TransferImportResponse;
 }
 
@@ -175,9 +176,13 @@ export class TransferService implements ITransferService {
       active,
       ...(codexLoginCache !== undefined ? { codexLoginCache } : {}),
     };
-    // A backup with a profile naming a deleted favorite channel cannot be imported
+    // A backup with a dangling favorite link or activation state cannot be imported
     // anywhere; catch it here instead of pushing a broken package that fails on pull.
     this.validateFavoriteReferences(payload);
+    const profileIds = new Set(
+      payload.profiles.map((profile) => profileId(profile.harness, profile.name)),
+    );
+    this.validateActiveStates(payload.active, profileIds);
     return this.seal(payload, passphrase);
   }
 
@@ -186,13 +191,13 @@ export class TransferService implements ITransferService {
     passphrase: string,
     conflictPolicy: TransferConflictPolicy,
     restoreActive: boolean,
-    dropBrokenFavoriteLinks = false,
+    dropBrokenReferences = false,
   ): TransferPreview {
     this.assertConflictPolicy(conflictPolicy);
-    const { payload, brokenFavoriteLinks } = this.decrypt(
+    const { payload, brokenFavoriteLinks, brokenActiveStates } = this.decrypt(
       envelope,
       passphrase,
-      dropBrokenFavoriteLinks,
+      dropBrokenReferences,
     );
     const existing = this.readStore();
     const plan = this.planImport(
@@ -229,8 +234,11 @@ export class TransferService implements ITransferService {
       activeCount: payload.active.length,
       conflictPolicy,
       restoreActive,
-      ...(dropBrokenFavoriteLinks ? { dropBrokenFavoriteLinks: true } : {}),
+      ...(dropBrokenReferences
+        ? { dropBrokenReferences: true, dropBrokenFavoriteLinks: true }
+        : {}),
       ...(brokenFavoriteLinks.length ? { brokenFavoriteLinks } : {}),
+      ...(brokenActiveStates.length ? { brokenActiveStates } : {}),
       codexActivationAuthEffect: plan.codexActivationAuthEffect,
       codexLoginCache: {
         available: payload.codexLoginCache !== undefined,
@@ -248,10 +256,10 @@ export class TransferService implements ITransferService {
     conflictPolicy: TransferConflictPolicy,
     restoreActive: boolean,
     migrateCodexLoginCache = true,
-    dropBrokenFavoriteLinks = false,
+    dropBrokenReferences = false,
   ): TransferImportResponse {
     this.assertConflictPolicy(conflictPolicy);
-    const { payload } = this.decrypt(envelope, passphrase, dropBrokenFavoriteLinks);
+    const { payload } = this.decrypt(envelope, passphrase, dropBrokenReferences);
     const cacheWrite: PlannedWrite[] =
       migrateCodexLoginCache &&
       payload.codexLoginCache !== undefined &&
@@ -338,8 +346,12 @@ export class TransferService implements ITransferService {
   private decrypt(
     envelope: TransferEnvelope,
     passphrase: string,
-    dropBrokenFavoriteLinks = false,
-  ): { payload: PortablePayload; brokenFavoriteLinks: TransferBrokenFavoriteLink[] } {
+    dropBrokenReferences = false,
+  ): {
+    payload: PortablePayload;
+    brokenFavoriteLinks: TransferBrokenFavoriteLink[];
+    brokenActiveStates: TransferBrokenActiveState[];
+  } {
     this.assertPassphrase(passphrase);
     const parsed = portablePayloadSchema.safeParse(this.open(envelope, passphrase));
     if (!parsed.success) {
@@ -351,7 +363,7 @@ export class TransferService implements ITransferService {
     if (payload.codexLoginCache !== undefined) {
       this.codexLoginCache.validate(payload.codexLoginCache);
     }
-    return this.validatePayload(payload, dropBrokenFavoriteLinks);
+    return this.validatePayload(payload, dropBrokenReferences);
   }
 
   private assertConflictPolicy(conflictPolicy: TransferConflictPolicy): void {
@@ -363,13 +375,13 @@ export class TransferService implements ITransferService {
   }
 
   /**
-   * Validate the template relationship in a backup. With `dropBrokenFavoriteLinks`,
+   * Validate the template relationship in a backup. With `dropBrokenReferences`,
    * a profile whose favorite reference cannot be resolved is returned without that
    * link so it can still be imported as an independent profile.
    */
   private validateFavoriteReferences(
     payload: PortablePayload,
-    dropBrokenFavoriteLinks = false,
+    dropBrokenReferences = false,
   ): { payload: PortablePayload; brokenFavoriteLinks: TransferBrokenFavoriteLink[] } {
     if (payload.version === 1) {
       const linkedProfiles = payload.profiles.filter((profile) => profile.modelFavorite);
@@ -475,7 +487,7 @@ export class TransferService implements ITransferService {
       // An unknown provider is a broken profile on its own; dropping the link would not
       // make it importable, so that check always stays a hard failure.
       if (
-        dropBrokenFavoriteLinks &&
+        dropBrokenReferences &&
         issue.code !== ERROR_CODES.transferFavoriteProfileProviderUnknown
       ) {
         dropped.add(index);
@@ -521,9 +533,13 @@ export class TransferService implements ITransferService {
 
   private validatePayload(
     payload: PortablePayload,
-    dropBrokenFavoriteLinks = false,
-  ): { payload: PortablePayload; brokenFavoriteLinks: TransferBrokenFavoriteLink[] } {
-    const validated = this.validateFavoriteReferences(payload, dropBrokenFavoriteLinks);
+    dropBrokenReferences = false,
+  ): {
+    payload: PortablePayload;
+    brokenFavoriteLinks: TransferBrokenFavoriteLink[];
+    brokenActiveStates: TransferBrokenActiveState[];
+  } {
+    const validated = this.validateFavoriteReferences(payload, dropBrokenReferences);
     const clean = validated.payload;
     const profileIds = new Set<string>();
     const providerIds = new Set<string>();
@@ -551,28 +567,58 @@ export class TransferService implements ITransferService {
       }
     }
 
+    const activeResult = this.validateActiveStates(
+      payload.active,
+      profileIds,
+      dropBrokenReferences,
+    );
+    return {
+      payload: { ...clean, active: activeResult.active },
+      brokenFavoriteLinks: validated.brokenFavoriteLinks,
+      brokenActiveStates: activeResult.brokenActiveStates,
+    };
+  }
+
+  /**
+   * Validate activation states against the profiles present in a backup. With
+   * `dropBrokenReferences`, a state whose profile is missing is skipped instead of
+   * rejecting the whole package.
+   */
+  private validateActiveStates(
+    activeList: PortablePayload['active'],
+    profileIds: ReadonlySet<string>,
+    dropBrokenReferences = false,
+  ): { active: PortablePayload['active']; brokenActiveStates: TransferBrokenActiveState[] } {
     const activeHarnesses = new Set<HarnessId>();
-    for (const active of payload.active) {
-      if (activeHarnesses.has(active.harness)) {
+    const active: PortablePayload['active'] = [];
+    const brokenActiveStates: TransferBrokenActiveState[] = [];
+    for (const entry of activeList) {
+      if (activeHarnesses.has(entry.harness)) {
         throw new HttpError(400, '导出文件包含重复的激活状态', {
           code: ERROR_CODES.transferDuplicateActive,
         });
       }
-      activeHarnesses.add(active.harness);
-      const adapter = this.adapters.get(active.harness);
-      if (active.official) {
-        if (active.name !== '官方登录' || !adapter.renderOfficial) {
+      activeHarnesses.add(entry.harness);
+      const adapter = this.adapters.get(entry.harness);
+      if (entry.official) {
+        if (entry.name !== '官方登录' || !adapter.renderOfficial) {
           throw new HttpError(400, '导出文件中的官方登录状态无效', {
             code: ERROR_CODES.transferOfficialActiveInvalid,
           });
         }
-      } else if (!profileIds.has(profileId(active.harness, active.name))) {
+      } else if (!profileIds.has(profileId(entry.harness, entry.name))) {
+        if (dropBrokenReferences) {
+          brokenActiveStates.push({ harness: entry.harness, profile: entry.name });
+          continue;
+        }
         throw new HttpError(400, '导出文件中的激活状态引用了不存在的配置', {
           code: ERROR_CODES.transferActiveProfileMissing,
+          params: { harness: entry.harness, profile: entry.name },
         });
       }
+      active.push(entry);
     }
-    return validated;
+    return { active, brokenActiveStates };
   }
 
   private planImport(

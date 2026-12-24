@@ -332,12 +332,22 @@ export type TransferBrokenFavoriteLink = {
   data?: MessageParams;
 };
 
+/** One activation state ignored because its profile is absent from the backup. */
+export type TransferBrokenActiveState = {
+  harness: HarnessId;
+  profile: string;
+};
+
 export type TransferPreview = {
   payloadVersion?: 1 | 2;
-  /** True when the preview was computed with damaged favorite links dropped. */
+  /** True when the preview was computed with broken references dropped. */
+  dropBrokenReferences?: boolean;
+  /** Legacy echo kept for clients of the favorite-link-only fallback. */
   dropBrokenFavoriteLinks?: boolean;
   /** Links that will be dropped when importing as independent profiles. */
   brokenFavoriteLinks?: TransferBrokenFavoriteLink[];
+  /** Activation states that will be skipped on import. */
+  brokenActiveStates?: TransferBrokenActiveState[];
   favoriteCount?: number;
   unusedFavorites?: string[];
   exportedAt: string;
@@ -809,6 +819,7 @@ export type GitHubPullRequest = {
   conflictPolicy?: TransferConflictPolicy;
   restoreActive?: boolean;
   migrateCodexLoginCache?: boolean;
+  dropBrokenReferences?: boolean;
   dropBrokenFavoriteLinks?: boolean;
 };
 

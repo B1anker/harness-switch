@@ -217,15 +217,15 @@ test('reports the result in the toast and lets the dialog get out of the way', a
   expect(screen.queryByText(/导入完成：/)).toBeNull();
 });
 
-test('offers importing independent profiles when a file has broken favorite links', async () => {
+test('offers dropping broken references when a file has broken favorite links', async () => {
   const { handler, requests } = recordRequests((url, init) => {
     if (url === '/api/transfer/preview') {
       const request = JSON.parse(String(init.body ?? '{}')) as {
         conflictPolicy?: 'skip' | 'overwrite';
         restoreActive?: boolean;
-        dropBrokenFavoriteLinks?: boolean;
+        dropBrokenReferences?: boolean;
       };
-      if (!request.dropBrokenFavoriteLinks) {
+      if (!request.dropBrokenReferences) {
         return status(400, {
           code: ERROR_CODES.transferFavoriteConnectionMissing,
           data: { profile: 'pi/daily', favorite: 'daily', connection: 'missing-connection-id' },
@@ -240,7 +240,7 @@ test('offers importing independent profiles when a file has broken favorite link
         activeCount: 0,
         conflictPolicy: request.conflictPolicy ?? 'skip',
         restoreActive: request.restoreActive === true,
-        dropBrokenFavoriteLinks: true,
+        dropBrokenReferences: true,
         brokenFavoriteLinks: [
           {
             harness: 'pi',
@@ -276,7 +276,7 @@ test('offers importing independent profiles when a file has broken favorite link
     await screen.findByText(/配置 pi\/daily 关联的模板《daily》缺少连接 missing-connection-id/),
   ).toBeInTheDocument();
 
-  fireEvent.click(screen.getByRole('button', { name: '仅导入独立配置' }));
+  fireEvent.click(screen.getByRole('button', { name: '丢弃损坏引用并继续导入' }));
   expect(
     await screen.findByText('将丢弃 1 个损坏的模板关联，以下配置会作为独立配置导入：'),
   ).toBeInTheDocument();
@@ -288,7 +288,7 @@ test('offers importing independent profiles when a file has broken favorite link
   );
   const importRequest = requests.find((item) => item.path === '/api/transfer/import');
   expect(JSON.parse(importRequest?.body ?? '{}')).toMatchObject({
-    dropBrokenFavoriteLinks: true,
+    dropBrokenReferences: true,
     migrateCodexLoginCache: true,
   });
 });
