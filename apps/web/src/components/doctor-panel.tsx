@@ -90,73 +90,89 @@ export function HealthBanner({ harness }: DoctorPanelProps) {
     return null;
   }
   const severe = (health.summary?.error ?? 0) > 0;
+  const leadCheck =
+    health.report?.checks.find((check) => check.status === 'error') ??
+    health.report?.checks.find((check) => check.status === 'warn') ??
+    null;
+  const leadMessage = leadCheck
+    ? lineText(t, { key: leadCheck.code, params: leadCheck.data })
+    : null;
 
   return (
     <section
       className={cn(
-        'rounded-xl border p-4',
+        'rounded-xl border px-3.5 py-2.5',
         severe
-          ? 'border-destructive/40 bg-destructive/5'
-          : 'border-amber-500/40 bg-amber-500/5 dark:bg-amber-500/10',
+          ? 'border-destructive/35 bg-destructive/5'
+          : 'border-amber-500/35 bg-amber-500/[0.06] dark:bg-amber-500/10',
       )}
     >
-      <div className="flex items-center gap-2">
+      <div className="flex flex-wrap items-center gap-x-2.5 gap-y-2">
         <TriangleAlert
           className={cn(
-            'size-4',
+            'size-4 shrink-0',
             severe ? 'text-destructive' : 'text-amber-600 dark:text-amber-400',
           )}
         />
-        <h3 className="font-semibold">{t('doctor.title')}</h3>
-        <span className="ml-auto">
-          <RefreshButton refreshing={health.refreshing} onClick={health.refresh} />
-        </span>
-      </div>
-
-      <div className="mt-4 space-y-2.5">
-        <div className="flex flex-wrap items-center gap-2">
+        <h3 className="text-sm font-semibold">{t('doctor.title')}</h3>
+        <div className="flex flex-wrap items-center gap-1.5">
           {health.unhealthy && health.report ? (
             <SummaryBadges report={health.report} statuses={['error', 'warn']} inline />
           ) : null}
           {health.drifted && health.driftReport ? <DriftBadge report={health.driftReport} /> : null}
         </div>
-        {health.drifted && health.changed.length > 0 ? (
-          <ul className="space-y-1">
-            {health.changed.slice(0, 3).map((file) => (
-              <li key={file.key} className="flex items-center gap-2 text-xs">
-                <span className="size-1.5 shrink-0 rounded-full bg-destructive/70" />
-                <span className="truncate font-mono text-muted-foreground">
-                  {file.path.split('/').pop()}
-                </span>
-                <span className="ml-auto shrink-0 font-mono text-[11px] text-muted-foreground">
-                  {t(`drift.status.${file.status}`)}
-                </span>
-              </li>
-            ))}
-            {health.changed.length > 3 ? (
-              <li className="pl-3.5 text-xs text-muted-foreground">
-                {t('drift.moreFiles', { count: health.changed.length - 3 })}
-              </li>
-            ) : null}
-          </ul>
+        {leadMessage ? (
+          <p className="min-w-0 flex-1 truncate text-xs text-muted-foreground" title={leadMessage}>
+            {leadMessage}
+          </p>
         ) : null}
+        <div className="ml-auto flex shrink-0 items-center gap-1.5">
+          <Button
+            size="sm"
+            variant="outline"
+            className="h-7 bg-card/80 px-2.5 text-xs"
+            disabled={health.report === null}
+            onClick={() => setDoctorOpen(true)}
+          >
+            {t('doctor.viewDetails')}
+          </Button>
+          {showDiff ? (
+            <Button
+              size="sm"
+              variant="outline"
+              className="h-7 bg-card/80 px-2.5 text-xs"
+              onClick={() => setDriftOpen(true)}
+            >
+              {t('drift.viewDiff')}
+            </Button>
+          ) : null}
+          <RefreshButton refreshing={health.refreshing} onClick={health.refresh} compact />
+        </div>
       </div>
 
-      <div className="mt-4 flex flex-wrap gap-2">
-        <Button
-          size="sm"
-          variant="outline"
-          disabled={health.report === null}
-          onClick={() => setDoctorOpen(true)}
-        >
-          {t('doctor.viewDetails')}
-        </Button>
-        {showDiff ? (
-          <Button size="sm" variant="outline" onClick={() => setDriftOpen(true)}>
-            {t('drift.viewDiff')}
-          </Button>
-        ) : null}
-      </div>
+      {showDiff ? (
+        <ul className="mt-2 flex flex-wrap items-center gap-1.5 border-t border-border/60 pt-2">
+          {health.changed.slice(0, 3).map((file) => (
+            <li
+              key={file.key}
+              className="inline-flex items-center gap-1.5 rounded-md border bg-card/80 px-2 py-0.5 text-xs"
+            >
+              <span className="size-1.5 shrink-0 rounded-full bg-destructive/70" />
+              <span className="max-w-[14rem] truncate font-mono text-foreground">
+                {file.path.split('/').pop()}
+              </span>
+              <span className="font-mono text-[11px] text-muted-foreground">
+                {t(`drift.status.${file.status}`)}
+              </span>
+            </li>
+          ))}
+          {health.changed.length > 3 ? (
+            <li className="px-1 text-xs text-muted-foreground">
+              {t('drift.moreFiles', { count: health.changed.length - 3 })}
+            </li>
+          ) : null}
+        </ul>
+      ) : null}
 
       <DoctorDialog harnessId={harness.id} open={doctorOpen} onOpenChange={setDoctorOpen} />
       <DriftDialog harness={harness} open={driftOpen} onOpenChange={setDriftOpen} />
@@ -187,7 +203,7 @@ export function DoctorRow({ harness }: DoctorPanelProps) {
           >
             {t('doctor.viewDetails')}
           </Button>
-          <RefreshButton refreshing={health.refreshing} onClick={health.refresh} />
+          <RefreshButton refreshing={health.refreshing} onClick={health.refresh} compact />
         </span>
       </div>
       <div className="mt-3 space-y-2">
@@ -211,11 +227,25 @@ export function DoctorRow({ harness }: DoctorPanelProps) {
   );
 }
 
-function RefreshButton({ refreshing, onClick }: { refreshing: boolean; onClick(): void }) {
+function RefreshButton({
+  refreshing,
+  onClick,
+  compact = false,
+}: {
+  refreshing: boolean;
+  onClick(): void;
+  compact?: boolean;
+}) {
   const { t } = useTranslation();
   return (
-    <Button size="icon" variant="ghost" aria-label={t('doctor.rerun')} onClick={onClick}>
-      <RefreshCcw className={refreshing ? 'animate-spin' : undefined} />
+    <Button
+      size="icon"
+      variant="ghost"
+      className={compact ? 'size-7' : undefined}
+      aria-label={t('doctor.rerun')}
+      onClick={onClick}
+    >
+      <RefreshCcw className={cn(compact && 'size-3.5', refreshing && 'animate-spin')} />
     </Button>
   );
 }

@@ -27,27 +27,29 @@ const SOURCES = [
   { id: 'scan', icon: FileSearch },
 ] as const satisfies ReadonlyArray<{ id: string; icon: LucideIcon }>;
 
-type SourceId = (typeof SOURCES)[number]['id'];
+export type TransferSourceId = (typeof SOURCES)[number]['id'];
 
 export function ConfigTransferDialog({
   open,
+  initialSource = 'file',
   onOpenChange,
 }: {
   open: boolean;
+  initialSource?: TransferSourceId;
   onOpenChange: (open: boolean) => void;
 }) {
   const { t } = useTranslation();
-  const [source, setSource] = useState<SourceId>('file');
+  const [source, setSource] = useState<TransferSourceId>(initialSource);
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent className="flex h-[calc(100dvh-1rem)] max-h-[calc(100dvh-1rem)] w-[calc(100vw-1rem)] max-w-4xl flex-col gap-0 overflow-hidden p-0 sm:h-[min(90dvh,40rem)] sm:max-h-[90dvh] sm:w-full">
-        <DialogHeader className="shrink-0 border-b px-5 py-4 pr-12 text-left sm:px-6">
+      <DialogContent className="flex h-[calc(100dvh-1rem)] max-h-[calc(100dvh-1rem)] w-[calc(100vw-1rem)] max-w-4xl flex-col gap-0 overflow-hidden p-0 sm:h-[min(86dvh,33rem)] sm:max-h-[88dvh] sm:w-full">
+        <DialogHeader className="shrink-0 border-b bg-muted/40 px-5 py-4 pr-14 text-left sm:px-6">
           <DialogTitle>{t('transfer.title')}</DialogTitle>
           <DialogDescription>{t('transfer.intro')}</DialogDescription>
         </DialogHeader>
 
-        <div className="grid min-h-0 flex-1 grid-rows-[auto_minmax(0,1fr)] sm:grid-cols-[13rem_minmax(0,1fr)] sm:grid-rows-[minmax(0,1fr)]">
+        <div className="grid min-h-0 flex-1 grid-rows-[auto_minmax(0,1fr)] sm:grid-cols-[12.5rem_minmax(0,1fr)] sm:grid-rows-[minmax(0,1fr)]">
           <TabList
             label={t('transfer.sourceLabel')}
             idPrefix="transfer"
@@ -55,7 +57,7 @@ export function ConfigTransferDialog({
             items={SOURCES}
             value={source}
             onChange={setSource}
-            className="flex gap-1.5 overflow-x-auto border-b bg-card/45 p-3 sm:flex-col sm:overflow-x-visible sm:overflow-y-auto sm:border-b-0 sm:border-r"
+            className="flex gap-1 overflow-x-auto border-b bg-muted/30 p-2.5 sm:flex-col sm:overflow-x-visible sm:overflow-y-auto sm:border-b-0 sm:border-r"
             tabClassName="gap-2.5 px-3 py-2 text-[13px] sm:w-full"
           >
             {(item) => (

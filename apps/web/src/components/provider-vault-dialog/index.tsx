@@ -135,8 +135,8 @@ export function ProviderVaultDialog({ open, onOpenChange }: ProviderVaultDialogP
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent className="max-h-[88vh] overflow-y-auto sm:max-w-2xl">
-        <DialogHeader>
+      <DialogContent className="flex max-h-[88vh] flex-col gap-0 overflow-hidden p-0 sm:max-w-2xl">
+        <DialogHeader className="shrink-0 border-b bg-muted/35 px-6 py-4 pr-14 text-left">
           <DialogTitle>
             {view.kind === 'create'
               ? t('vault.createTitle')
@@ -147,71 +147,75 @@ export function ProviderVaultDialog({ open, onOpenChange }: ProviderVaultDialogP
           <DialogDescription>{editing ? t('vault.formIntro') : t('vault.intro')}</DialogDescription>
         </DialogHeader>
 
-        {providersLoading && entries.length === 0 ? (
-          <p className="py-6 text-center text-sm text-muted-foreground">{t('vault.loading')}</p>
-        ) : null}
-        {providersError ? <Alert>{lineText(t, providersError)}</Alert> : null}
+        <div className="min-h-0 flex-1 space-y-4 overflow-y-auto px-6 py-5">
+          {providersLoading && entries.length === 0 ? (
+            <p className="py-6 text-center text-sm text-muted-foreground">{t('vault.loading')}</p>
+          ) : null}
+          {providersError ? <Alert>{lineText(t, providersError)}</Alert> : null}
 
-        {editing ? (
-          <ProviderForm
-            entry={view.kind === 'edit' ? view.entry : null}
-            presets={PROVIDER_PRESETS}
-            onCancel={() => {
-              setView({ kind: 'list' });
-              setError(null);
-            }}
-            onSaved={(result) => {
-              setView({ kind: 'list' });
-              setMessage(
-                result.created
-                  ? [{ key: 'vault.created' }]
-                  : [{ key: 'vault.updated' }, ...result.warnings.map(messageLine)],
-              );
-              setError(null);
-            }}
-          />
-        ) : (
-          <>
-            <div className="flex items-center justify-between gap-3">
-              <p className="text-xs text-muted-foreground">
-                {t('vault.entryCount', { count: entries.length })}
-              </p>
-              <Button size="sm" onClick={() => setView({ kind: 'create' })}>
-                <Plus />
-                {t('vault.add')}
-              </Button>
-            </div>
-            {message ? (
-              <div className="rounded-xl bg-emerald-500/10 px-3 py-2 text-sm text-emerald-600 dark:text-emerald-400">
-                {message.map((line) => (
-                  <p key={line.key + line.scope}>{lineText(t, line)}</p>
-                ))}
+          {editing ? (
+            <ProviderForm
+              entry={view.kind === 'edit' ? view.entry : null}
+              presets={PROVIDER_PRESETS}
+              onCancel={() => {
+                setView({ kind: 'list' });
+                setError(null);
+              }}
+              onSaved={(result) => {
+                setView({ kind: 'list' });
+                setMessage(
+                  result.created
+                    ? [{ key: 'vault.created' }]
+                    : [{ key: 'vault.updated' }, ...result.warnings.map(messageLine)],
+                );
+                setError(null);
+              }}
+            />
+          ) : (
+            <>
+              <div className="flex items-center justify-between gap-3">
+                <p className="text-xs text-muted-foreground">
+                  {t('vault.entryCount', { count: entries.length })}
+                </p>
+                <Button size="sm" onClick={() => setView({ kind: 'create' })}>
+                  <Plus />
+                  {t('vault.add')}
+                </Button>
               </div>
-            ) : null}
-            {error ? <Alert>{lineText(t, error)}</Alert> : null}
-            {entries.length === 0 ? (
-              <p className="py-6 text-center text-sm text-muted-foreground">{t('vault.empty')}</p>
-            ) : (
-              <EntryList
-                entries={entries}
-                revealed={revealed}
-                usageOf={usageOf}
-                onToggleReveal={(entry) => void toggleReveal(entry)}
-                onEdit={(entry) => {
-                  setView({ kind: 'edit', entry });
-                  setError(null);
-                }}
-                onDelete={(entry) => {
-                  setDeleteError(null);
-                  setPendingDelete(entry);
-                }}
-              />
-            )}
-          </>
-        )}
+              {message ? (
+                <div className="rounded-xl bg-emerald-500/10 px-3 py-2 text-sm text-emerald-600 dark:text-emerald-400">
+                  {message.map((line) => (
+                    <p key={line.key + line.scope}>{lineText(t, line)}</p>
+                  ))}
+                </div>
+              ) : null}
+              {error ? <Alert>{lineText(t, error)}</Alert> : null}
+              {entries.length === 0 ? (
+                <div className="rounded-lg border border-dashed bg-muted/20 px-5 py-10 text-center">
+                  <p className="text-sm text-muted-foreground">{t('vault.empty')}</p>
+                </div>
+              ) : (
+                <EntryList
+                  entries={entries}
+                  revealed={revealed}
+                  usageOf={usageOf}
+                  onToggleReveal={(entry) => void toggleReveal(entry)}
+                  onEdit={(entry) => {
+                    setView({ kind: 'edit', entry });
+                    setError(null);
+                  }}
+                  onDelete={(entry) => {
+                    setDeleteError(null);
+                    setPendingDelete(entry);
+                  }}
+                />
+              )}
+            </>
+          )}
+        </div>
 
         {view.kind === 'list' ? (
-          <DialogFooter>
+          <DialogFooter className="shrink-0 border-t bg-muted/35 px-6 py-3.5">
             <Button variant="outline" onClick={() => onOpenChange(false)}>
               {t('vault.close')}
             </Button>

@@ -60,12 +60,12 @@ export function DoctorDialog({ harnessId, open, onOpenChange }: DoctorDialogProp
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
       <DialogContent className="flex max-h-[88vh] flex-col gap-0 overflow-hidden p-0 sm:max-w-2xl">
-        <DialogHeader className="shrink-0 space-y-1.5 px-6 pb-4 pt-6 pr-12">
+        <DialogHeader className="shrink-0 space-y-1 border-b bg-muted/35 px-6 py-4 pr-14 text-left">
           <DialogTitle>{t('doctor.titleFor', { harness: label })}</DialogTitle>
           <DialogDescription>{t('doctor.intro')}</DialogDescription>
         </DialogHeader>
 
-        <div className="min-h-0 flex-1 space-y-4 overflow-y-auto overscroll-contain px-6">
+        <div className="min-h-0 flex-1 space-y-4 overflow-y-auto overscroll-contain px-6 py-5">
           {doctorLoading && report === null ? (
             <p className="py-6 text-center text-sm text-muted-foreground">{t('doctor.checking')}</p>
           ) : null}
@@ -113,7 +113,7 @@ export function DoctorDialog({ harnessId, open, onOpenChange }: DoctorDialogProp
           ) : null}
         </div>
 
-        <DialogFooter className="shrink-0 px-6 py-4">
+        <DialogFooter className="shrink-0 border-t bg-muted/35 px-6 py-3.5">
           <Button
             variant="outline"
             disabled={doctorLoading}

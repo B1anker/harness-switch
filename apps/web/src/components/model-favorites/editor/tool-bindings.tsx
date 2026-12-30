@@ -84,10 +84,12 @@ export function ToolBindings({
       },
     }));
   return (
-    <section className="space-y-5" aria-label={t('favorites.scheme.toolSettings')}>
-      <div>
-        <h3 className="text-lg font-semibold">{t('favorites.scheme.toolSettings')}</h3>
-        <p className="mt-1 text-sm text-muted-foreground">{t('favorites.scheme.toolHint')}</p>
+    <section className="space-y-4" aria-label={t('favorites.scheme.toolSettings')}>
+      <div className="flex items-baseline gap-2">
+        <h3 className="text-sm font-semibold">{t('favorites.scheme.toolSettings')}</h3>
+        <p className="min-w-0 truncate text-xs text-muted-foreground">
+          {t('favorites.scheme.toolHint')}
+        </p>
       </div>
       <TabList
         idPrefix="template-tools"
@@ -97,8 +99,8 @@ export function ToolBindings({
         }))}
         value={tool}
         onChange={(id) => setTool(id as HarnessId)}
-        className="flex flex-wrap gap-1 border-b pb-2"
-        tabClassName="px-3 py-2 text-sm"
+        className="flex flex-wrap gap-0.5 border-b"
+        tabClassName="-mb-px rounded-none border-b-2 border-transparent px-2.5 py-2 text-xs font-medium aria-selected:border-primary aria-selected:bg-transparent aria-selected:text-foreground aria-selected:shadow-none aria-selected:ring-0 hover:bg-transparent"
       >
         {(item) => t(`favorites.scheme.tools.${item.id}`)}
       </TabList>

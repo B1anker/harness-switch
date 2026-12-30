@@ -262,7 +262,7 @@ test('the first screen opens directly on the configuration list and folds second
   expect(screen.queryByRole('heading', { name: '写入目标' })).toBeNull();
   expect(screen.queryByRole('heading', { name: '诊断' })).toBeNull();
 
-  fireEvent.click(screen.getByRole('button', { name: /详情/ }));
+  fireEvent.click(screen.getByRole('button', { name: /写入文件与历史记录/ }));
   expect(screen.getByRole('heading', { name: '写入目标' })).toBeVisible();
   expect(screen.getByRole('heading', { name: '环境变量文件兼容性' })).toBeVisible();
   expect(screen.getByRole('heading', { name: '诊断' })).toBeVisible();
@@ -309,7 +309,7 @@ test('templates opened from a tool offer a contextual breadcrumb back to that to
   expect(screen.getByRole('tab', { name: '模板' })).toHaveAttribute('aria-selected', 'true');
 
   fireEvent.click(screen.getByRole('button', { name: '返回 Claude Code' }));
-  expect(screen.getByRole('heading', { name: 'Claude Code 配置与切换' })).toBeInTheDocument();
+  expect(screen.getByRole('heading', { name: 'Claude Code' })).toBeInTheDocument();
 });
 
 test('reopens on a stored non-first agent after a reload', () => {

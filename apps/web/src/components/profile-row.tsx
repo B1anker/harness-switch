@@ -211,9 +211,9 @@ export function ProfileRow({
     <div
       key={profile.name}
       className={cn(
-        'flex flex-col gap-3 rounded-lg border bg-card px-4 py-3 transition-colors sm:flex-row sm:items-center sm:justify-between',
+        'flex flex-col gap-3 rounded-xl border bg-card px-4 py-3 shadow-xs transition-colors sm:flex-row sm:items-center sm:justify-between',
         active
-          ? 'border-primary/35 bg-primary/[0.035]'
+          ? 'border-primary/35 border-l-2 border-l-primary bg-primary/[0.03]'
           : 'hover:border-primary/20 hover:bg-muted/20',
       )}
     >

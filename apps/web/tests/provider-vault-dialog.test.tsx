@@ -389,3 +389,25 @@ test('a profile whose template moved on is the reference the template list leave
   expect(screen.getByText('配置：Claude Code / relay')).toBeInTheDocument();
   expect(screen.getByRole('button', { name: '删除 OpenRouter' })).toBeDisabled();
 });
+
+test('collapses long profile reference lists behind an expand toggle', () => {
+  setup([providerFixture()], {
+    favorites: [],
+    harnesses: [
+      harnessFixture({
+        profiles: ['alpha', 'beta', 'gamma', 'delta'].map((name) =>
+          profileFixture({ name, providerId: 'openrouter', providerEndpoint: 'main' }),
+        ),
+      }),
+    ],
+  });
+  renderDialog();
+
+  expect(screen.getByText('4 个独立配置')).toBeInTheDocument();
+  const expand = screen.getByRole('button', { name: '展开其余 2 项' });
+  expect(screen.queryByText('Claude Code / delta')).toBeNull();
+
+  fireEvent.click(expand);
+  expect(screen.getByText('Claude Code / delta')).toBeInTheDocument();
+  expect(screen.getByRole('button', { name: '收起列表' })).toBeInTheDocument();
+});

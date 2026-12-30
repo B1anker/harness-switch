@@ -65,12 +65,13 @@ test('a healthy, in-sync harness gets no banner at all', () => {
   expect(container).toBeEmptyDOMElement();
 });
 
-test('a doctor warning brings the banner up with the counts that matter', () => {
+test('a doctor warning brings the banner up with the counts and inline finding that matter', () => {
   setup();
   render(<HealthBanner harness={harnessFixture()} />);
 
   expect(screen.getByText('诊断')).toBeInTheDocument();
   expect(screen.getByText('1 项警告')).toBeInTheDocument();
+  expect(screen.getByText(/2 个文件与激活配置不一致/)).toBeInTheDocument();
   // In-sync drift is not news; the banner is about what is wrong.
   expect(screen.queryByText('无漂移')).toBeNull();
   expect(screen.queryByRole('button', { name: '查看差异' })).toBeNull();

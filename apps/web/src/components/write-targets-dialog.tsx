@@ -78,101 +78,109 @@ export function WriteTargetsDialog({
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent className="flex h-[min(740px,88dvh)] max-w-4xl flex-col gap-4 overflow-hidden">
-        <DialogHeader>
+      <DialogContent side="right" className="overflow-hidden p-0 sm:max-w-3xl">
+        <DialogHeader className="shrink-0 border-b bg-muted/35 px-6 py-4 pr-14 text-left">
           <DialogTitle>{t('harness.targetPreviewTitle', { harness: harness.label })}</DialogTitle>
           <DialogDescription>{t('harness.targetPreviewHint')}</DialogDescription>
         </DialogHeader>
 
-        {targets.length > 0 && active ? (
-          <div className="flex min-h-0 flex-1 flex-col gap-3">
-            {targets.length > 1 ? (
-              <TabList
-                label={t('harness.writeTargets')}
+        <div className="flex min-h-0 flex-1 flex-col overflow-hidden px-6 py-4">
+          {targets.length > 0 && active ? (
+            <div className="flex min-h-0 flex-1 flex-col gap-3">
+              {targets.length > 1 ? (
+                <TabList
+                  label={t('harness.writeTargets')}
+                  idPrefix={idPrefix}
+                  items={targets.map((target) => ({ id: target.key, target }))}
+                  value={active.key}
+                  onChange={setSelectedKey}
+                  className="flex shrink-0 gap-1.5 overflow-x-auto pb-1"
+                  tabClassName="gap-2 rounded-lg px-3 py-1.5 text-xs font-medium"
+                >
+                  {({ target }) => {
+                    const detail = inspected?.find((item) => item.key === target.key);
+                    return (
+                      <>
+                        <span className="font-mono">
+                          {specText(t, target.labelCode, target.label)}
+                        </span>
+                        {detail ? (
+                          <Badge
+                            variant="secondary"
+                            className={`px-1.5 py-0 text-[11px] ${statusBadgeClasses(detail.status)}`}
+                          >
+                            {t(`harness.targetStatus.${detail.status}`)}
+                          </Badge>
+                        ) : null}
+                      </>
+                    );
+                  }}
+                </TabList>
+              ) : null}
+
+              <TabPanel
                 idPrefix={idPrefix}
-                items={targets.map((target) => ({ id: target.key, target }))}
                 value={active.key}
-                onChange={setSelectedKey}
-                className="flex shrink-0 gap-1.5 overflow-x-auto pb-1"
-                tabClassName="gap-2 rounded-lg px-3 py-1.5 text-xs font-medium"
+                className="flex min-h-0 flex-1 flex-col overflow-hidden rounded-xl border"
               >
-                {({ target }) => {
-                  const detail = inspected?.find((item) => item.key === target.key);
-                  return (
-                    <>
-                      <span className="font-mono">
-                        {specText(t, target.labelCode, target.label)}
-                      </span>
-                      {detail ? (
-                        <Badge
-                          variant="secondary"
-                          className={`px-1.5 py-0 text-[11px] ${statusBadgeClasses(detail.status)}`}
-                        >
-                          {t(`harness.targetStatus.${detail.status}`)}
-                        </Badge>
-                      ) : null}
-                    </>
-                  );
-                }}
-              </TabList>
-            ) : null}
-
-            <TabPanel
-              idPrefix={idPrefix}
-              value={active.key}
-              className="flex min-h-0 flex-1 flex-col overflow-hidden rounded-xl border"
-            >
-              <div className="flex shrink-0 flex-wrap items-center justify-between gap-2 border-b bg-muted/40 px-3.5 py-2.5">
-                <p className="min-w-0 break-all font-mono text-xs">{active.path}</p>
-                <div className="flex shrink-0 items-center gap-1.5">
-                  <Badge variant="outline" className="px-1.5 py-0 font-mono text-[10px] uppercase">
-                    {active.format}
-                  </Badge>
-                  {activeInspected ? (
+                <div className="flex shrink-0 flex-wrap items-center justify-between gap-2 border-b bg-muted/40 px-3.5 py-2.5">
+                  <p className="min-w-0 break-all font-mono text-xs">{active.path}</p>
+                  <div className="flex shrink-0 items-center gap-1.5">
                     <Badge
-                      variant="secondary"
-                      className={statusBadgeClasses(activeInspected.status)}
+                      variant="outline"
+                      className="px-1.5 py-0 font-mono text-[10px] uppercase"
                     >
-                      {t(`harness.targetStatus.${activeInspected.status}`)}
+                      {active.format}
                     </Badge>
-                  ) : null}
-                </div>
-              </div>
-
-              <div className="min-h-0 flex-1 overflow-auto bg-card">
-                {error ? (
-                  <div className="p-4">
-                    <Alert variant="destructive">{lineText(t, error)}</Alert>
+                    {activeInspected ? (
+                      <Badge
+                        variant="secondary"
+                        className={statusBadgeClasses(activeInspected.status)}
+                      >
+                        {t(`harness.targetStatus.${activeInspected.status}`)}
+                      </Badge>
+                    ) : null}
                   </div>
-                ) : !activeInspected ? (
-                  <p role="status" className="px-4 py-10 text-center text-sm text-muted-foreground">
-                    {t('harness.targetLoading')}
-                  </p>
-                ) : activeInspected.status === 'missing' ? (
-                  <p className="px-4 py-10 text-center text-sm text-muted-foreground">
-                    {t('harness.targetEmpty')}
-                  </p>
-                ) : activeInspected.status === 'invalid' ? (
-                  <p className="px-4 py-10 text-center text-sm text-muted-foreground">
-                    {t('harness.targetInvalid')}
-                  </p>
-                ) : !activeInspected.content ? (
-                  <p className="px-4 py-10 text-center text-sm text-muted-foreground">
-                    {t('harness.targetEmptyFile')}
-                  </p>
-                ) : (
-                  <pre className="p-4 font-mono text-xs leading-relaxed break-words whitespace-pre-wrap">
-                    {activeInspected.content}
-                  </pre>
-                )}
-              </div>
-            </TabPanel>
-          </div>
-        ) : (
-          <p className="py-8 text-center text-sm text-muted-foreground">
-            {t('harness.noTargetFile')}
-          </p>
-        )}
+                </div>
+
+                <div className="min-h-0 flex-1 overflow-auto bg-card">
+                  {error ? (
+                    <div className="p-4">
+                      <Alert variant="destructive">{lineText(t, error)}</Alert>
+                    </div>
+                  ) : !activeInspected ? (
+                    <p
+                      role="status"
+                      className="px-4 py-10 text-center text-sm text-muted-foreground"
+                    >
+                      {t('harness.targetLoading')}
+                    </p>
+                  ) : activeInspected.status === 'missing' ? (
+                    <p className="px-4 py-10 text-center text-sm text-muted-foreground">
+                      {t('harness.targetEmpty')}
+                    </p>
+                  ) : activeInspected.status === 'invalid' ? (
+                    <p className="px-4 py-10 text-center text-sm text-muted-foreground">
+                      {t('harness.targetInvalid')}
+                    </p>
+                  ) : !activeInspected.content ? (
+                    <p className="px-4 py-10 text-center text-sm text-muted-foreground">
+                      {t('harness.targetEmptyFile')}
+                    </p>
+                  ) : (
+                    <pre className="p-4 font-mono text-xs leading-relaxed break-words whitespace-pre-wrap">
+                      {activeInspected.content}
+                    </pre>
+                  )}
+                </div>
+              </TabPanel>
+            </div>
+          ) : (
+            <p className="py-8 text-center text-sm text-muted-foreground">
+              {t('harness.noTargetFile')}
+            </p>
+          )}
+        </div>
       </DialogContent>
     </Dialog>
   );

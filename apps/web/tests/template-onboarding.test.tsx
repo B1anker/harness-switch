@@ -57,7 +57,7 @@ test('first-time users can create a template without having an existing profile'
   setStoreState({ favorites: [], providers: [], harnesses: [] });
   const actions = stubStoreActions(['loadFavorites', 'loadProviders', 'captureFavorite']);
   renderWithI18n(<ModelFavorites />);
-  fireEvent.click(screen.getByRole('button', { name: '创建第一个模板' }));
+  fireEvent.click(screen.getByRole('button', { name: '新建模板' }));
   expect(screen.getByRole('dialog')).toBeInTheDocument();
   expect(screen.getByRole('button', { name: /快速创建（推荐）/ })).toBeInTheDocument();
   expect(actions.captureFavorite).toHaveLength(0);
