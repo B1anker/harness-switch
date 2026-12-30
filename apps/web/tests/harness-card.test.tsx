@@ -49,7 +49,7 @@ test('shows the active profile and marks the one taken over by hand', () => {
 
 test('says so when there is nothing configured yet', () => {
   render(<HarnessCard harness={harnessFixture()} onAdd={() => {}} onEdit={() => {}} />);
-  expect(screen.getByText('还没有配置档案')).toBeInTheDocument();
+  expect(screen.getByText('还没有自定义配置')).toBeInTheDocument();
 });
 
 test('previewing switch changes from the overflow menu opens the diff confirmation dialog', () => {
@@ -106,7 +106,7 @@ test('primary activate button switches directly when safe and falls back to diff
 test('offers a built-in official login with preview and confirmation', () => {
   render(<HarnessCard harness={harnessFixture()} onAdd={() => {}} onEdit={() => {}} />);
 
-  fireEvent.click(screen.getByRole('button', { name: '切回官方' }));
+  fireEvent.click(screen.getByRole('button', { name: '使用官方登录' }));
 
   expect(screen.getByRole('heading', { name: '切回官方登录？' })).toBeInTheDocument();
   expect(screen.getByText(/Claude Code 自身的 Anthropic 账号登录/)).toBeInTheDocument();

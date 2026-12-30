@@ -10,10 +10,12 @@ import { Button } from '@/components/ui/button';
 import { Checkbox } from '@/components/ui/checkbox';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
+import { SegmentedControl } from '@/components/ui/tabs';
 import { api, transferPath } from '@/lib/api';
 import { useTranslation } from '@/lib/i18n';
 import { errorLine, lineText, type MessageLine } from '@/lib/messages';
 import { useTransferImport } from '@/lib/use-transfer-import';
+import { cn } from '@/lib/utils';
 import { useAppStore } from '@/stores/app-store';
 
 const MIN_PASSPHRASE = 8;
@@ -133,24 +135,23 @@ export function FilePane({ onDone }: { onDone: () => void }) {
 
   return (
     <div className="space-y-5">
-      <div className="grid grid-cols-2 rounded-lg bg-muted p-1">
-        {(['import', 'export'] as const).map((value) => (
-          <button
-            key={value}
-            type="button"
-            aria-pressed={direction === value}
-            className={
-              direction === value
-                ? 'flex items-center justify-center gap-2 rounded-md bg-background py-1.5 text-sm font-medium text-foreground shadow-sm'
-                : 'flex cursor-pointer items-center justify-center gap-2 rounded-md py-1.5 text-sm font-medium text-muted-foreground transition-colors hover:text-foreground'
-            }
-            onClick={() => setDirection(value)}
-          >
-            {value === 'import' ? <Upload className="size-4" /> : <Download className="size-4" />}
+      <SegmentedControl
+        options={['import', 'export'] as const}
+        value={direction}
+        onChange={setDirection}
+        buttonClassName="py-1.5 text-[13px]"
+      >
+        {(value) => (
+          <>
+            {value === 'import' ? (
+              <Upload className="size-3.5" />
+            ) : (
+              <Download className="size-3.5" />
+            )}
             {value === 'import' ? t('transfer.importTitle') : t('transfer.exportTitle')}
-          </button>
-        ))}
-      </div>
+          </>
+        )}
+      </SegmentedControl>
 
       {direction === 'export' ? (
         <div className="space-y-4">
@@ -213,12 +214,26 @@ export function FilePane({ onDone }: { onDone: () => void }) {
           />
           <button
             type="button"
-            className="flex w-full cursor-pointer items-center gap-3 rounded-xl border border-dashed bg-muted/20 px-4 py-4 text-left transition-colors hover:border-primary/40 hover:bg-primary/5"
+            className={cn(
+              'group flex w-full cursor-pointer flex-col items-center justify-center gap-2 rounded-lg border border-dashed px-4 py-7 text-center transition-colors',
+              fileName
+                ? 'border-emerald-500/40 bg-emerald-500/[0.04]'
+                : 'border-input bg-muted/25 hover:border-primary/45 hover:bg-muted/45',
+            )}
             onClick={() => fileInput.current?.click()}
           >
-            <FileLock2 className="size-5 text-primary" />
-            <span className="min-w-0">
-              <span className="block truncate text-sm font-medium">
+            <span
+              className={cn(
+                'flex size-10 items-center justify-center rounded-lg border bg-card shadow-xs transition-colors',
+                fileName
+                  ? 'border-emerald-500/30 text-emerald-600 dark:text-emerald-400'
+                  : 'text-primary group-hover:border-primary/35',
+              )}
+            >
+              <FileLock2 className="size-4" />
+            </span>
+            <span className="min-w-0 max-w-full">
+              <span className="block truncate text-sm font-medium text-foreground">
                 {fileName || t('transfer.pickFile')}
               </span>
               <span className="mt-0.5 block text-xs text-muted-foreground">
@@ -241,12 +256,7 @@ export function FilePane({ onDone }: { onDone: () => void }) {
                 placeholder={t('transfer.importPassphrasePlaceholder')}
               />
             </div>
-            <Button
-              type="button"
-              variant="outline"
-              disabled={!canPreview}
-              onClick={() => void transfer.inspect()}
-            >
+            <Button type="button" disabled={!canPreview} onClick={() => void transfer.inspect()}>
               {transfer.pending === 'preview' ? t('transfer.inspecting') : t('transfer.inspect')}
             </Button>
           </div>

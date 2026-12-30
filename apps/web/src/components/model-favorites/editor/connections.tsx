@@ -1,4 +1,5 @@
 import type { FavoriteConnection, FavoriteInput } from '@seaveyon/harness-switch-shared';
+import { Plus } from 'lucide-react';
 import type { Dispatch, SetStateAction } from 'react';
 import { Button } from '@/components/ui/button';
 import { FormField } from '@/components/ui/form-field';
@@ -46,8 +47,8 @@ export function FavoriteConnections({
   return (
     <>
       <div className="flex items-baseline gap-2">
-        <h3 className="font-semibold">{t('favorites.connections')}</h3>
-        <p className="min-w-0 truncate text-muted-foreground text-xs">
+        <h3 className="text-sm font-semibold">{t('favorites.connections')}</h3>
+        <p className="min-w-0 truncate text-xs text-muted-foreground">
           {t('favorites.channelHint')}
         </p>
       </div>
@@ -89,11 +90,14 @@ export function FavoriteConnections({
         </div>
       ) : advanced ? (
         <Button
-          variant="link"
-          className="h-auto px-0 text-primary"
+          type="button"
+          variant="outline"
+          size="sm"
+          className="w-full border-dashed text-muted-foreground hover:border-primary/40 hover:text-foreground"
           disabled={busy || draft.connections.length >= 50}
           onClick={addConnection}
         >
+          <Plus />
           {t('favorites.addConnection')}
         </Button>
       ) : null}

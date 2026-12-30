@@ -156,31 +156,45 @@ export function ModelFavorites({
   const selectedHasAction =
     !!selected &&
     (!selected.references.length || selected.references.some((ref) => ref.needsUpdate));
+  const isEmpty = !favorites?.length && !loading && !loadError;
   return (
-    <main className="workspace-page space-y-5 !py-5 sm:!py-6">
+    <main className="workspace-page max-w-5xl space-y-5 !py-5 sm:!py-6">
       <div className="flex flex-wrap items-center justify-between gap-3">
         <h2 className="text-xl font-semibold tracking-tight sm:text-2xl">{t('favorites.title')}</h2>
-        <div className="flex flex-wrap gap-2">
-          <Button variant="outline" size="sm" onClick={() => setCapturing(true)}>
-            <ArrowDownToLine />
-            {t('favorites.capture')}
-          </Button>
-          <Button size="sm" onClick={() => setCreating(true)}>
-            <Plus />
-            {t('favorites.add')}
-          </Button>
-        </div>
+        {!isEmpty ? (
+          <div className="flex flex-wrap gap-2">
+            <Button variant="outline" size="sm" onClick={() => setCapturing(true)}>
+              <ArrowDownToLine />
+              {t('favorites.capture')}
+            </Button>
+            <Button size="sm" onClick={() => setCreating(true)}>
+              <Plus />
+              {t('favorites.add')}
+            </Button>
+          </div>
+        ) : null}
       </div>
       {loading ? <p role="status">{t('favorites.loading')}</p> : null}
       {loadError ? <Alert>{lineText(t, loadError)}</Alert> : null}
-      {!favorites?.length && !loading && !loadError ? (
-        <section className="workspace-surface space-y-4 p-8 sm:p-12">
-          <Star className="size-10 text-primary" />
-          <h3 className="text-xl font-semibold">{t('workspace.startTitle')}</h3>
-          <p className="max-w-xl text-sm leading-7 text-muted-foreground">
+      {isEmpty ? (
+        <section className="workspace-surface px-6 py-12 text-center sm:px-10">
+          <span className="mx-auto flex size-11 items-center justify-center rounded-xl bg-primary/10 text-primary">
+            <Star className="size-5" />
+          </span>
+          <h3 className="mt-4 text-lg font-semibold">{t('workspace.startTitle')}</h3>
+          <p className="mx-auto mt-2 max-w-lg text-sm leading-relaxed text-muted-foreground">
             {t('favorites.onboarding.startHint')}
           </p>
-          <Button onClick={() => setCreating(true)}>{t('favorites.onboarding.createFirst')}</Button>
+          <div className="mt-6 flex flex-wrap items-center justify-center gap-2.5">
+            <Button onClick={() => setCreating(true)}>
+              <Plus />
+              {t('favorites.add')}
+            </Button>
+            <Button variant="outline" onClick={() => setCapturing(true)}>
+              <ArrowDownToLine />
+              {t('favorites.capture')}
+            </Button>
+          </div>
         </section>
       ) : (
         <div className="grid items-start gap-5 xl:grid-cols-[16rem_minmax(0,1fr)]">

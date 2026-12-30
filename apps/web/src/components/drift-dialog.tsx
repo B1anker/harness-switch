@@ -75,15 +75,15 @@ export function DriftDialog({ harness, open, onOpenChange }: DriftDialogProps) {
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent className="flex max-h-[85vh] w-[min(64rem,calc(100vw-2rem))] max-w-5xl flex-col overflow-hidden">
-        <DialogHeader>
+      <DialogContent className="flex max-h-[85vh] w-[min(64rem,calc(100vw-2rem))] max-w-5xl flex-col gap-0 overflow-hidden p-0">
+        <DialogHeader className="shrink-0 border-b bg-muted/35 px-6 py-4 pr-14 text-left">
           <DialogTitle>{t('drift.dialogTitle', { harness: harness.label })}</DialogTitle>
           <DialogDescription>
             {active ? t('drift.legend') : t('drift.noActiveProfile')}
           </DialogDescription>
         </DialogHeader>
 
-        <div className="flex min-h-0 flex-1 flex-col overflow-hidden">
+        <div className="flex min-h-0 flex-1 flex-col overflow-hidden px-6 py-4">
           {driftLoading && report === null ? (
             <p className="py-8 text-center text-sm text-muted-foreground">{t('drift.checking')}</p>
           ) : null}
@@ -144,9 +144,9 @@ export function DriftDialog({ harness, open, onOpenChange }: DriftDialogProps) {
           ) : null}
         </div>
 
-        {error ? <p className="text-sm text-destructive">{lineText(t, error)}</p> : null}
+        {error ? <p className="px-6 pb-2 text-sm text-destructive">{lineText(t, error)}</p> : null}
 
-        <DialogFooter>
+        <DialogFooter className="shrink-0 border-t bg-muted/35 px-6 py-3.5">
           <Button
             variant="outline"
             disabled={report === null || !active}

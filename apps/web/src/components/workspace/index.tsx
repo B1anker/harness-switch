@@ -23,6 +23,7 @@ export function Workspace({
   onOpenTemplate,
   onManageTemplates,
   onCreateTemplate,
+  onScanLocal,
 }: {
   selectedHarnessId: HarnessId;
   onSelectHarness(id: HarnessId): void;
@@ -32,6 +33,7 @@ export function Workspace({
   onOpenTemplate(id: string): void;
   onManageTemplates(): void;
   onCreateTemplate(): void;
+  onScanLocal?(): void;
 }) {
   const { t } = useTranslation();
   const harnesses = useAppStore((state) => state.harnesses);
@@ -40,26 +42,29 @@ export function Workspace({
   return (
     <div className="grid xl:grid-cols-[16rem_minmax(0,1fr)]">
       <HarnessTabs harnesses={harnesses} value={harness?.id} onChange={onSelectHarness} />
-      <div className="min-w-0">
+      <div className="workspace-canvas min-h-[calc(100dvh-56px)] min-w-0">
         {harness ? (
           <TabPanel
             as="main"
             idPrefix="harness"
             value={harness.id}
-            className="min-w-0 space-y-4 p-4 sm:p-5 xl:p-6"
+            className="min-w-0 p-4 sm:p-6 xl:p-8"
           >
-            <HealthBanner harness={harness} />
-            <CurrentConfigurationPath harness={harness} />
-            <ConfigurationSwitcher
-              harness={harness}
-              onNewProfile={() => onNewProfile(harness.id)}
-              onEditProfile={(profile) => onEditProfile(harness.id, profile)}
-              onCopyProfile={(copySource) => onCopyProfile(harness.id, copySource)}
-              onOpenTemplate={onOpenTemplate}
-              onManageTemplates={onManageTemplates}
-              onCreateTemplate={onCreateTemplate}
-            />
-            <ToolDetails harness={harness} />
+            <div className="mx-auto max-w-5xl space-y-5">
+              <HealthBanner harness={harness} />
+              <CurrentConfigurationPath harness={harness} />
+              <ConfigurationSwitcher
+                harness={harness}
+                onNewProfile={() => onNewProfile(harness.id)}
+                onEditProfile={(profile) => onEditProfile(harness.id, profile)}
+                onCopyProfile={(copySource) => onCopyProfile(harness.id, copySource)}
+                onOpenTemplate={onOpenTemplate}
+                onManageTemplates={onManageTemplates}
+                onCreateTemplate={onCreateTemplate}
+                onScanLocal={onScanLocal}
+              />
+              <ToolDetails harness={harness} />
+            </div>
           </TabPanel>
         ) : (
           <main className="p-6 text-sm text-muted-foreground">{t('workspace.noTools')}</main>

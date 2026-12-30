@@ -63,7 +63,7 @@ test('workspace shows the PowerShell env.ps1 command on Windows and keeps the en
       onCreateTemplate={() => {}}
     />,
   );
-  fireEvent.click(screen.getByRole('button', { name: /详情/ }));
+  fireEvent.click(screen.getByRole('button', { name: /写入文件与历史记录/ }));
   expect(screen.getByText('. "C:\\Users\\Ada\\.harness-switch\\env.ps1"')).toBeInTheDocument();
   expect(screen.getByText('Git Bash / WSL 仍可使用 env.sh。')).toBeInTheDocument();
 });
@@ -92,7 +92,7 @@ test('workspace keeps the POSIX source command when no PowerShell env file exist
       onCreateTemplate={() => {}}
     />,
   );
-  fireEvent.click(screen.getByRole('button', { name: /详情/ }));
+  fireEvent.click(screen.getByRole('button', { name: /写入文件与历史记录/ }));
   expect(screen.getByText('source /home/ada/.harness-switch/env.sh')).toBeInTheDocument();
   expect(screen.queryByText('Git Bash / WSL 仍可使用 env.sh。')).toBeNull();
 });
@@ -136,6 +136,33 @@ test('workspace displays both the live route strip and the configuration switche
   expect(screen.getAllByText(profile.model).length).toBeGreaterThan(0);
   fireEvent.click(screen.getByRole('button', { name: '新建配置' }));
   expect(added).toBe('pi');
+});
+
+test('inactive empty workspace omits the empty route diagram and avoids duplicate create buttons', () => {
+  setStoreState({
+    favorites: [],
+    providers: [],
+    drift: [],
+    doctor: [],
+    operations: [],
+    harnesses: [harnessFixture({ id: 'claude', label: 'Claude Code', active: null, profiles: [] })],
+  });
+  stubStoreActions(['loadFavorites', 'loadProviders', 'loadDoctor', 'loadDrift', 'loadOperations']);
+  renderWithI18n(
+    <Workspace
+      selectedHarnessId="claude"
+      onSelectHarness={() => {}}
+      onNewProfile={() => {}}
+      onEditProfile={() => {}}
+      onCopyProfile={() => {}}
+      onOpenTemplate={() => {}}
+      onManageTemplates={() => {}}
+      onCreateTemplate={() => {}}
+    />,
+  );
+  expect(screen.queryByText('当前链路')).toBeNull();
+  expect(screen.getByText('未启用自定义配置')).toBeInTheDocument();
+  expect(screen.getAllByRole('button', { name: '新建配置' })).toHaveLength(1);
 });
 
 test('unified configuration workspace previews a selected favorite as an uncommitted branch', async () => {

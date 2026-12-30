@@ -100,11 +100,11 @@ export function ConnectionCard({
   const invalid =
     !!error || Object.keys(fieldErrors).some((fieldId) => fieldId.startsWith(`${connection.id}-`));
   return (
-    <Card className={cn('overflow-hidden', invalid && 'border-destructive')}>
-      <div className={cn('bg-muted/25 px-4 py-2', (!collapsed || invalid) && 'border-b')}>
-        <div className="flex items-center gap-3">
-          <span className="flex size-9 shrink-0 items-center justify-center rounded-xl bg-primary/10 text-primary">
-            <Network className="size-4" />
+    <Card className={cn('overflow-hidden rounded-lg shadow-none', invalid && 'border-destructive')}>
+      <div className={cn('bg-muted/35 px-3.5 py-2', (!collapsed || invalid) && 'border-b')}>
+        <div className="flex items-center gap-2.5">
+          <span className="flex size-7 shrink-0 items-center justify-center rounded-md border bg-card text-primary shadow-2xs">
+            <Network className="size-3.5" />
           </span>
           <Input
             {...controlProps(labelId, labelError)}
@@ -114,13 +114,13 @@ export function ConnectionCard({
             maxLength={120}
             disabled={disabled}
             onChange={(event) => onChange({ label: event.target.value })}
-            className="h-auto w-auto min-w-24 max-w-56 flex-none border-transparent bg-transparent px-0 py-0 font-semibold text-sm shadow-none [field-sizing:content] hover:border-input focus-visible:border-ring/50"
+            className="h-auto w-auto min-w-24 max-w-56 flex-none border-transparent bg-transparent px-0 py-0 text-[13px] font-semibold shadow-none [field-sizing:content] hover:border-input focus-visible:border-ring/50"
           />
           {models ? (
             <Button
-              variant="ghost"
+              variant="outline"
               size="sm"
-              className="ml-auto gap-2"
+              className="ml-auto h-7 gap-1.5 px-2 text-xs font-medium text-muted-foreground hover:text-foreground"
               aria-expanded={!collapsed}
               aria-label={t('favorites.scheme.toggleConnection', { name: title })}
               onClick={() => setCollapsed(!collapsed)}
@@ -129,7 +129,7 @@ export function ConnectionCard({
                 count: models.filter((model) => model.requestModelId).length,
               })}
               <ChevronDown
-                className={cn('size-4 transition-transform', !collapsed && 'rotate-180')}
+                className={cn('size-3.5 transition-transform', !collapsed && 'rotate-180')}
               />
             </Button>
           ) : null}
@@ -140,11 +140,11 @@ export function ConnectionCard({
             aria-label={t('favorites.removeChannelNamed', { name: title })}
             onClick={onRemove}
             className={cn(
-              'shrink-0 text-muted-foreground hover:text-destructive',
+              'size-7 shrink-0 text-muted-foreground hover:text-destructive',
               !models && 'ml-auto',
             )}
           >
-            <Trash2 className="size-4" />
+            <Trash2 className="size-3.5" />
           </Button>
         </div>
         <FieldError id={labelId}>{labelError}</FieldError>
@@ -240,13 +240,13 @@ export function ConnectionCard({
               onRefresh={refreshModels}
             />
             {models?.some((model) => model.requestModelId) ? (
-              <div className="mt-3 rounded-lg bg-primary/[0.035] p-2">
+              <div className="mt-2.5 max-h-60 divide-y divide-border/50 overflow-y-auto overscroll-contain rounded-md border bg-muted/20">
                 {models
                   .filter((model) => model.requestModelId)
                   .map((model) => (
                     <div
                       key={model.id}
-                      className="flex min-h-8 min-w-0 items-center gap-3 px-2 py-0.5"
+                      className="flex min-h-8 min-w-0 items-center gap-2.5 px-2.5 py-1 transition-colors hover:bg-muted/60"
                     >
                       <Checkbox
                         aria-label={model.requestModelId}
@@ -261,19 +261,19 @@ export function ConnectionCard({
                           )
                         }
                       />
-                      <span className="min-w-0 break-all font-mono text-sm">
+                      <span className="min-w-0 flex-1 truncate font-mono text-xs text-foreground">
                         {model.requestModelId}
                       </span>
                       <Button
                         variant="ghost"
                         size="icon"
-                        className="ml-auto size-7 shrink-0"
+                        className="ml-auto size-6 shrink-0 text-muted-foreground hover:text-foreground"
                         aria-label={t('favorites.scheme.modelSettings', {
                           model: model.requestModelId,
                         })}
                         onClick={() => onModelSettings?.(model.id)}
                       >
-                        <SlidersHorizontal className="size-4" />
+                        <SlidersHorizontal className="size-3.5" />
                       </Button>
                     </div>
                   ))}

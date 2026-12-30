@@ -127,16 +127,16 @@ function ModelGroupCard({
     selectedVisible === 0 ? false : selectedVisible === entries.length ? true : 'indeterminate';
   const showProtocol = new Set(entries.map((entry) => entry.protocol).filter(Boolean)).size > 1;
   return (
-    <section className="overflow-hidden rounded-xl border bg-card shadow-[0_10px_28px_-26px_rgb(36_39_70/0.38)]">
+    <section className="overflow-hidden rounded-lg border bg-card">
       <button
         type="button"
         aria-expanded={expanded}
         aria-controls={panelId}
         onClick={() => setOpen(!open)}
-        className="flex w-full items-center gap-2 bg-muted/35 px-3 py-2.5 text-left transition-colors hover:bg-muted/50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/30"
+        className="flex w-full cursor-pointer items-center gap-2 bg-muted/30 px-3 py-2 text-left transition-colors hover:bg-muted/55 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/30"
       >
-        <span className="min-w-0 truncate text-sm font-semibold text-primary">{title}</span>
-        <Badge variant="secondary" className="shrink-0 font-normal">
+        <span className="min-w-0 truncate text-[13px] font-semibold text-foreground">{title}</span>
+        <Badge variant="secondary" className="shrink-0 font-mono text-[11px] font-normal">
           {t('favorites.scheme.groupSelectionCount', {
             selected: selectedInGroup,
             count: group.length,

@@ -50,14 +50,13 @@ export function RecoveryTimeline() {
   const index = state.backups.findIndex((entry) => entry.id === state.selected?.id);
 
   return (
-    <main className="workspace-page space-y-5">
+    <main className="workspace-page max-w-5xl space-y-5">
       <div className="flex flex-wrap items-start justify-between gap-4">
         <div>
-          <p className="workspace-eyebrow">{t('timeline.eyebrow')}</p>
-          <h2 className="mt-1 text-xl font-semibold tracking-tight sm:text-2xl">
+          <h2 className="text-xl font-semibold tracking-tight sm:text-2xl">
             {t('timeline.title')}
           </h2>
-          <p className="mt-1.5 text-sm text-muted-foreground">{t('timeline.subtitle')}</p>
+          <p className="mt-1 text-sm text-muted-foreground">{t('timeline.subtitle')}</p>
         </div>
         <div className="flex flex-wrap items-center gap-2">
           <TabList
@@ -272,16 +271,29 @@ export function RecoveryTimeline() {
                           <span className="text-sm font-medium">{harness.label}</span>
                           <span className="ml-auto min-w-0 max-w-[55%] break-all text-right font-mono text-xs text-muted-foreground">
                             {harness.active?.model ||
-                              t(
-                                harness.active?.official
-                                  ? 'harness.official'
-                                  : 'harness.currentInactive',
-                              )}
+                              t(harness.active?.official ? 'harness.official' : 'harness.inactive')}
                           </span>
                         </div>
                       ))}
                     </div>
-                    <p className="text-xs text-primary">{t('timeline.selectHint')}</p>
+                    {state.backups.length > 0 ? (
+                      <p className="text-xs text-primary">{t('timeline.selectHint')}</p>
+                    ) : (
+                      <div className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-dashed bg-muted/20 px-4 py-3">
+                        <p className="text-xs leading-relaxed text-muted-foreground">
+                          {t('timeline.emptySelectHint')}
+                        </p>
+                        <Button
+                          variant="outline"
+                          size="sm"
+                          disabled={state.writing}
+                          onClick={() => void state.create()}
+                        >
+                          {state.writing ? <Loader2 className="animate-spin" /> : <Plus />}
+                          {t('favorites.backupNow')}
+                        </Button>
+                      </div>
+                    )}
                   </section>
                 )}
               </div>

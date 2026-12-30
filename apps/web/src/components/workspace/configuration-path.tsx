@@ -2,15 +2,17 @@ import type { FavoriteConnection, HarnessSummary } from '@seaveyon/harness-switc
 import { ConfigurationFlow, flowEdge, flowNode } from '@/components/configuration-flow';
 import { configuredModel } from '@/lib/configured-model';
 import { useTranslation } from '@/lib/i18n';
-import { cn } from '@/lib/utils';
 import { SwitchFlow } from './switch-flow';
 
 type Path = { provider: string; model: string; sourceLabel?: string };
 
 export function CurrentConfigurationPath({ harness }: { harness: HarnessSummary }) {
   const { t } = useTranslation();
-  const path = currentPath(harness, t);
   const isActive = harness.active !== null;
+  if (!isActive) {
+    return null;
+  }
+  const path = currentPath(harness, t);
   return (
     <section
       aria-label={t('workspace.currentChain')}
@@ -21,21 +23,9 @@ export function CurrentConfigurationPath({ harness }: { harness: HarnessSummary 
           <p className="text-[11px] font-semibold uppercase tracking-wider text-muted-foreground">
             {t('workspace.currentChain')}
           </p>
-          <span
-            className={cn(
-              'inline-flex items-center gap-1.5 rounded-full px-2 py-0.5 text-[11px] font-medium',
-              isActive
-                ? 'bg-emerald-500/10 text-emerald-700 dark:text-emerald-300'
-                : 'bg-muted text-muted-foreground',
-            )}
-          >
-            <span
-              className={cn(
-                'size-1.5 rounded-full',
-                isActive ? 'bg-emerald-500' : 'bg-muted-foreground/40',
-              )}
-            />
-            {t(isActive ? 'workspace.activeNow' : 'harness.inactive')}
+          <span className="inline-flex items-center gap-1.5 rounded-full bg-emerald-500/10 px-2 py-0.5 text-[11px] font-medium text-emerald-700 dark:text-emerald-300">
+            <span className="size-1.5 rounded-full bg-emerald-500" />
+            {t('workspace.activeNow')}
           </span>
         </div>
       </div>
@@ -46,25 +36,25 @@ export function CurrentConfigurationPath({ harness }: { harness: HarnessSummary 
             kind: 'source',
             label: path.sourceLabel!,
             value: path.provider,
-            selected: isActive,
+            selected: true,
           }),
           flowNode('model', 315, 14, {
             kind: 'model',
             label: t('favorites.modelPicker'),
             value: path.model,
-            selected: isActive,
+            selected: true,
           }),
           flowNode('tool', 606, 14, {
             kind: 'tool',
             label: t('workspace.tool'),
             value: harness.label,
             harnessId: harness.id,
-            selected: isActive,
+            selected: true,
           }),
         ]}
         edges={[
-          flowEdge('source', 'model', undefined, isActive, 'straight'),
-          flowEdge('model', 'tool', undefined, isActive, 'straight'),
+          flowEdge('source', 'model', undefined, true, 'straight'),
+          flowEdge('model', 'tool', undefined, true, 'straight'),
         ]}
       />
     </section>
@@ -118,10 +108,9 @@ export function currentPath(
       profile?.modelFavorite?.favoriteId ? 'templates.tag' : 'workspace.configuration',
     ),
     provider:
-      profile?.name ??
-      (harness.active?.official ? t('harness.official') : t('harness.currentInactive')),
+      profile?.name ?? (harness.active?.official ? t('harness.official') : t('harness.inactive')),
     model: harness.active
       ? configuredModel(profile, t, harness.active.model)
-      : t('harness.currentInactive'),
+      : t('harness.modelUnset'),
   };
 }

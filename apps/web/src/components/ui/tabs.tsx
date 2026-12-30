@@ -69,10 +69,14 @@ export function TabList<T extends { id: string }>({
             onClick={() => onChange(item.id)}
             onKeyDown={(event) => onKeyDown(event, index)}
             className={cn(
-              'flex shrink-0 cursor-pointer items-center rounded-lg text-left transition-[color,background-color,box-shadow] duration-150',
-              selected
-                ? 'bg-primary/[0.09] text-primary shadow-[inset_0_0_0_1px_color-mix(in_srgb,var(--primary)_22%,transparent)]'
-                : 'text-muted-foreground hover:bg-muted/70 hover:text-foreground',
+              'relative flex shrink-0 cursor-pointer items-center text-left transition-[color,background-color,box-shadow] duration-150',
+              orientation === 'vertical'
+                ? selected
+                  ? 'rounded-md bg-card text-foreground shadow-[0_1px_2px_rgb(0_0_0/0.06)] ring-1 ring-border/80 before:absolute before:inset-y-1.5 before:left-0 before:w-[3px] before:rounded-r-full before:bg-primary'
+                  : 'rounded-md text-muted-foreground hover:bg-muted/80 hover:text-foreground'
+                : selected
+                  ? 'rounded-md bg-card text-foreground shadow-[0_1px_2px_rgb(0_0_0/0.06)] ring-1 ring-border/80'
+                  : 'rounded-md text-muted-foreground hover:bg-muted/70 hover:text-foreground',
               tabClassName,
             )}
           >
@@ -126,7 +130,10 @@ export function SegmentedControl<T extends string>({
   children: (option: T) => React.ReactNode;
 }) {
   return (
-    <div className={cn('grid rounded-lg bg-muted p-1', className)} style={columns(options.length)}>
+    <div
+      className={cn('grid rounded-md border border-border/70 bg-muted/80 p-0.5', className)}
+      style={columns(options.length)}
+    >
       {options.map((option) => (
         <button
           key={option}
@@ -134,9 +141,9 @@ export function SegmentedControl<T extends string>({
           aria-pressed={option === value}
           onClick={() => onChange(option)}
           className={cn(
-            'flex items-center justify-center gap-2 rounded-md py-1.5 text-sm font-medium transition-colors',
+            'flex items-center justify-center gap-2 rounded-[5px] py-1 text-[13px] font-medium transition-colors',
             option === value
-              ? 'bg-background text-foreground shadow-sm'
+              ? 'bg-card text-foreground shadow-[0_1px_2px_rgb(20_20_19/0.08)]'
               : 'cursor-pointer text-muted-foreground hover:text-foreground',
             buttonClassName,
           )}

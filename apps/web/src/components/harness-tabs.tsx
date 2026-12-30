@@ -186,10 +186,10 @@ export function HarnessTabs({
           onClick={() => onChange(harness.id)}
           onKeyDown={(event) => onTabKeyDown(event, harness.id)}
           className={cn(
-            'flex min-w-[11.5rem] shrink-0 cursor-pointer items-center gap-2.5 rounded-lg px-2.5 py-2 text-left transition-[color,background-color,box-shadow] duration-150 xl:min-w-0 xl:w-full',
+            'relative flex min-w-[11.5rem] shrink-0 cursor-pointer items-center gap-2.5 rounded-md px-2.5 py-2 text-left transition-[color,background-color,box-shadow] duration-150 xl:min-w-0 xl:w-full',
             selected
-              ? 'bg-primary/[0.09] text-primary shadow-[inset_0_0_0_1px_color-mix(in_srgb,var(--primary)_22%,transparent)]'
-              : 'text-muted-foreground hover:bg-muted/70 hover:text-foreground',
+              ? 'bg-card text-foreground shadow-[0_1px_2px_rgb(0_0_0/0.05)] ring-1 ring-border/80 before:absolute before:inset-y-2 before:left-0 before:w-[3px] before:rounded-r-full before:bg-primary'
+              : 'text-muted-foreground hover:bg-muted/75 hover:text-foreground',
             isHidden && !selected && 'opacity-75',
           )}
         >
@@ -214,14 +214,14 @@ export function HarnessTabs({
               {isPinned ? <Pin className="size-3 shrink-0 text-primary/80" aria-hidden /> : null}
             </span>
             <span className="mt-0.5 block truncate font-mono text-[11px] text-muted-foreground">
-              {activeLabel === null
-                ? t('harness.currentInactive')
-                : t('harness.current', { name: activeLabel })}
+              {activeLabel === null ? t('harness.inactive') : activeLabel}
             </span>
           </span>
-          <span className="rounded bg-muted px-1.5 py-0.5 font-mono text-[11px] text-muted-foreground transition-opacity xl:group-focus-within/row:opacity-0 xl:group-hover/row:opacity-0">
-            {profileGroups(harness).length}
-          </span>
+          {profileGroups(harness).length > 0 ? (
+            <span className="rounded bg-muted px-1.5 py-0.5 font-mono text-[11px] text-muted-foreground transition-opacity xl:group-focus-within/row:opacity-0 xl:group-hover/row:opacity-0">
+              {profileGroups(harness).length}
+            </span>
+          ) : null}
         </button>
 
         <div className="pointer-events-none absolute right-1.5 flex items-center gap-0.5 rounded-md bg-card/95 p-0.5 opacity-0 shadow-sm ring-1 ring-border/70 transition-opacity focus-within:pointer-events-auto focus-within:opacity-100 group-hover/row:pointer-events-auto group-hover/row:opacity-100">
@@ -268,13 +268,23 @@ export function HarnessTabs({
     );
   }
 
+  const activeCount = harnesses.filter((item) => item.active !== null).length;
+
   return (
     <div
       role="tablist"
       aria-label={t('nav.switchHarness')}
       aria-orientation="vertical"
-      className="flex gap-1.5 overflow-x-auto border-b bg-card/50 p-2.5 xl:sticky xl:top-14 xl:h-[calc(100dvh-56px)] xl:flex-col xl:self-start xl:overflow-x-visible xl:overflow-y-auto xl:border-b-0 xl:border-r xl:p-3"
+      className="flex gap-1.5 overflow-x-auto border-b bg-card/75 p-2.5 xl:sticky xl:top-14 xl:h-[calc(100dvh-56px)] xl:flex-col xl:self-start xl:overflow-x-visible xl:overflow-y-auto xl:border-b-0 xl:border-r xl:p-3"
     >
+      <div className="hidden items-center justify-between px-2.5 pb-1.5 pt-0.5 xl:flex">
+        <span className="text-[11px] font-semibold tracking-wide text-muted-foreground">
+          {t('nav.toolsHeader')}
+        </span>
+        <span className="font-mono text-[11px] tabular-nums text-muted-foreground/80">
+          {t('nav.activeToolsCount', { active: activeCount, total: harnesses.length })}
+        </span>
+      </div>
       {visibleHarnesses.map((harness) => renderHarnessRow(harness, false))}
 
       {hiddenHarnesses.length > 0 ? (

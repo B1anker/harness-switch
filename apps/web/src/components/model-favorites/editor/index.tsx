@@ -233,7 +233,7 @@ export function FavoriteEditor({
   return (
     <>
       <Dialog open onOpenChange={(open) => !open && requestClose()}>
-        <DialogContent className="flex h-[min(960px,94dvh)] w-[96vw] max-w-7xl flex-col gap-0 overflow-hidden p-0">
+        <DialogContent className="flex h-[min(820px,90dvh)] w-[94vw] max-w-6xl flex-col gap-0 overflow-hidden p-0">
           <EditorHeader
             editing={!!favorite}
             draft={draft}
@@ -250,7 +250,7 @@ export function FavoriteEditor({
               <TabPanel
                 idPrefix="favorite-editor"
                 value="connections"
-                className="grid gap-8 lg:grid-cols-[minmax(0,1.35fr)_minmax(0,1fr)]"
+                className="grid gap-7 lg:grid-cols-[minmax(0,1.3fr)_minmax(0,1fr)]"
               >
                 <div className="min-w-0 space-y-3">
                   <FavoriteConnections
@@ -273,7 +273,7 @@ export function FavoriteEditor({
                     }}
                   />
                 </div>
-                <div className="min-w-0 border-t pt-6 lg:border-l lg:border-t-0 lg:pl-8 lg:pt-0">
+                <div className="min-w-0 border-t pt-6 lg:border-l lg:border-t-0 lg:pl-7 lg:pt-0">
                   <ToolBindings draft={draft} setDraft={setDraft} />
                 </div>
               </TabPanel>
@@ -292,7 +292,7 @@ export function FavoriteEditor({
               </TabPanel>
             </div>
           </fieldset>
-          <div className="shrink-0 space-y-3 border-t bg-muted/20 px-6 py-3">
+          <div className="shrink-0 space-y-2.5 border-t bg-muted/40 px-6 py-3.5">
             {error ? (
               <p role="alert" className="text-destructive">
                 {error}
